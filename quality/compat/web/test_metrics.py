@@ -6,6 +6,7 @@ from metrics import compare_issues, score_report
 
 
 RULE = "rule/a"
+NESTING = "js/function-nesting"
 APP = "src/app.ts"
 ASSERTION = "typescript/redundant-assertion"
 SONAR_ASSERTION = "typescript:S4325"
@@ -102,11 +103,11 @@ class CompareIssuesTests(unittest.TestCase):
 
     def test_profile_gaps_and_unpaired_locations_remain_visible(self):
         result = compare_issues(
-            [issue(APP, "js/function-nesting", 5), issue(APP, "js/function-nesting", 6)],
+            [issue(APP, NESTING, 5), issue(APP, NESTING, 6)],
             [issue(APP, "typescript:S2004", 5), issue(APP, "typescript:S7781", 7)],
         )
-        self.assertEqual(result["js/function-nesting"]["tp"], 1)
-        self.assertEqual(result["js/function-nesting"]["fp"], 1)
+        self.assertEqual(result[NESTING]["tp"], 1)
+        self.assertEqual(result[NESTING]["fp"], 1)
         self.assertEqual(result["js/replace-all"]["fn"], 1)
 
     def test_malformed_issue_is_rejected(self):
