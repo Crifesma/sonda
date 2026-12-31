@@ -42,9 +42,13 @@ Build a small Rust CLI that developers and Codex can use offline. AI-first means
 
 Roslyn won the warm syntax-only comparison. No Roslyn runtime is shipped. The 200-file CLI medians changed by +0.76% (compatible subset) and −0.31% (mixed C# 14). Do not infer semantic compatibility or incremental parity. The isolated native parser slowed down on the compatible subset; track this separately from total scan time.
 
+## M3c optional Roslyn evaluation
+
+[Offline prototype and evidence](compat/csharp14/README.md#m3c-optional-semantic-worker-experiment). Fresh sidecar missed the 3% end-to-end budget on all three corpora (+4.07% to +6.57%); concurrent reuse met it (+0.17% to +0.32%) but peak RSS reached 926.84 MiB in one 500-request stress run. Keep the native default. No production daemon or SDK dependency. Diagnostics were isolated from the native gate; full project semantics remain unverified.
+
 ## Resume and close a milestone
 
-1. Read this register and the [CLI guide](README.md). Check the branch, working tree and latest verification before relying on historical results. Next: M3. Keep native syntax; assess optional semantic checks with cold-start, end-to-end and memory evidence before adding a runtime. For language work, resume M3 at C#/.NET 10 and web gaps. No change of priority is implied by an investigation.
+1. Read this register and the [CLI guide](README.md). Check the branch, working tree and latest verification before relying on historical results. Next: M3. Keep native syntax; M3d should test bounded semantic sessions, memory controls and actual project reference resolution before any runtime integration. For language work, resume M3 at C#/.NET 10 and web gaps. No change of priority is implied by an investigation.
 2. Map each new task to a milestone or label it supporting work. Record what changed, remaining gaps, evidence and the next open criterion here. Do not mark a milestone complete from a single fixture.
 3. For code milestones, run tests, compare both analyzers on the same revision and scope, verify overall issues and review status, and report incomplete coverage separately. Compare medians against the previous release (3% full CLI budget; 5% detector at equivalent scope). Push each tested milestone and verify the remote revision.
 4. Keep credentials, private evidence and source uploads outside the fork. No corporate connections, paid services, deployment or changes to existing services without separate authorization.

@@ -75,3 +75,46 @@ The old parser slowed down on error recovery. On already accepted syntax the new
 CLI timings include verified packs, process startup, sandbox, rules and private reports. One warm-up pair plus 12 alternating pairs per corpus with the previous M2 CLI and the local M3 preview, no graph or coverage. Each scanned all 200 files with no issues. Missing coverage kept both runs incomplete (exit 3); modern syntax warnings fell from 100 to zero. The initial fork missed the classic CLI budget (+6.33%). The final preview streams SHA-256 through the existing ring dependency and allows five rather than four workers on hosts advertising at least ten logical CPUs. This trades potential CPU and memory for elapsed time, not an equal-worker engine benchmark. No integrity check, rule or sandbox was disabled.
 
 Frozen M2 self-scan (353 files, four coverage inputs, six alternating pairs after warm-up): 4.090 s to 3.800 s (−7.09%). Same file hashes, zero issues, four identical web hotspot records and the same incomplete HTML/CSS scope. No claim of full web coverage. The self-scan and the C# language probes test different things.
+
+## M3c: optional semantic worker experiment
+
+This is a developer experiment, not an installed CLI feature. The .NET worker receives one local directory per line over private standard I/O. It parses top-level C# files and creates a fresh library compilation with only the net10.0 System.Runtime reference per request. It returns compiler error IDs, not source, and never loads a solution, restores packages, invokes generators or emits user assemblies. Only use the trusted, immutable synthetic fixtures above. The worker is not sandboxed like the native scanner. Do not use untrusted inputs, line breaks in paths or corporate code.
+
+From the repository root on macOS with Python 3.13, the M3b fixture directories, SDK_DIR, REF_DIR and QUALITY_BIN set to the paired M3 CLI:
+
+```bash
+set -eu
+umask 077
+out=$(mktemp -d)
+probe=quality/compat/csharp14/roslyn
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+bash "$probe/build-worker.sh" "$out/worker"
+worker=("$(command -v dotnet)" exec --runtimeconfig "$SDK_DIR/Roslyn/bincore/csc.runtimeconfig.json" "$out/worker/Worker.dll" "$REF_DIR")
+mkdir "$out/small"
+cp "$INPUT"/modern/Probe00[0-3].cs "$out/small/"
+for folder in "$out/small" "$INPUT/classic" "$INPUT/modern"; do
+  python3 "$probe/evaluate.py" "$folder" "${worker[@]}" > "$out/$(basename "$folder").json"
+done
+for count in 1 13 100; do
+  for run in 1 2 3; do
+    for ((n=0;n<count;n++)); do echo "$INPUT/modern"; done |
+      /usr/bin/time -l "${worker[@]}" > "$out/$count-$run.log" 2> "$out/$count-$run.time"
+  done
+done
+```
+
+The harness warms up the CLI and one worker, then rotates three modes over 12 rounds. Native runs the CLI alone with the warmed worker idle. Fresh launches a separate worker during each CLI scan and waits for shutdown. Resident overlaps the same CLI scan with a request on the warmed process. Each wall time includes reading the native report and validating the sidecar response if requested. Fresh start is launch to READY with reference metadata loaded, not a cold OS cache or a completed compilation. Worker time includes file access, compilation, error collection and response. All modes retain identical native exit, inventory, issues, warnings, gate and hotspots or abort. CS0029 → clean → CS0103 checks for stale results on the same path. Worker failures abort the experiment; no helper failure is interpreted as a clean scan.
+
+### M3c results: macOS arm64, .NET SDK 10.0.203, reference assemblies 10.0.7
+
+| Synthetic corpus | Native wall | Fresh parallel wall | Resident parallel wall | Fresh startup | Fresh request | Warm request |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Four mixed files | 351.73 ms | 374.82 ms (+6.57%) | 352.84 ms (+0.32%) | 41.48 ms | 202.32 ms | 1.39 ms |
+| 200 classic | 423.42 ms | 441.32 ms (+4.23%) | 424.46 ms (+0.25%) | 42.72 ms | 238.44 ms | 9.56 ms |
+| 200 mixed | 425.38 ms | 442.70 ms (+4.07%) | 426.12 ms (+0.17%) | 42.44 ms | 264.44 ms | 10.95 ms |
+
+Medians of individual columns are not additive. The 200 mixed files took 306.23 ms from fresh launch through diagnostics (median of paired sums). The resident benefit excludes initial startup and first request. The 108 measured comparisons preserved the native report fields, including incomplete exit 3 for missing coverage. No diagnostics on valid inputs. Real projects with dependencies, remote calls, graph generation, IPC across CLI invocations, and shipping .NET were not tested.
+
+Separate macOS time measurements for the worker only, median peak RSS across three runs on the same mixed corpus: 117.75 MiB (1 request), 197.55 MiB (13), 392.97 MiB (100). These are not total machine memory or incremental physical memory of the combined process tree. Use external peak measurements because Process.PeakWorkingSet64 returned zero here. The JSON RSS field is a point sample.
+
+An additional single 500-request stress run (same loop with count=500) reached 926.84 MiB peak; sampled RSS at 100/200/300/400/500 requests was 379/680/734/922/926 MiB. This does not establish a leak or steady state. Do not enable an always-on daemon. For M3d test bounded session reuse, explicit opt-in, memory limits and recycling, then remeasure startup amortization on project-scale semantic workloads. The native scanner remains unchanged.
