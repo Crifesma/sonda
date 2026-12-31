@@ -135,7 +135,6 @@ export function AppShell({
   children: ReactNode
 }>) {
   const data = useShell()
-  const { signOut } = useSessionActions()
   const [theme, toggleTheme] = useTheme()
   // Every trail starts at the organization, named by the server.
   const trail: Crumb[] = [{ label: data?.org.name ?? '…', to: '/' }, ...crumbs]
@@ -145,96 +144,14 @@ export function AppShell({
   useEffect(() => {
     if (!menuOpen) return
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setMenuOpen(false)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    globalThis.addEventListener('keydown', onKey)
+    return () => globalThis.removeEventListener('keydown', onKey)
   }, [menuOpen])
 
   return (
     <div className="flex min-h-screen bg-canvas text-fg">
       {menuOpen && <div aria-hidden="true" onClick={close} className="fixed inset-0 z-20 bg-black/40 min-[900px]:hidden" />}
-      <aside
-        id="primary-nav"
-        aria-label="Primary"
-        className={`fixed inset-y-0 left-0 z-30 flex h-screen w-[228px] flex-none flex-col bg-canvas transition-transform duration-200 min-[900px]:sticky min-[900px]:top-0 min-[900px]:translate-x-0 ${
-          menuOpen ? 'translate-x-0 shadow-2xl' : 'max-[899px]:invisible max-[899px]:-translate-x-full'
-        }`}
-      >
-        <div className="flex h-[60px] items-center pr-3">
-          <Link to="/" onClick={close} className="flex h-full flex-1 items-center gap-2.5 px-[18px] text-fg hover:text-fg">
-            <Logo />
-            <span className="text-[17px] font-semibold tracking-[-0.03em]">sonda</span>
-            {data?.version && (
-              <span title="Server version" className="font-mono text-[10.5px] text-fg-faint">
-                {data.version}
-              </span>
-            )}
-          </Link>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="Close menu"
-            className="grid size-8 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-fg-muted hover:bg-hover hover:text-fg min-[900px]:hidden"
-          >
-            <X size={16} strokeWidth={1.8} aria-hidden="true" />
-          </button>
-        </div>
-        <div className="mx-3 mb-2.5 flex items-center gap-2.5 rounded-lg bg-panel px-2.5 py-2 edge">
-          <span className="grid size-[22px] place-items-center rounded-md text-[10px] font-bold" style={{ background: 'var(--sd-text)', color: 'var(--sd-bg)' }}>
-            {data?.org.initials ?? '··'}
-          </span>
-          <span className="flex min-w-0 flex-1 flex-col leading-[1.2]">
-            <span className="text-[13px] font-semibold">{data?.org.name ?? ' '}</span>
-            <span className="text-[11px] text-fg-faint">
-              {data ? orgLine(data.org) : ' '}
-            </span>
-          </span>
-        </div>
-        <nav className="flex flex-1 flex-col gap-0.5 overflow-auto px-3 py-1">
-          {NAV.filter((item) => item === 'Configure' || !item.adminOnly || data?.isAdmin).map((item) =>
-            item === 'Configure' ? (
-              <div key={item} className="px-2.5 pt-4 pb-1.5 font-mono text-[10px] tracking-[.08em] text-fg-faint uppercase">
-                {item}
-              </div>
-            ) : (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === '/'}
-                onClick={close}
-                className={({ isActive }) =>
-                  `group flex h-[34px] items-center gap-2.5 rounded-lg px-2.5 text-sm hover:bg-hover hover:text-fg ${
-                    isActive ? 'bg-panel font-semibold text-fg' : 'text-fg-muted'
-                  }`
-                }
-              >
-                {({ isActive }) => (
-                  <>
-                    <item.icon size={16} strokeWidth={1.6} aria-hidden="true" className="flex-none" style={{ color: isActive ? 'var(--sd-accent)' : 'currentColor' }} />
-                    <span className="flex-1">{item.label}</span>
-                    {item.count && data && item.count(data.counts) != null && (
-                      <span className="font-mono text-[10.5px]" style={{ color: item.hot ? 'var(--sd-crit)' : 'var(--sd-faint)' }}>
-                        {compactCount(item.count(data.counts) ?? 0)}
-                      </span>
-                    )}
-                  </>
-                )}
-              </NavLink>
-            ),
-          )}
-        </nav>
-        <div className="m-3 flex items-center gap-2.5 rounded-lg bg-panel p-2.5 edge">
-          <span className="grid size-7 place-items-center rounded-full bg-brand-soft text-[11px] font-semibold text-brand">{data?.user.initials ?? '··'}</span>
-          <Link to="/account" onClick={close} title="Your account" className="flex min-w-0 flex-1 flex-col leading-[1.25] text-fg hover:text-fg">
-            <span className="text-[13px] font-semibold">{data?.user.name ?? ' '}</span>
-            <span className="text-[11.5px] text-fg-faint">{data?.user.handle ?? ' '}</span>
-          </Link>
-          {signOut && (
-            <button type="button" onClick={signOut} aria-label="Sign out" title="Sign out" className="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-fg-faint hover:bg-hover hover:text-fg">
-              <LogOut size={15} strokeWidth={1.6} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </aside>
+      <Sidebar data={data} menuOpen={menuOpen} close={close} />
 
       <div className="flex min-w-0 flex-1 flex-col min-[900px]:py-2.5 min-[900px]:pr-2.5">
         <div className="flex min-w-0 flex-1 flex-col bg-panel min-[900px]:rounded-[14px] min-[900px]:edge">
@@ -249,28 +166,7 @@ export function AppShell({
             >
               <Menu size={18} strokeWidth={1.8} aria-hidden="true" />
             </button>
-            <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-[13.5px] whitespace-nowrap">
-              {trail.map((c, i) => {
-                const last = i === trail.length - 1
-                return (
-                  <span key={`${c.to ?? ''}|${c.label}`} className="flex min-w-0 items-center gap-2" style={{ flex: last ? '0 1 auto' : '0 4 auto' }}>
-                    {i > 0 && (
-                      <span aria-hidden="true" className="text-line-strong">
-                        /
-                      </span>
-                    )}
-                    <Link
-                      to={c.to ?? '#'}
-                      aria-current={last ? 'page' : undefined}
-                      className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap ${c.mono ? 'font-mono' : ''}`}
-                      style={{ color: last ? 'var(--sd-text)' : 'var(--sd-faint)', fontWeight: last ? 600 : 400 }}
-                    >
-                      {c.label}
-                    </Link>
-                  </span>
-                )
-              })}
-            </nav>
+            <Breadcrumbs trail={trail} />
             <button
               type="button"
               onClick={toggleTheme}
@@ -290,5 +186,129 @@ export function AppShell({
         </div>
       </div>
     </div>
+  )
+}
+
+function Sidebar({ data, menuOpen, close }: Readonly<{
+  data: ReturnType<typeof useShell>; menuOpen: boolean; close: () => void
+}>) {
+  const { signOut } = useSessionActions()
+  return (
+    <aside
+      id="primary-nav"
+      aria-label="Primary"
+      className={`fixed inset-y-0 left-0 z-30 flex h-screen w-[228px] flex-none flex-col bg-canvas transition-transform duration-200 min-[900px]:sticky min-[900px]:top-0 min-[900px]:translate-x-0 ${
+        menuOpen ? 'translate-x-0 shadow-2xl' : 'max-[899px]:invisible max-[899px]:-translate-x-full'
+      }`}
+    >
+      <div className="flex h-[60px] items-center pr-3">
+        <Link to="/" onClick={close} className="flex h-full flex-1 items-center gap-2.5 px-[18px] text-fg hover:text-fg">
+          <Logo />
+          <span className="text-[17px] font-semibold tracking-[-0.03em]">sonda</span>
+          {data?.version && (
+            <span title="Server version" className="font-mono text-[10.5px] text-fg-faint">
+              {data.version}
+            </span>
+          )}
+        </Link>
+        <button
+          type="button"
+          onClick={close}
+          aria-label="Close menu"
+          className="grid size-8 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-fg-muted hover:bg-hover hover:text-fg min-[900px]:hidden"
+        >
+          <X size={16} strokeWidth={1.8} aria-hidden="true" />
+        </button>
+      </div>
+      <div className="mx-3 mb-2.5 flex items-center gap-2.5 rounded-lg bg-panel px-2.5 py-2 edge">
+        <span className="grid size-[22px] place-items-center rounded-md text-[10px] font-bold" style={{ background: 'var(--sd-text)', color: 'var(--sd-bg)' }}>
+          {data?.org.initials ?? '··'}
+        </span>
+        <span className="flex min-w-0 flex-1 flex-col leading-[1.2]">
+          <span className="text-[13px] font-semibold">{data?.org.name ?? ' '}</span>
+          <span className="text-[11px] text-fg-faint">
+            {data ? orgLine(data.org) : ' '}
+          </span>
+        </span>
+      </div>
+      <Navigation data={data} close={close} />
+      <div className="m-3 flex items-center gap-2.5 rounded-lg bg-panel p-2.5 edge">
+        <span className="grid size-7 place-items-center rounded-full bg-brand-soft text-[11px] font-semibold text-brand">{data?.user.initials ?? '··'}</span>
+        <Link to="/account" onClick={close} title="Your account" className="flex min-w-0 flex-1 flex-col leading-[1.25] text-fg hover:text-fg">
+          <span className="text-[13px] font-semibold">{data?.user.name ?? ' '}</span>
+          <span className="text-[11.5px] text-fg-faint">{data?.user.handle ?? ' '}</span>
+        </Link>
+        {signOut && (
+          <button type="button" onClick={signOut} aria-label="Sign out" title="Sign out" className="grid size-7 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-fg-faint hover:bg-hover hover:text-fg">
+            <LogOut size={15} strokeWidth={1.6} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    </aside>
+  )
+}
+
+function Navigation({ data, close }: Readonly<{ data: ReturnType<typeof useShell>; close: () => void }>) {
+  return (
+    <nav className="flex flex-1 flex-col gap-0.5 overflow-auto px-3 py-1">
+      {NAV.filter((item) => item === 'Configure' || !item.adminOnly || data?.isAdmin).map((item) =>
+        item === 'Configure' ? (
+          <div key={item} className="px-2.5 pt-4 pb-1.5 font-mono text-[10px] tracking-[.08em] text-fg-faint uppercase">
+            {item}
+          </div>
+        ) : (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.to === '/'}
+            onClick={close}
+            className={({ isActive }) =>
+              `group flex h-[34px] items-center gap-2.5 rounded-lg px-2.5 text-sm hover:bg-hover hover:text-fg ${
+                isActive ? 'bg-panel font-semibold text-fg' : 'text-fg-muted'
+              }`
+            }
+          >
+            {({ isActive }) => (
+              <>
+                <item.icon size={16} strokeWidth={1.6} aria-hidden="true" className="flex-none" style={{ color: isActive ? 'var(--sd-accent)' : 'currentColor' }} />
+                <span className="flex-1">{item.label}</span>
+                {item.count && data && item.count(data.counts) != null && (
+                  <span className="font-mono text-[10.5px]" style={{ color: item.hot ? 'var(--sd-crit)' : 'var(--sd-faint)' }}>
+                    {compactCount(item.count(data.counts) ?? 0)}
+                  </span>
+                )}
+              </>
+            )}
+          </NavLink>
+        ),
+      )}
+    </nav>
+  )
+}
+
+function Breadcrumbs({ trail }: Readonly<{ trail: Crumb[] }>) {
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-[13.5px] whitespace-nowrap">
+      {trail.map((c, i) => {
+        const last = i === trail.length - 1
+        return (
+          <span key={`${c.to ?? ''}|${c.label}`} className="flex min-w-0 items-center gap-2" style={{ flex: last ? '0 1 auto' : '0 4 auto' }}>
+            {i > 0 && (
+              <span aria-hidden="true" className="text-line-strong">
+                /
+              </span>
+            )}
+            <Link
+              to={c.to ?? '#'}
+              aria-current={last ? 'page' : undefined}
+              className={`min-w-0 overflow-hidden text-ellipsis whitespace-nowrap ${c.mono ? 'font-mono' : ''}`}
+              style={{ color: last ? 'var(--sd-text)' : 'var(--sd-faint)', fontWeight: last ? 600 : 400 }}
+            >
+              {c.label}
+            </Link>
+          </span>
+        )
+      })}
+    </nav>
   )
 }

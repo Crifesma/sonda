@@ -21,19 +21,21 @@ const EXPIRY: { value: string; label: string }[] = [
  * button. With `owners`, an admin picks whom it belongs to; otherwise it's
  * the viewer's.
  */
-export function GenerateTokenDrawer({
-  eyebrow,
-  owners,
-  onGenerate,
-  onGenerated,
-  onClose,
-}: Readonly<{
+export function GenerateTokenDrawer(props: Readonly<GenerationProps>) {
+  const form = useTokenGeneration(props)
+  if (form.created) return <CreatedSecret created={form.created} eyebrow={props.eyebrow} onClose={props.onClose} />
+  return <TokenForm {...form} />
+}
+
+interface GenerationProps {
   eyebrow: string
   owners?: string[]
   onGenerate: (token: NewToken, owner: string) => Promise<CreatedToken>
   onGenerated: () => void
   onClose: () => void
-}>) {
+}
+
+function useTokenGeneration({ eyebrow, owners, onGenerate, onGenerated, onClose }: Readonly<GenerationProps>) {
   const formId = useId()
   const [name, setName] = useState('')
   const [owner, setOwner] = useState('')
@@ -41,7 +43,6 @@ export function GenerateTokenDrawer({
   const [project, setProject] = useState('')
   const [expiry, setExpiry] = useState('30')
   const [created, setCreated] = useState<CreatedToken | null>(null)
-  const [copied, setCopied] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -63,43 +64,16 @@ export function GenerateTokenDrawer({
     }
     setBusy(false)
   }
-  const copy = async () => {
-    setError('')
-    if (await copyText(created!.token)) setCopied(true)
-    else setError('Could not copy; select the token and copy it.')
+  return {
+    eyebrow, owners, onClose, formId, name, setName, owner, setOwner, created,
+    type, setType, project, setProject, expiry, setExpiry, error, busy, generate,
   }
+}
 
-  if (created) {
-    const forWhom = created.createdBy ? `For ${created.owner}. ` : ''
-    return (
-      <Drawer
-        eyebrow={eyebrow}
-        title={`Copy “${created.name}”`}
-        subtitle={`${forWhom}It won’t be shown again.`}
-        onClose={onClose}
-        footer={
-          <>
-            <span className="flex-1" />
-            <Button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</Button>
-            <Button primary onClick={onClose}>
-              Done
-            </Button>
-          </>
-        }
-      >
-        <output aria-label="New token" className="block rounded-lg bg-canvas px-3.5 py-3 edge-strong">
-          <Mono className="text-[12px] break-all select-all">{created.token}</Mono>
-        </output>
-        <p className="m-0 text-xs text-fg-faint">{TOKEN_TYPE[created.type].note}</p>
-        {error && (
-          <p role="alert" className="m-0 text-[13px] text-crit">
-            {error}
-          </p>
-        )}
-      </Drawer>
-    )
-  }
-
+function TokenForm({
+  eyebrow, owners, onClose, formId, name, setName, owner, setOwner,
+  type, setType, project, setProject, expiry, setExpiry, error, busy, generate,
+}: Readonly<ReturnType<typeof useTokenGeneration>>) {
   return (
     <Drawer
       eyebrow={eyebrow}
@@ -217,5 +191,46 @@ export function TokenTable({ tokens, showOwner = false, onRevoke }: Readonly<{ t
         </tbody>
       </table>
     </div>
+  )
+}
+
+function CreatedSecret({ created, eyebrow, onClose }: Readonly<{
+  created: CreatedToken; eyebrow: string; onClose: () => void
+}>) {
+  const [copied, setCopied] = useState(false)
+  const [error, setError] = useState('')
+  const copy = async () => {
+    setError('')
+    if (await copyText(created.token)) setCopied(true)
+    else setError('Could not copy; select the token and copy it.')
+  }
+
+  const forWhom = created.createdBy ? `For ${created.owner}. ` : ''
+  return (
+    <Drawer
+      eyebrow={eyebrow}
+      title={`Copy “${created.name}”`}
+      subtitle={`${forWhom}It won’t be shown again.`}
+      onClose={onClose}
+      footer={
+        <>
+          <span className="flex-1" />
+          <Button onClick={() => void copy()}>{copied ? 'Copied' : 'Copy'}</Button>
+          <Button primary onClick={onClose}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <output aria-label="New token" className="block rounded-lg bg-canvas px-3.5 py-3 edge-strong">
+        <Mono className="text-[12px] break-all select-all">{created.token}</Mono>
+      </output>
+      <p className="m-0 text-xs text-fg-faint">{TOKEN_TYPE[created.type].note}</p>
+      {error && (
+        <p role="alert" className="m-0 text-[13px] text-crit">
+          {error}
+        </p>
+      )}
+    </Drawer>
   )
 }

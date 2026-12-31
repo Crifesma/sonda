@@ -16,6 +16,23 @@ export interface RuleFilter<T> {
   test: (rule: T, value: string) => boolean
 }
 
+type BrowserProps<T> = Readonly<{
+  rules: T[]
+  /** How many there are in all, for "N of M shown". */
+  total: number
+  languages: { id: string; rules: number }[]
+  count: (rule: T) => number
+  /** What the list sorts by, most first; `count` when absent. */
+  order?: (rule: T) => number
+  sortLabel: string
+  extraFilter?: RuleFilter<T>
+  renderTags?: (rule: T) => ReactNode
+  renderSummary: (rule: T) => ReactNode
+  renderPanel?: (rule: T) => ReactNode
+  /** The search box, rendered by the caller in its header. */
+  search: { q: string; setQ: (q: string) => void }
+}>
+
 /**
  * Search, filters, a list and the selected rule's detail: the Rules page's
  * structure, shared by the catalog and a project's rules. The caller says
@@ -34,40 +51,14 @@ export function RuleBrowser<T extends RuleInfo>({
   renderSummary,
   renderPanel,
   search,
-}: Readonly<{
-  rules: T[]
-  /** How many there are in all, for "N of M shown". */
-  total: number
-  languages: { id: string; rules: number }[]
-  count: (rule: T) => number
-  /** What the list sorts by, most first; `count` when absent. */
-  order?: (rule: T) => number
-  sortLabel: string
-  extraFilter?: RuleFilter<T>
-  renderTags?: (rule: T) => ReactNode
-  renderSummary: (rule: T) => ReactNode
-  renderPanel?: (rule: T) => ReactNode
-  /** The search box, rendered by the caller in its header. */
-  search: { q: string; setQ: (q: string) => void }
-}>) {
+}: BrowserProps<T>) {
   const location = useLocation()
   const [lang, setLang] = useState('')
   const [cat, setCat] = useState<Category | ''>('')
   const [extra, setExtra] = useState('')
   const [selected, setSelected] = useState(() => decodeURIComponent(location.hash.slice(1)))
 
-  const list = useMemo(() => {
-    const needle = search.q.trim().toLowerCase()
-    return rules
-      .filter(
-        (r) =>
-          (!needle || `${r.id} ${r.name} ${r.tags.join(' ')}`.toLowerCase().includes(needle)) &&
-          (!lang || r.languages.includes(lang)) &&
-          (!cat || r.category === cat) &&
-          (!extra || !extraFilter || extraFilter.test(r, extra)),
-      )
-      .sort((a, b) => (order ?? count)(b) - (order ?? count)(a))
-  }, [rules, search.q, lang, cat, extra, extraFilter, count, order])
+  const list = useMatchingRules({ rules, search, lang, cat, extra, extraFilter, count, order })
   const rule = list.find((r) => r.id === selected) ?? list[0]
 
   return (
@@ -105,52 +96,8 @@ export function RuleBrowser<T extends RuleInfo>({
         className="grid min-h-[600px] grid-cols-1 gap-px overflow-hidden rounded-xl bg-line min-[1100px]:grid-cols-[minmax(320px,0.85fr)_minmax(0,1.4fr)]"
         style={{ boxShadow: '0 0 0 1px var(--sd-line)' }}
       >
-        <div role="listbox" aria-label="Rules" className="flex max-h-[820px] flex-col overflow-auto bg-panel-2">
-          <div className="flex justify-between border-b border-line px-3.5 py-2.5 text-[12.5px] text-fg-faint">
-            <span>
-              {list.length} of {formatNumber(total)} shown
-            </span>
-            <span>{sortLabel}</span>
-          </div>
-          {list.length === 0 && (
-            <div className="flex flex-col gap-1.5 px-4 py-8">
-              <span className="font-semibold">No rules match{search.q ? ` “${search.q}”` : ''}</span>
-              <span className="text-[13px] text-fg-muted">Try a CWE id like cwe-89, or a tag like owasp-a03.</span>
-            </div>
-          )}
-          {list.map((r) => {
-            const on = r.id === rule?.id
-            return (
-              <div
-                key={r.id}
-                role="option"
-                aria-selected={on}
-                tabIndex={0}
-                onClick={() => setSelected(r.id)}
-                onKeyDown={(e) => e.key === 'Enter' && setSelected(r.id)}
-                className="flex cursor-pointer flex-col gap-1 border-b border-line py-3 pr-3.5 pl-[11px] hover:bg-hover"
-                style={{
-                  borderLeft: `3px solid ${on ? 'var(--sd-accent)' : 'transparent'}`,
-                  background: on ? 'var(--sd-panel)' : undefined,
-                }}
-              >
-                <span className="flex items-baseline gap-2.5">
-                  <SeverityGlyph severity={r.severity} />
-                  <span className="min-w-0 flex-1 text-[13.5px] leading-[1.35] font-medium">{r.name}</span>
-                  <span className="font-mono text-[10.5px] text-fg-faint">{count(r)}</span>
-                </span>
-                <span className="flex flex-wrap gap-2 pl-5 text-xs text-fg-faint">
-                  <span className="font-mono text-[10.5px]">{r.id}</span>
-                  <span>·</span>
-                  <span>
-                    {CATEGORY_LABEL[r.category]} · {r.languages.map(languageLabel).join(', ')}
-                  </span>
-                  {renderTags?.(r)}
-                </span>
-              </div>
-            )
-          })}
-        </div>
+        <RuleChoices list={list} rule={rule} total={total} sortLabel={sortLabel} search={search}
+          count={count} renderTags={renderTags} setSelected={setSelected} />
         {rule && <RuleDetail rule={rule} summary={renderSummary(rule)} panel={renderPanel?.(rule)} />}
       </div>
     </>
@@ -249,5 +196,75 @@ function CodeSample({ tone, mark, label, code }: Readonly<{ tone: 'crit' | 'ok';
       </div>
       <pre className="m-0 flex-1 overflow-auto bg-canvas px-3.5 py-3 font-mono text-[11.5px] leading-[1.8]">{code}</pre>
     </div>
+  )
+}
+
+function useMatchingRules<T extends RuleInfo>({
+  rules, search, lang, cat, extra, extraFilter, count, order,
+}: Pick<BrowserProps<T>, 'rules' | 'search' | 'extraFilter' | 'count' | 'order'> &
+  Readonly<{ lang: string; cat: string; extra: string }>) {
+  return useMemo(() => {
+    const needle = search.q.trim().toLowerCase()
+    return rules
+      .filter(
+        (r) =>
+          (!needle || `${r.id} ${r.name} ${r.tags.join(' ')}`.toLowerCase().includes(needle)) &&
+          (!lang || r.languages.includes(lang)) &&
+          (!cat || r.category === cat) &&
+          (!extra || !extraFilter || extraFilter.test(r, extra)),
+      )
+      .sort((a, b) => (order ?? count)(b) - (order ?? count)(a))
+  }, [rules, search.q, lang, cat, extra, extraFilter, count, order])
+}
+
+function RuleChoices<T extends RuleInfo>({
+  list, rule, total, sortLabel, search, count, renderTags, setSelected,
+}: Pick<BrowserProps<T>, 'total' | 'sortLabel' | 'search' | 'count' | 'renderTags'> &
+  Readonly<{ list: T[]; rule?: T; setSelected: (id: string) => void }>) {
+  return (
+    <section aria-label="Rules" className="flex max-h-[820px] flex-col overflow-auto bg-panel-2">
+      <div className="flex justify-between border-b border-line px-3.5 py-2.5 text-[12.5px] text-fg-faint">
+        <span>
+          {list.length} of {formatNumber(total)} shown
+        </span>
+        <span>{sortLabel}</span>
+      </div>
+      {list.length === 0 && (
+        <div className="flex flex-col gap-1.5 px-4 py-8">
+          <span className="font-semibold">No rules match{search.q ? ` “${search.q}”` : ''}</span>
+          <span className="text-[13px] text-fg-muted">Try a CWE id like cwe-89, or a tag like owasp-a03.</span>
+        </div>
+      )}
+      {list.map((r) => {
+        const on = r.id === rule?.id
+        return (
+          <button
+            type="button"
+            key={r.id}
+            aria-pressed={on}
+            onClick={() => setSelected(r.id)}
+            className="flex border-0 bg-transparent text-left text-fg cursor-pointer flex-col gap-1 border-b border-line py-3 pr-3.5 pl-[11px] hover:bg-hover"
+            style={{
+              borderLeft: `3px solid ${on ? 'var(--sd-accent)' : 'transparent'}`,
+              background: on ? 'var(--sd-panel)' : undefined,
+            }}
+          >
+            <span className="flex items-baseline gap-2.5">
+              <SeverityGlyph severity={r.severity} />
+              <span className="min-w-0 flex-1 text-[13.5px] leading-[1.35] font-medium">{r.name}</span>
+              <span className="font-mono text-[10.5px] text-fg-faint">{count(r)}</span>
+            </span>
+            <span className="flex flex-wrap gap-2 pl-5 text-xs text-fg-faint">
+              <span className="font-mono text-[10.5px]">{r.id}</span>
+              <span>·</span>
+              <span>
+                {CATEGORY_LABEL[r.category]} · {r.languages.map(languageLabel).join(', ')}
+              </span>
+              {renderTags?.(r)}
+            </span>
+          </button>
+        )
+      })}
+    </section>
   )
 }

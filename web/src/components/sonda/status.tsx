@@ -16,9 +16,9 @@ export function GateStatus({ state, className = 'text-[13px]' }: Readonly<{ stat
 export function GateDot({ state }: Readonly<{ state: GateState }>) {
   const g = GATE[state]
   return (
-    <span
-      role="img"
-      aria-label={g.label}
+    <img
+      alt={g.label}
+      src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/%3E"
       className="inline-block size-2 shrink-0"
       style={{ borderRadius: g.radius, background: g.dot, boxShadow: g.ring }}
     />

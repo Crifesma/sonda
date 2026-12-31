@@ -119,13 +119,15 @@ describe('issue queries', () => {
     expect(result?.filter).toMatchObject({ isNew: true, category: ['vulnerability'], component: ['services'] })
     expect(result?.description).toBe('Showing new code · vulnerabilities · services — from the metric you clicked')
     const csharp = filterFromParams(new URLSearchParams('lang=csharp'))
-    expect(csharp?.filter.language).toEqual(['csharp'])
-    expect(csharp?.description).toContain('C#')
-    expect(issueSearchParams(toQuery(csharp!.filter, '', 0)).get('language')).toBe('csharp')
+    if (!csharp) throw new Error('Missing csharp filter')
+    expect(csharp.filter.language).toEqual(['csharp'])
+    expect(csharp.description).toContain('C#')
+    expect(issueSearchParams(toQuery(csharp.filter, '', 0)).get('language')).toBe('csharp')
     const rules = filterFromParams(new URLSearchParams('rule=common/cognitive-complexity,js/eqeqeq'))
-    expect(rules?.filter.rule).toEqual(['common/cognitive-complexity', 'js/eqeqeq'])
-    expect(rules?.description).toBe('Showing common/cognitive-complexity and js/eqeqeq — from the metric you clicked')
-    expect(issueSearchParams(toQuery(rules!.filter, '', 0)).get('rule')).toBe('common/cognitive-complexity,js/eqeqeq')
+    if (!rules) throw new Error('Missing rules filter')
+    expect(rules.filter.rule).toEqual(['common/cognitive-complexity', 'js/eqeqeq'])
+    expect(rules.description).toBe('Showing common/cognitive-complexity and js/eqeqeq — from the metric you clicked')
+    expect(issueSearchParams(toQuery(rules.filter, '', 0)).get('rule')).toBe('common/cognitive-complexity,js/eqeqeq')
   })
 
   it('ignores empty or unknown drill-down parameters', () => {
@@ -269,21 +271,25 @@ describe('reporting a false positive', () => {
 describe('copying', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('falls back to the copy command where the Clipboard API is missing (plain HTTP)', async () => {
-    vi.stubGlobal('navigator', { ...navigator, clipboard: undefined })
-    const copied: string[] = []
-    const exec = vi.fn(() => {
-      copied.push(document.querySelector('textarea')?.value ?? '')
-      return true
-    })
-    document.execCommand = exec
-    expect(await copyText('the prompt')).toBe(true)
-    expect(exec).toHaveBeenCalledWith('copy')
-    expect(copied).toEqual(['the prompt'])
-    // Its text area is gone again.
+  it('requests manual copy when the Clipboard API is unavailable', async () => {
+    vi.stubGlobal('navigator', { clipboard: undefined })
+    expect(await copyText('the prompt')).toBe(false)
     expect(document.querySelector('textarea')).toBeNull()
-    document.execCommand = () => false
-    expect(await copyText('x')).toBe(false)
+  })
+
+  it('reports denied clipboard access instead of leaking text into the DOM', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('Denied'))
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    expect(await copyText('the prompt')).toBe(false)
+    expect(writeText).toHaveBeenCalledWith('the prompt')
+    expect(document.querySelector('textarea')).toBeNull()
+  })
+
+  it('copies using the browser clipboard when permitted', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    expect(await copyText('the prompt')).toBe(true)
+    expect(writeText).toHaveBeenCalledWith('the prompt')
   })
 })
 
@@ -313,6 +319,6 @@ describe('generated passwords', () => {
     }
     expect(generatePassword(fill)).toBe('AAAAA-AAAAA-AAAAA-AAAAA')
     expect(calls).toBe(2)
-    expect(generatePassword((b) => void b.fill(227))).toBe('99999-99999-99999-99999')
+    expect(generatePassword((b) => { b.fill(227) })).toBe('99999-99999-99999-99999')
   })
 })

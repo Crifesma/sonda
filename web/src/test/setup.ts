@@ -18,8 +18,8 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1)?.close()
 })
 
-// jsdom has no matchMedia; report a wide desktop window.
-window.matchMedia ??= (query: string) =>
+// jsdom has no matchMedia; report a wide desktop globalThis.
+globalThis.matchMedia ??= (query: string) =>
   ({
     matches: /min-width/.test(query),
     media: query,

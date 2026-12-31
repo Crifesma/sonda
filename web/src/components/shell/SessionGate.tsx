@@ -25,8 +25,8 @@ export function SessionGate({ children }: Readonly<{ children: ReactNode }>) {
 
   // A request that finds the session expired sends the viewer back here.
   useEffect(() => {
-    window.addEventListener(UNAUTHORIZED_EVENT, recheck)
-    return () => window.removeEventListener(UNAUTHORIZED_EVENT, recheck)
+    globalThis.addEventListener(UNAUTHORIZED_EVENT, recheck)
+    return () => globalThis.removeEventListener(UNAUTHORIZED_EVENT, recheck)
   }, [recheck])
 
   const authenticated = session.state === 'ready' && session.data.authenticated

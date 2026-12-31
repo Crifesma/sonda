@@ -59,10 +59,9 @@ export function Sparkline({
       viewBox="0 0 100 24"
       preserveAspectRatio="none"
       className={className}
-      role={label ? 'img' : undefined}
-      aria-label={label}
       aria-hidden={label ? undefined : true}
     >
+      {label && <title>{label}</title>}
       {fill && <polyline points={areaPoints(series)} fill={fill} stroke="none" />}
       <polyline
         points={linePoints(series)}

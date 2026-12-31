@@ -13,11 +13,13 @@ function dismissedRelease(): string | null {
   }
 }
 
+type Version = string | null | undefined
+
 /**
  * Says a newer sonda is out, when the server's update check found one
  * (ADR-0035). Dismissing it hides it until a later release.
  */
-export function UpdateNotice({ latest, current }: Readonly<{ latest: string | null | undefined; current: string | null | undefined }>) {
+export function UpdateNotice({ latest, current }: Readonly<{ latest: Version; current: Version }>) {
   const [dismissed, setDismissed] = useState(dismissedRelease)
   if (!latest || dismissed === latest) return null
   const dismiss = () => {
@@ -29,7 +31,7 @@ export function UpdateNotice({ latest, current }: Readonly<{ latest: string | nu
     setDismissed(latest)
   }
   return (
-    <div role="status" className="flex items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-[13px] text-fg" style={{ background: 'var(--sd-info-soft)' }}>
+    <output className="flex items-center gap-3 rounded-[10px] px-3.5 py-2.5 text-[13px] text-fg" style={{ background: 'var(--sd-info-soft)' }}>
       <ArrowUpCircle size={16} strokeWidth={1.8} aria-hidden="true" className="flex-none" style={{ color: 'var(--sd-info)' }} />
       <span className="min-w-0 flex-1">
         <span className="font-semibold">sonda {latest} is out.</span>
@@ -51,6 +53,6 @@ export function UpdateNotice({ latest, current }: Readonly<{ latest: string | nu
       >
         <X size={15} strokeWidth={1.8} aria-hidden="true" />
       </button>
-    </div>
+    </output>
   )
 }

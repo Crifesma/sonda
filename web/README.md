@@ -109,3 +109,11 @@ into them, never see a credential.
   of the navigation rather than shown as numbers.
 - **Overview:** no "Live" badge, since the page doesn't refresh itself, and
   no "vs N days ago" without a comparison to show.
+
+### Copying and selecting rules
+
+Use **Copy** (or **Copy as prompt**) on localhost or HTTPS. If the browser
+denies clipboard access or the page is on insecure HTTP, select the displayed
+value and use the system copy shortcut. No secret is staged in a hidden text
+field. In the Rules region, choose a rule by clicking its button or using Tab
+and Enter/Space. A pressed button marks the current rule.

@@ -47,6 +47,6 @@ if (require.main === module) {
   if (!root || !config || (flag && flag !== '--strict-null')) {
     throw new Error('Uso: node check.cjs ROOT TSCONFIG [--strict-null]');
   }
-  console.log(JSON.stringify(analyze(path.resolve(root), path.resolve(config),
-    flag === '--strict-null')));
+  process.stdout.write(JSON.stringify(analyze(path.resolve(root), path.resolve(config),
+    flag === '--strict-null')) + "\n");
 }

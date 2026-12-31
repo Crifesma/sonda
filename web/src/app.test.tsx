@@ -74,7 +74,9 @@ describe('Issues', () => {
     // A selected rule stays listed.
     expect(within(rules).getByRole('checkbox', { name: /Error returned by/ })).toBeChecked()
   })
+})
 
+describe('Issues: copying', () => {
   it('copies an issue, or the list, as a prompt for an AI assistant', async () => {
     const user = userEvent.setup()
     renderAt('/issues')
@@ -94,7 +96,6 @@ describe('Issues', () => {
   it("offers the prompt to copy by hand when the browser won't copy it (plain HTTP)", async () => {
     const user = userEvent.setup()
     Object.defineProperty(navigator, 'clipboard', { value: undefined, configurable: true })
-    document.execCommand = () => false
     renderAt('/issues')
     const detail = await screen.findByRole('article', { name: 'Issue detail' })
     await user.click(await within(detail).findByRole('button', { name: 'Copy as prompt' }))
@@ -110,7 +111,9 @@ describe('Issues', () => {
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
+})
 
+describe('Issues: triage', () => {
   it('changes status with an undo, through the API, and records it', async () => {
     const user = userEvent.setup()
     renderAt('/issues')
@@ -154,7 +157,9 @@ describe('Issues', () => {
     expect(url.searchParams.get('rule')).toMatch(/^[a-z]+\//)
     expect(report).toHaveAttribute('target', '_blank')
   })
+})
 
+describe('Issues: details', () => {
   it('shows the whole path of an issue, not only its file name', async () => {
     renderAt('/issues?project=billing-service&branch=main&sev=blocker&issue=6')
     const detail = await screen.findByRole('article', { name: 'Issue detail' })
@@ -210,13 +215,13 @@ describe('Issues: moving through the list', () => {
 
   it('fits the list to the window, so its pager stays in view', async () => {
     // jsdom lays nothing out: the panel starts at the top, nothing below it.
-    const height = window.innerHeight
+    const height = globalThis.innerHeight
     try {
       for (const [inner, expected] of [
         [900, '900px'],
         [300, '420px'],
       ] as const) {
-        window.innerHeight = inner
+        globalThis.innerHeight = inner
         const { unmount } = renderAt('/issues')
         const panel = (await screen.findByRole('region', { name: 'Issue list' })).parentElement
         // A fixed height, not a minimum: the list, the filters and the detail
@@ -227,7 +232,7 @@ describe('Issues: moving through the list', () => {
         unmount()
       }
     } finally {
-      window.innerHeight = height
+      globalThis.innerHeight = height
     }
   })
 
@@ -235,39 +240,42 @@ describe('Issues: moving through the list', () => {
     // A page laid out as the browser does: the panel at 200px, and the frame
     // around it stretched to the window's bottom, 10px short, with 32px of
     // padding under the panel. A taller window stretches the frame.
-    const height = window.innerHeight
+    const height = globalThis.innerHeight
     const rect = Element.prototype.getBoundingClientRect
     const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight')
     const box = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) })
     let panel: HTMLElement | null = null
     Element.prototype.getBoundingClientRect = function (this: Element) {
       if (this === panel) return box(200, 200 + (Number.parseFloat(panel.style.height) || 0))
-      if (this === panel?.parentElement) return box(0, window.innerHeight - 10)
+      if (this === panel?.parentElement) return box(0, globalThis.innerHeight - 10)
       return rect.call(this)
     }
-    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => window.innerHeight })
+    Object.defineProperty(Element.prototype, 'scrollHeight', { configurable: true, get: () => globalThis.innerHeight })
     try {
-      window.innerHeight = 700
+      globalThis.innerHeight = 700
       renderAt('/issues')
       panel = (await screen.findByRole('region', { name: 'Issue list' })).parentElement
-      panel!.parentElement!.style.paddingBottom = '32px'
-      window.dispatchEvent(new Event('resize'))
+      if (!panel?.parentElement) throw new Error('Missing issue panel container')
+      panel.parentElement.style.paddingBottom = '32px'
+      globalThis.dispatchEvent(new Event('resize'))
       await waitFor(() => expect(panel?.style.height).toBe('458px'))
-      window.innerHeight = 900
-      window.dispatchEvent(new Event('resize'))
+      globalThis.innerHeight = 900
+      globalThis.dispatchEvent(new Event('resize'))
       await waitFor(() => expect(panel?.style.height).toBe('658px'))
     } finally {
-      window.innerHeight = height
+      globalThis.innerHeight = height
       Element.prototype.getBoundingClientRect = rect
       if (scrollHeight) Object.defineProperty(Element.prototype, 'scrollHeight', scrollHeight)
     }
   })
+})
 
+describe('Issues: responsive navigation', () => {
   it('shows one pane at a time on a phone: the list, then the issue', async () => {
     const user = userEvent.setup()
     // A phone: no min-width query matches.
-    const wide = window.matchMedia
-    window.matchMedia = ((query: string) => ({ ...wide(query), matches: false })) as typeof window.matchMedia
+    const wide = globalThis.matchMedia
+    globalThis.matchMedia = ((query: string) => ({ ...wide(query), matches: false })) as typeof globalThis.matchMedia
     try {
       renderAt('/issues')
       const list = await screen.findByRole('region', { name: 'Issue list' })
@@ -279,7 +287,7 @@ describe('Issues: moving through the list', () => {
       expect(await screen.findByRole('region', { name: 'Issue list' })).toBeInTheDocument()
       expect(screen.queryByRole('article', { name: 'Issue detail' })).not.toBeInTheDocument()
     } finally {
-      window.matchMedia = wide
+      globalThis.matchMedia = wide
     }
   })
 
@@ -299,7 +307,7 @@ describe('Rules', () => {
     renderAt('/rules')
     const search = await screen.findByRole('textbox', { name: 'Search rules' })
     await user.type(search, 'cwe-89')
-    expect(within(screen.getByRole('listbox', { name: 'Rules' })).getAllByRole('option')).toHaveLength(1)
+    expect(within(screen.getByRole('region', { name: 'Rules' })).getAllByRole('button')).toHaveLength(1)
     await user.clear(search)
     await user.type(search, 'no-such-rule')
     expect(screen.getByText('No rules match “no-such-rule”')).toBeInTheDocument()
@@ -385,7 +393,9 @@ describe('Projects', () => {
     await user.click(await screen.findByRole('button', { name: 'Back to the default start' }))
     expect(await screen.findByText(/\(the first analysis\)/)).toBeInTheDocument()
   })
+})
 
+describe('Projects: gate details', () => {
   it('says why conditions are left out of the gate', async () => {
     const api = createMockApi(0)
     const real = api.project
@@ -429,7 +439,9 @@ describe('Projects', () => {
     renderAt('/projects/payments-platform?branch=gone')
     expect(await screen.findByText(/analyzed branches: main, release\/2.4/)).toBeInTheDocument()
   })
+})
 
+describe('Projects: issue links', () => {
   it("sends an old link for one project to that project's Issues tab", async () => {
     renderAt('/issues?project=billing-service')
     expect(await screen.findByText(/billing-service on its main branch/)).toBeInTheDocument()
@@ -444,7 +456,9 @@ describe('Projects', () => {
     const user = userEvent.setup()
     renderAt('/projects/payments-platform')
     const [measures] = await screen.findAllByRole('region', { name: 'Measures' })
-    await user.click(within(within(measures).getByText('Bugs').parentElement!).getByRole('link'))
+    const bugsMeasure = within(measures).getByText('Bugs').parentElement
+    if (!bugsMeasure) throw new Error('Missing bugs measure')
+    await user.click(within(bugsMeasure).getByRole('link'))
     expect(await screen.findByText(/payments-platform on main/)).toBeInTheDocument()
     const rows = within(screen.getByRole('list', { name: 'Issues' })).getAllByRole('listitem')
     const bugs = (await createMockApi(0).issues({ project: 'payments-platform', branch: 'main', severity: [], category: ['bug'], status: ['open', 'confirmed'], component: [], language: [], rule: [], file: '', isNew: false, offset: 0, limit: 50 })).total
@@ -642,7 +656,9 @@ describe('Analyses', () => {
     expect(within(await screen.findByRole('list', { name: 'Analyses' })).getAllByRole('listitem')).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled()
   })
+})
 
+describe('Analysis details', () => {
   it('shows an analysis: result, what changed, warnings, and its neighbors', async () => {
     const user = userEvent.setup()
     renderAt('/analyses')
@@ -698,7 +714,9 @@ describe('Analyses', () => {
     expect(anchors).toEqual(expect.arrayContaining(['#introduced', '#fixed', '#warnings']))
     for (const href of anchors) expect(document.getElementById(href.slice(1)), href).not.toBeNull()
   })
+})
 
+describe('Analysis navigation', () => {
   it('is a tab of the project, with only its analyses and no project filter', async () => {
     const user = userEvent.setup()
     renderAt('/projects/billing-service')
@@ -1066,7 +1084,9 @@ describe('Users', () => {
     const tokens = await screen.findByRole('dialog', { name: 'Generate a token' })
     await waitFor(() => expect(within(within(tokens).getByLabelText('Owner')).getByRole('option', { name: 'ci' })).toBeInTheDocument())
   })
+})
 
+describe('Users: passwords', () => {
   it('generates an initial password, and shows it once more after adding the user', async () => {
     const user = userEvent.setup()
     const api = createMockApi(0)
@@ -1108,7 +1128,9 @@ describe('Users', () => {
     await user.type(field, 'x')
     expect(field).toHaveAttribute('type', 'password')
   })
+})
 
+describe('Administration access', () => {
   it('splits administration into tabs, each its own address', async () => {
     const user = userEvent.setup()
     renderAt('/admin')
@@ -1158,7 +1180,8 @@ describe('Overview', () => {
   it('shows what a server knows, and only that', async () => {
     const user = userEvent.setup()
     const api = createMockApi(0)
-    const real = api.overview!
+    const real = api.overview
+    if (!real) throw new Error('Missing mock overview')
     // What sonda-server returns: no teams, no coverage, no commit messages,
     // and no drill-down data yet.
     const overview: SondaApi['overview'] = async (scope, range) => {
@@ -1189,7 +1212,8 @@ describe('Overview', () => {
   it('drills into a metric, then into the issues of one file', async () => {
     const user = userEvent.setup()
     const api = createMockApi(0)
-    const real = api.drill!
+    const real = api.drill
+    if (!real) throw new Error('Missing mock drill')
     // As sonda-server answers: no owners recorded.
     const drill: SondaApi['drill'] = async (metric, scope) => {
       const d = await real(metric, scope)
@@ -1204,7 +1228,9 @@ describe('Overview', () => {
     await user.click(within(dialog).getAllByRole('button', { name: /repo\.go/ })[0])
     expect(await screen.findByRole('status')).toHaveTextContent('repo.go')
   })
+})
 
+describe('Overview: drill-downs', () => {
   it('drills into coverage, then into a project’s report or a file’s lines', async () => {
     const user = userEvent.setup()
     renderAt('/')
@@ -1247,7 +1273,9 @@ describe('Overview', () => {
     expect(await screen.findByText('Trends, ratings and the quality-gate history come next.')).toBeInTheDocument()
     expect(screen.queryByRole('region', { name: 'Key metrics' })).not.toBeInTheDocument()
   })
+})
 
+describe('Overview: metrics', () => {
   it('colors each metric by how its value stands, not by its trend', async () => {
     renderAt('/')
     const metrics = await screen.findByRole('region', { name: 'Key metrics' })
@@ -1297,18 +1325,18 @@ describe('Rule settings', () => {
     await user.click(within(section).getByRole('link', { name: 'All 10 →' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Rules' })).toBeInTheDocument()
     // Go, Rust, TypeScript and Python: not the two Java rules.
-    const list = screen.getByRole('listbox', { name: 'Rules' })
-    expect(within(list).getAllByRole('option')).toHaveLength(10)
-    expect(within(list).queryByRole('option', { name: /hard-coded/i })).not.toBeInTheDocument()
+    const list = screen.getByRole('region', { name: 'Rules' })
+    expect(within(list).getAllByRole('button')).toHaveLength(10)
+    expect(within(list).queryByRole('button', { name: /hard-coded/i })).not.toBeInTheDocument()
     expect(screen.getByText(/rules for/)).toHaveTextContent('profile sonda way (the default)')
-    const unchecked = within(list).getByRole('option', { name: /Returned errors should be checked/ })
+    const unchecked = within(list).getByRole('button', { name: /Returned errors should be checked/ })
     expect(unchecked).toHaveTextContent('off(sonda.toml)')
     await user.click(unchecked)
     const here = screen.getByRole('region', { name: 'In this project' })
     expect(here).toHaveTextContent("Off · The repository's sonda.toml")
     // Filter by state.
     await user.click(screen.getByRole('button', { name: 'Off' }))
-    expect(within(list).getAllByRole('option')).toHaveLength(1)
+    expect(within(list).getAllByRole('button')).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: 'Off' }))
     // The repository's own settings, and when they changed.
     const toml = screen.getByRole('region', { name: "The repository's sonda.toml" })
@@ -1339,7 +1367,9 @@ describe('Rule settings', () => {
     await user.selectOptions(screen.getByLabelText('Rule profile'), 'sonda way')
     await waitFor(() => expect(screen.getByText(/rules for/)).toHaveTextContent(/profile sonda way$/))
   })
+})
 
+describe('Rule settings: inherited policy', () => {
   it('says when the repository\u2019s settings are unknown, and is read-only for members', async () => {
     const api = createMockApi(0)
     const shell = api.shell
@@ -1363,9 +1393,9 @@ describe('Rule settings', () => {
     expect(after).toHaveTextContent('by mara')
     expect(after).toHaveTextContent('“Too noisy for us.”')
     expect(after).toHaveTextContent('In profiles: Server settings (off)')
-    expect(screen.getByRole('option', { name: /SQL queries should not be built/ })).toHaveTextContent('off in the default profile')
+    expect(screen.getByRole('button', { name: /SQL queries should not be built/ })).toHaveTextContent('off in the default profile')
     // A sonda.toml turns this one off in a project.
-    await user.click(screen.getByRole('option', { name: /Returned errors should be checked/ }))
+    await user.click(screen.getByRole('button', { name: /Returned errors should be checked/ }))
     expect(await screen.findByRole('region', { name: "Where it's off" })).toHaveTextContent('Off in 1 project: 1 by their sonda.toml, 0 on the server.')
   })
 
@@ -1373,7 +1403,7 @@ describe('Rule settings', () => {
     renderAt('/rules#py%2Fbroad-except')
     const where = await screen.findByRole('region', { name: "Where it's off" })
     expect(where).toHaveTextContent('Not reported in some paths in 1 project, by their sonda.toml. It still runs there.')
-    await userEvent.setup().click(screen.getByRole('option', { name: /Returned errors should be checked/ }))
+    await userEvent.setup().click(screen.getByRole('button', { name: /Returned errors should be checked/ }))
     expect(await screen.findByRole('region', { name: "Where it's off" })).not.toHaveTextContent('Not reported in some paths')
   })
 })
@@ -1436,7 +1466,9 @@ describe('Project settings', () => {
     await waitFor(() => expect(screen.getByRole('list', { name: 'Deleted projects' })).toHaveTextContent('allowed again by mara'))
     expect(within(screen.getByRole('list', { name: 'Deleted projects' })).queryByRole('button')).not.toBeInTheDocument()
   })
+})
 
+describe('Project settings: repository and permissions', () => {
   it('links a project to its GitHub repository', async () => {
     const user = userEvent.setup()
     renderAt('/projects/payments-platform/settings')
@@ -1480,7 +1512,7 @@ describe('Quality profiles', () => {
     await user.type(within(drawer).getByLabelText('Name'), 'Strict')
     await user.click(within(drawer).getByRole('button', { name: 'Create' }))
     expect(await screen.findByRole('region', { name: 'Strict' })).toHaveTextContent('0 rules set')
-    await user.click(screen.getByRole('option', { name: /SQL queries should not be built/ }))
+    await user.click(screen.getByRole('button', { name: /SQL queries should not be built/ }))
     const here = screen.getByRole('region', { name: 'In this profile' })
     expect(here).toHaveTextContent('Not set: on, as the catalog has it.')
     await user.selectOptions(within(here).getByLabelText('Severity for go/sql-string-concat'), 'blocker')
@@ -1488,9 +1520,9 @@ describe('Quality profiles', () => {
     await user.click(within(here).getByRole('button', { name: 'Turn off' }))
     await waitFor(() => expect(screen.getByRole('region', { name: 'In this profile' })).toHaveTextContent('Off · severity blocker · by mara'))
     expect(screen.getByRole('region', { name: 'In this profile' })).toHaveTextContent('“We use an ORM.”')
-    expect(screen.getByRole('option', { name: /SQL queries should not be built/ })).toHaveTextContent('off in this profile, blocker')
+    expect(screen.getByRole('button', { name: /SQL queries should not be built/ })).toHaveTextContent('off in this profile, blocker')
     await user.click(screen.getByRole('button', { name: 'Set' }))
-    expect(within(screen.getByRole('listbox', { name: 'Rules' })).getAllByRole('option')).toHaveLength(1)
+    expect(within(screen.getByRole('region', { name: 'Rules' })).getAllByRole('button')).toHaveLength(1)
 
     // A copy starts with the same settings.
     await user.click(screen.getByRole('button', { name: 'New profile' }))
@@ -1585,7 +1617,9 @@ describe('Shell', () => {
     // It still asked for a fresh one.
     expect(calls).toBeGreaterThan(1)
   })
+})
 
+describe('Shell: preferences and updates', () => {
   it('toggles and remembers the theme', async () => {
     const user = userEvent.setup()
     renderAt('/rules')
@@ -1700,10 +1734,11 @@ describe('GitHub App', () => {
 function emptyApi(admin = true): SondaApi {
   const api = createMockApi(0)
   const { overview, shell } = api
+  if (!overview) throw new Error('Missing mock overview')
   return {
     ...api,
     overview: async (scope, range) => {
-      const data = await overview!(scope, range)
+      const data = await overview(scope, range)
       return { ...data, summary: { ...data.summary, projects: 0 } }
     },
     shell: async () => ({ ...(await shell()), isAdmin: admin }),
@@ -1737,7 +1772,7 @@ describe('Connecting a repository', () => {
     expect(screen.getByLabelText('Command')).toHaveTextContent('scripts/install-cli.sh')
     await user.click(screen.getByRole('button', { name: "It's installed" }))
     const create = screen.getByRole('link', { name: 'Create .github/workflows/sonda.yml on GitHub' })
-    const workflow = new URL(create.getAttribute('href')!).searchParams.get('value')!
+    const workflow = new URL(create.getAttribute('href') ?? '').searchParams.get('value')
     expect(workflow).toContain('--project shop')
     expect(workflow).toContain('--server http://localhost')
     // A done step shows again, its token included.
@@ -1758,7 +1793,9 @@ describe('Connecting a repository', () => {
     expect(await screen.findByRole('textbox', { name: 'GitHub repository URL' })).toHaveValue('https://github.com/acme/shop')
     expect(screen.getByRole('textbox', { name: 'Project key' })).toBeDisabled()
   })
+})
 
+describe('Connecting a repository: validation and completion', () => {
   it("refuses a server GitHub's runners can't reach, and a key that exists", async () => {
     const user = userEvent.setup()
     renderAt('/connect', emptyApi())
