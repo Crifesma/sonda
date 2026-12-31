@@ -81,3 +81,29 @@ Use `quality scan . --rules declarative` for the installed table or `quality sca
 ### Comparing the protocol implementations
 
 From this workspace in the full checkout, run `QUALITY_BENCH_RULES=1 cargo test --locked --release compare_web_rules -- --nocapture`. The check compares exact hits per JS/TS source in ../web/src before timing 40 alternating pairs. It measures just detection in memory (including syntax parsing), not install, disk, engine scans or report writes. Use the median ratio to check the 5% detector budget. Separately time release scans with identical input, coverage and warm-ups; compare the declarative median against the pre-change binary with a 3% end-to-end budget. Do not treat small variations as guaranteed speedups.
+
+### Reusable web operators — HU-SONDA-009
+
+The existing protocol-only cache remains readable. To opt in, review and copy [web-expanded.yaml](rules/web-expanded.yaml), then run:
+```sh
+quality rules validate rules/web-expanded.yaml
+quality rules install rules/web-expanded.yaml
+quality rules list
+quality scan . --rules declarative
+```
+Reinstall your previous catalog to restore it (or rules/web.yaml for the original HTTP/FTP checks). A new expanded cache requires the updated CLI. The native default does not apply custom rules. The expanded pack is illustrative: a match is a review prompt, not proof of risk. Do not put credentials in rule files.
+
+Each additional rule has a unique id, operator, exact case-sensitive target and, where required, qualifier. Up to 256 syntax rules alongside the required protocol baseline, subject to the 64 KiB limits. Targets and qualifiers are single-line strings up to 256 bytes. Quote YAML booleans and numbers used as text.
+
+| Operator | Target | Qualifier |
+| --- | --- | --- |
+| string_literal | Static string or template contents without surrounding quotes, no escape decoding | — |
+| function_call | Bare function name | — |
+| method_call | Dot-member method name on any receiver | — |
+| import | Static ES module specifier | — |
+| attribute | JSX attribute or TS decorator name | — |
+| configuration | Object literal property key | Exact raw value (including quotes for a string) |
+| ast_pattern | Exact source text of a named node, including whitespace | Tree-sitter node kind, not a query |
+| data_flow | Bare receiving function | Bare producer called directly as an argument, e.g. renderSummary(readDraft()) |
+
+No alias, variable, symbol resolution or cross-file tracking. These are JS/TS syntax checks, not C#, Vue template or full taint analysis. A source prefilter selects active targets and shares one parse with protocol detection per candidate file. Results report the operator, ID and start of the matching node (one-based byte column), not its text. Editing a syntax definition changes its evidence ID. Existing decisions cannot establish a fix under a different policy.

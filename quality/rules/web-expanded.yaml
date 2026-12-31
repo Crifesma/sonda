@@ -1,0 +1,14 @@
+version: 1
+rules:
+  - id: web/cleartext-protocol
+    operator: web_url_literal
+    schemes: [http, ftp]
+    exclude_loopback: true
+  - {id: policy/legacy-mode, operator: string_literal, target: legacy-mode}
+  - {id: policy/dialog, operator: function_call, target: alert}
+  - {id: policy/clipboard, operator: method_call, target: writeText}
+  - {id: policy/deprecated-module, operator: import, target: legacy-sdk}
+  - {id: policy/focus, operator: attribute, target: autoFocus}
+  - {id: policy/verbose, operator: configuration, target: verboseLogging, qualifier: "true"}
+  - {id: policy/debugger, operator: ast_pattern, target: "debugger;", qualifier: debugger_statement}
+  - {id: policy/format, operator: data_flow, target: renderSummary, qualifier: readDraft}

@@ -1,4 +1,5 @@
 //! Compile trusted local catalogs into a sorted, bounded protocol dispatch table.
+use crate::syntax::Pattern;
 use anyhow::{Context, Result, ensure};
 use clap::Subcommand;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use std::{
 
 pub const BASE: &str = "web/cleartext-protocol";
 const MAGIC: &[u8] = b"SQWEB01";
+const EXTENDED: &[u8] = b"SQWEB02";
 const CACHE: &str = "web-rules.bin";
 const LIMIT: u64 = 65536;
 
@@ -34,11 +36,24 @@ struct Catalog {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Rule {
+struct ProtocolRule {
     id: String,
     operator: String,
     schemes: Vec<String>,
     exclude_loopback: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Rule {
+    Protocol(ProtocolRule),
+    Syntax(Pattern),
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq)]
+pub struct Table {
+    pub protocols: Vec<Entry>,
+    pub patterns: Vec<Pattern>,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -54,6 +69,10 @@ fn validate(entry: &Entry) -> Result<()> {
         id,
         exclude_loopback,
     } = entry;
+    valid_id(id)?;
+    validate_scheme(scheme, id, *exclude_loopback)
+}
+fn valid_id(id: &str) -> Result<()> {
     ensure!(
         (1..=64).contains(&id.len())
             && id
@@ -61,6 +80,9 @@ fn validate(entry: &Entry) -> Result<()> {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"/-".contains(&b)),
         "ID de regla inválido"
     );
+    Ok(())
+}
+fn validate_scheme(scheme: &str, id: &str, exclude_loopback: bool) -> Result<()> {
     ensure!(
         (1..=32).contains(&scheme.len())
             && scheme.as_bytes()[0].is_ascii_lowercase()
@@ -69,9 +91,9 @@ fn validate(entry: &Entry) -> Result<()> {
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"+.-".contains(&b)),
         "Protocolo inválido"
     );
-    let baseline = matches!(scheme.as_str(), "http" | "ftp");
+    let baseline = matches!(scheme, "http" | "ftp");
     ensure!(
-        baseline == (id == BASE) && (!baseline || *exclude_loopback),
+        baseline == (id == BASE) && (!baseline || exclude_loopback),
         "No se puede redefinir la regla base"
     );
     Ok(())
@@ -96,13 +118,37 @@ fn check(entries: &[Entry]) -> Result<()> {
     Ok(())
 }
 
-fn compile(input: &[u8]) -> Result<Vec<Entry>> {
+fn check_table(table: &Table) -> Result<()> {
+    check(&table.protocols)?;
+    ensure!(table.patterns.len() <= 256, "Máximo 256 reglas sintácticas");
+    let mut ids = table
+        .protocols
+        .iter()
+        .map(|p| p.id.as_str())
+        .collect::<BTreeSet<_>>();
+    for pattern in &table.patterns {
+        valid_id(&pattern.id)?;
+        ensure!(ids.insert(&pattern.id), "ID duplicado");
+        pattern.validate()?;
+    }
+    Ok(())
+}
+
+fn compile(input: &[u8]) -> Result<Table> {
     let catalog: Catalog =
         serde_yaml_ng::from_slice(input).map_err(|_| anyhow::anyhow!("YAML de reglas inválido"))?;
     ensure!(catalog.version == 1, "Versión de catálogo incompatible");
     let mut ids = BTreeSet::new();
     let mut entries = Vec::new();
-    for rule in catalog.rules {
+    let mut patterns = Vec::new();
+    for definition in catalog.rules {
+        let rule = match definition {
+            Rule::Syntax(pattern) => {
+                patterns.push(pattern);
+                continue;
+            }
+            Rule::Protocol(rule) => rule,
+        };
         ensure!(rule.operator == "web_url_literal", "Operador desconocido");
         ensure!(
             ids.insert(rule.id.clone()) && !rule.schemes.is_empty(),
@@ -117,8 +163,13 @@ fn compile(input: &[u8]) -> Result<Vec<Entry>> {
         }
     }
     entries.sort_unstable_by(|a, b| a.scheme.cmp(&b.scheme));
-    check(&entries)?;
-    Ok(entries)
+    patterns.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+    let table = Table {
+        protocols: entries,
+        patterns,
+    };
+    check_table(&table)?;
+    Ok(table)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
@@ -131,19 +182,33 @@ fn read(path: &Path) -> Result<Vec<u8>> {
     Ok(fs::read(path)?)
 }
 
-fn decode(data: &[u8]) -> Result<(&[u8], Vec<Entry>)> {
-    let body = data.strip_prefix(MAGIC).context("Caché incompatible")?;
+fn decode(data: &[u8]) -> Result<(&[u8], Table)> {
+    let legacy = data.starts_with(MAGIC);
+    let body = data
+        .strip_prefix(if legacy { MAGIC } else { EXTENDED })
+        .context("Caché incompatible")?;
     ensure!(body.len() > 64, "Caché truncada");
     let (checksum, payload) = body.split_at(32);
     ensure!(Sha256::digest(payload)[..] == *checksum, "Caché dañada");
     let (source, table) = payload.split_at(32);
-    let (entries, rest) = postcard::take_from_bytes::<Vec<Entry>>(table)?;
+    let (entries, rest) = if legacy {
+        let (protocols, rest) = postcard::take_from_bytes(table)?;
+        (
+            Table {
+                protocols,
+                patterns: vec![],
+            },
+            rest,
+        )
+    } else {
+        postcard::take_from_bytes::<Table>(table)?
+    };
     ensure!(rest.is_empty(), "Datos inesperados");
-    check(&entries)?;
+    check_table(&entries)?;
     Ok((source, entries))
 }
 
-pub fn load(home: &Path) -> Result<Vec<Entry>> {
+pub fn load(home: &Path) -> Result<Table> {
     Ok(decode(&read(&home.join(CACHE))?)?.1)
 }
 
@@ -160,7 +225,11 @@ fn install(home: &Path, input: &[u8]) -> Result<bool> {
     payload.extend(postcard::to_allocvec(&compile(input)?)?);
     crate::private_dir(home)?;
     let mut temp = tempfile::NamedTempFile::new_in(home)?;
-    temp.write_all(MAGIC)?;
+    ensure!(
+        payload.len() + 32 + EXTENDED.len() <= LIMIT as usize,
+        "Catálogo compilado demasiado grande"
+    );
+    temp.write_all(EXTENDED)?;
     temp.write_all(&Sha256::digest(&payload))?;
     temp.write_all(&payload)?;
     temp.as_file().sync_all()?;
@@ -170,10 +239,14 @@ fn install(home: &Path, input: &[u8]) -> Result<bool> {
 
 pub fn run(home: &Path, action: Action) -> Result<()> {
     match action {
-        Action::Validate { file } => println!(
-            "Catálogo válido: {} protocolos",
-            compile(&read(&file)?)?.len()
-        ),
+        Action::Validate { file } => {
+            let table = compile(&read(&file)?)?;
+            println!(
+                "Catálogo válido: {} protocolos, {} reglas sintácticas",
+                table.protocols.len(),
+                table.patterns.len()
+            )
+        }
         Action::Install { file } => {
             let changed = install(home, &read(&file)?)?;
             println!(
@@ -187,7 +260,11 @@ pub fn run(home: &Path, action: Action) -> Result<()> {
             );
         }
         Action::List => {
-            for entry in load(home)? {
+            let table = load(home)?;
+            for rule in table.patterns {
+                println!("- `{}`: `{}`", rule.id, rule.operator.label());
+            }
+            for entry in table.protocols {
                 println!(
                     "- `{}`: `{}` · excluir loopback: {}",
                     entry.id, entry.scheme, entry.exclude_loopback

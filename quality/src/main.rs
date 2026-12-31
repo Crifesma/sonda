@@ -4,10 +4,12 @@ mod dispatch_bench;
 mod graph;
 mod hotspots;
 mod markdown;
+mod matcher;
 mod packs;
 mod protocol;
 mod review;
 mod rules;
+mod syntax;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};

@@ -1,7 +1,8 @@
 //! Declarative dispatch uses scheme lookups, never dynamic regexes or scripts.
 use crate::{
     protocol,
-    rules::{self, Entry},
+    rules::{self, Entry, Table},
+    syntax::{self, Pattern},
 };
 use anyhow::{Context, Result};
 use memchr::memmem;
@@ -18,7 +19,7 @@ pub enum Mode {
 
 pub enum Engine {
     Native,
-    Declarative(Vec<Entry>),
+    Declarative(Table),
 }
 
 #[derive(Debug, PartialEq)]
@@ -27,6 +28,7 @@ pub struct Hit<'a> {
     pub column: usize,
     pub scheme: &'a str,
     pub rule: &'a str,
+    pub pattern: Option<&'a Pattern>,
 }
 
 impl Engine {
@@ -49,9 +51,11 @@ impl Engine {
             return vec![];
         };
         entries
+            .protocols
             .iter()
             .filter(|e| e.id != rules::BASE)
             .map(|e| format!("{}:{}:{}", e.id, e.scheme, e.exclude_loopback))
+            .chain(entries.patterns.iter().map(Pattern::fingerprint))
             .collect()
     }
 
@@ -64,6 +68,7 @@ impl Engine {
                     column,
                     scheme,
                     rule: rules::BASE,
+                    pattern: None,
                 })
                 .collect()),
             Self::Declarative(entries) => detect(entries, path, source),
@@ -87,13 +92,14 @@ fn candidate<'a>(entries: &'a [Entry], bytes: &[u8], end: usize) -> Option<(usiz
     Some((end - raw.len() - 1, &entries[index]))
 }
 
-fn detect<'a>(entries: &'a [Entry], path: &str, source: &str) -> Result<Vec<Hit<'a>>> {
+fn detect<'a>(table: &'a Table, path: &str, source: &str) -> Result<Vec<Hit<'a>>> {
     let bytes = source.as_bytes();
     let mut candidates = SEPARATOR
         .find_iter(bytes)
-        .filter_map(|end| candidate(entries, bytes, end))
+        .filter_map(|end| candidate(&table.protocols, bytes, end))
         .peekable();
-    if candidates.peek().is_none() {
+    let active = syntax::select(&table.patterns, source);
+    if active.is_empty() && candidates.peek().is_none() {
         return Ok(Vec::new());
     }
     let language = protocol::grammar(path).context("Lenguaje web desconocido")?;
@@ -124,7 +130,12 @@ fn detect<'a>(entries: &'a [Entry], path: &str, source: &str) -> Result<Vec<Hit<
             column: point.column + 2,
             scheme: &entry.scheme,
             rule: &entry.id,
+            pattern: None,
         });
+    }
+    if !active.is_empty() {
+        syntax::collect(tree.root_node(), source, &active, &mut hits);
+        hits.sort_by_key(|h| (h.line, h.column, h.rule));
     }
     Ok(hits)
 }

@@ -33,12 +33,20 @@ fn inspect(
         column,
         scheme,
         rule,
+        pattern,
     } in detector.detect(path, std::str::from_utf8(&bytes)?)?
     {
-        let identity = json!([project, rule, path, hash, line, column, scheme]);
+        let tag = pattern.map_or_else(|| scheme.to_owned(), |p| p.fingerprint());
+        let identity = json!([project, rule, path, hash, line, column, tag]);
         let id = graph::hex_digest(&serde_json::to_vec(&identity)?);
-        found.push(json!({"id":id, "rule":rule, "path":path, "line":line,
-            "column":column,"protocol":scheme,"status":"pending"}));
+        let mut hit =
+            json!({"id":id,"rule":rule,"path":path,"line":line,"column":column,"status":"pending"});
+        if let Some(p) = pattern {
+            hit["operator"] = json!(p.operator.label());
+        } else {
+            hit["protocol"] = json!(scheme);
+        }
+        found.push(hit);
     }
     Ok(())
 }
@@ -60,7 +68,7 @@ pub fn scan(root: &Path, report: &mut Value, detector: &Engine) -> Result<()> {
             .as_array_mut()
             .context("Faltan advertencias")?
             .push(json!(format!(
-                "Revisión de protocolos incompleta: {skipped} archivos no verificables"
+                "Revisión web incompleta: {skipped} archivos no verificables"
             )));
     }
     report["hotspot_project"] = json!(project);
@@ -71,7 +79,7 @@ pub fn scan(root: &Path, report: &mut Value, detector: &Engine) -> Result<()> {
 pub fn render(report: &Value) -> Result<String> {
     let items = report["hotspots"].as_array().context("Faltan hotspots")?;
     let mut text = format!(
-        "\n## Hotspots de seguridad ({})\n\nProtocolos en literales JS/TS ({}). Revisión separada del gate del motor.\n\n",
+        "\n## Hotspots de seguridad ({})\n\nReglas web JS/TS ({}). Revisión separada del gate del motor.\n\n",
         items.len(),
         report["hotspot_mode"].as_str().context("Falta modo")?
     );
@@ -84,7 +92,12 @@ pub fn render(report: &Value) -> Result<String> {
             path,
             h["line"],
             h["column"],
-            h["protocol"].as_str().context("Falta protocolo")?,
+            markdown::escape_markdown(
+                h["protocol"]
+                    .as_str()
+                    .or_else(|| h["operator"].as_str())
+                    .context("Falta operador")?
+            ),
             markdown::escape_markdown(h["rule"].as_str().context("Falta regla")?),
             match h["status"].as_str() {
                 Some("confirmed") => "vulnerabilidad confirmada (bloquea la CLI)",
