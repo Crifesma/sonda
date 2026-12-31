@@ -1,3 +1,4 @@
+mod catalog;
 mod contract;
 mod dispatch;
 #[cfg(test)]
@@ -69,6 +70,9 @@ enum Action {
         /// Perfil local; extended incluye comprobaciones experimentales
         #[arg(long, value_enum, default_value = "default")]
         profile: Profile,
+        /// Solicita una política instalada; repite para combinar varias
+        #[arg(long, conflicts_with = "profile")]
+        pack: Vec<String>,
         /// Detector web nativo o catálogo compilado local
         #[arg(long, value_enum, default_value = "native")]
         rules: dispatch::Mode,
@@ -164,6 +168,18 @@ fn limitations(root: &Path) -> Vec<String> {
         .collect()
 }
 
+type Provision = (PathBuf, String, Vec<String>);
+fn provision(home: &Path, names: &[String], base: &str) -> Result<Option<Provision>> {
+    catalog::load()?.resolve(names)?;
+    let Ok(engine) = packs::engine(home) else {
+        return Ok(None);
+    };
+    let Ok((policy, selected)) = packs::policy(home, names, base) else {
+        return Ok(None);
+    };
+    Ok(Some((engine, policy, selected)))
+}
+
 fn scan(
     home: &Path,
     root: &Path,
@@ -171,6 +187,7 @@ fn scan(
     with_graph: bool,
     profile: Profile,
     rules: dispatch::Mode,
+    pack: &[String],
 ) -> Result<u8> {
     let detector = dispatch::Engine::load(rules, home)?;
     let requested = std::path::absolute(root)?;
@@ -179,9 +196,15 @@ fn scan(
         root.is_dir() && !home.starts_with(&root) && !home.starts_with(requested),
         "Selecciona un proyecto, no el directorio de datos"
     );
-    let Ok(engine) = packs::engine(home) else {
+    let (label, base) = profile.settings();
+    let Some((engine, policy, selected)) = provision(home, pack, base)? else {
         println!(
-            "# Análisis incompleto\n\nNo hay un motor verificado. Informa al usuario y solicita autorización antes de instalar.\n\n`quality packs plan core`"
+            "# Análisis incompleto\n\nFalta el motor o una política verificada. Informa al usuario y solicita autorización antes de instalar.\n\n`quality packs plan {}`",
+            if pack.is_empty() {
+                "core".to_string()
+            } else {
+                pack.join(" ")
+            }
         );
         return Ok(3);
     };
@@ -196,8 +219,7 @@ fn scan(
         .tempdir_in(home.join("reports"))?;
     let json = run.path().join("analysis.json");
     let config = run.path().join("policy.toml");
-    let (label, policy) = profile.settings();
-    fs::write(&config, policy)?;
+    fs::write(&config, &policy)?;
     let mut cmd = Command::new(engine);
     cmd.env_clear()
         .args([
@@ -248,7 +270,9 @@ fn scan(
         .to_string_lossy()
         .into_owned();
     review::register(home, &id, &mut report)?;
-    let exit = contract::finish(&mut report, &id, policy, gaps)?;
+    let exit = contract::finish(&mut report, &id, &policy, gaps)?;
+    report["quality"]["packs"] =
+        serde_json::json!({"catalog":catalog::fingerprint(),"revision":1,"policies":selected});
     let mut md = markdown::render(&report)?;
     md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!(
@@ -256,6 +280,12 @@ fn scan(
         report["confirmed_vulnerabilities"]
     ));
     md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Perfil local: `{label}`\n- Motor: Sonda 0.4.1. Alcance: proyecto completo, sin línea base ni publicación.\n"));
+    if !selected.is_empty() {
+        md.push_str(&format!(
+            "\n- Políticas del catálogo v1: {}. No limitan el inventario por lenguaje.\n",
+            selected.join(", ")
+        ));
+    }
     if with_graph {
         let db = run.path().join("graph.sqlite");
         match graph::build(&root,&report,&db) {
@@ -296,7 +326,8 @@ fn execute() -> Result<u8> {
             graph,
             profile,
             rules,
-        } => scan(&home, &root, &coverage, graph, profile, rules),
+            pack,
+        } => scan(&home, &root, &coverage, graph, profile, rules, &pack),
         Action::Graph {
             analysis,
             symbol,

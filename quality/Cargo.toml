@@ -24,3 +24,4 @@ serde = { version = "1", features = ["derive"] }
 serde_yaml_ng = "0.10"
 postcard = { version = "1", default-features = false, features = ["alloc"] }
 memchr = "2"
+ring = "0.17.14"

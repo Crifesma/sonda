@@ -1,0 +1,44 @@
+{
+  "revision": 1,
+  "expires": 1861920000,
+  "engine": "0.4.1",
+  "license": "MIT OR Apache-2.0",
+  "assets": {
+    "macos-aarch64": {
+      "suffix": "aarch64-macos",
+      "bytes": 38154400,
+      "digest": "d3cab45e8aaf0e5a93326b67fe6b94e34d8d475f23b3383d36e46fe831874fd4"
+    },
+    "linux-aarch64": {
+      "suffix": "aarch64-linux",
+      "bytes": 40886976,
+      "digest": "92b83eb665b29ca49cef5def2943cd148164de993c99ed99461bf762729c14ad"
+    },
+    "linux-x86_64": {
+      "suffix": "x86_64-linux",
+      "bytes": 42782848,
+      "digest": "d5d0978f22c14492a5d180fa1c10c623c9af44fece80d33782fb587a6a27c2bd"
+    },
+    "windows-x86_64": {
+      "suffix": "x86_64-windows.exe",
+      "bytes": 38100480,
+      "digest": "b4fa8c073b29f66c1ca361de28bc616bf38e478daff24d644518d629aedcef56"
+    }
+  },
+  "policies": {
+    "csharp": [
+      "cs/empty-string-comparison",
+      "cs/redundant-constructor"
+    ],
+    "web": [
+      "js/negated-condition-with-else",
+      "js/number-literal-format"
+    ],
+    "react": [
+      "js/bind-or-arrow-in-jsx-prop"
+    ],
+    "vue": [
+      "js/prefer-const"
+    ]
+  }
+}

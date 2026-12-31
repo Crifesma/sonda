@@ -1,68 +1,47 @@
-use anyhow::{Result, bail, ensure};
-use clap::Subcommand;
+use crate::catalog::{self, Asset, Catalog};
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand};
 use sha2::{Digest, Sha256};
 use std::{
-    fs, io,
+    fs,
+    io::{self, Write},
     path::{Path, PathBuf},
     process::Command,
 };
 
+#[derive(Args)]
+pub struct Selection {
+    #[arg(required = true)]
+    names: Vec<String>,
+    /// Copia local oficial del motor en lugar de descarga
+    #[arg(long)]
+    from: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 pub enum Action {
-    /// Estado local del motor compartido
+    /// Muestra el estado local sin instalar
     List,
-    /// Muestra origen, tamaño y destino sin conectarse
-    Plan {
-        #[arg(required = true)]
-        names: Vec<String>,
-    },
-    /// Instala el motor compartido verificado tras aprobación explícita
+    /// Revisa origen, tamaños, licencia y reutilización
+    Plan(Selection),
+    /// Activa únicamente el plan revisado
+    #[command(alias = "update")]
     Install {
-        #[arg(required = true)]
-        names: Vec<String>,
+        #[command(flatten)]
+        selection: Selection,
+        #[arg(long)]
+        plan: String,
         #[arg(long)]
         confirm: bool,
-        /// Usa una copia local en lugar de descargar
+    },
+    /// Desactiva una política sin borrar el motor compartido
+    Remove {
+        name: String,
         #[arg(long)]
-        from: Option<PathBuf>,
+        confirm: bool,
     },
 }
 
-struct Asset {
-    suffix: &'static str,
-    bytes: u64,
-    digest: &'static str,
-}
-fn asset() -> Result<Asset> {
-    let (suffix, bytes, digest) = match (std::env::consts::OS, std::env::consts::ARCH) {
-        ("macos", "aarch64") => (
-            "aarch64-macos",
-            38154400,
-            "d3cab45e8aaf0e5a93326b67fe6b94e34d8d475f23b3383d36e46fe831874fd4",
-        ),
-        ("linux", "aarch64") => (
-            "aarch64-linux",
-            40886976,
-            "92b83eb665b29ca49cef5def2943cd148164de993c99ed99461bf762729c14ad",
-        ),
-        ("linux", "x86_64") => (
-            "x86_64-linux",
-            42782848,
-            "d5d0978f22c14492a5d180fa1c10c623c9af44fece80d33782fb587a6a27c2bd",
-        ),
-        ("windows", "x86_64") => (
-            "x86_64-windows.exe",
-            38100480,
-            "b4fa8c073b29f66c1ca361de28bc616bf38e478daff24d644518d629aedcef56",
-        ),
-        _ => bail!("Plataforma sin motor publicado"),
-    };
-    Ok(Asset {
-        suffix,
-        bytes,
-        digest,
-    })
-}
 fn verify(path: &Path, a: &Asset) -> Result<()> {
     let meta = path.symlink_metadata()?;
     ensure!(
@@ -77,127 +56,334 @@ fn verify(path: &Path, a: &Asset) -> Result<()> {
     );
     Ok(())
 }
-fn path(home: &Path) -> PathBuf {
-    home.join("packs")
-        .join("sonda-0.4.1")
-        .join(if cfg!(windows) { "sonda.exe" } else { "sonda" })
+
+fn directory(home: &Path) -> Result<PathBuf> {
+    let packs = home.join("packs");
+    let dir = packs.join("sonda-0.4.1");
+    for p in [home, &packs, &dir] {
+        ensure!(!p.is_symlink(), "Ruta de paquetes no válida");
+    }
+    Ok(dir)
 }
+
+fn path(home: &Path) -> Result<PathBuf> {
+    Ok(directory(home)?.join(if cfg!(windows) { "sonda.exe" } else { "sonda" }))
+}
+
 pub fn engine(home: &Path) -> Result<PathBuf> {
-    let p = path(home);
-    verify(&p, &asset()?)?;
+    let p = path(home)?;
+    verify(&p, catalog::load()?.asset(&catalog::platform())?)?;
     Ok(p)
 }
-pub fn run(home: &Path, action: Action) -> Result<()> {
-    let p = path(home);
-    let a = asset()?;
-    let url = format!(
-        "https://github.com/lvaoliveira/sonda/releases/download/v0.4.1/sonda-0.4.1-{}",
-        a.suffix
-    );
-    let (names, install, from) = match action {
-        Action::List => (vec!["core".into()], false, None),
-        Action::Plan { names } => (names, false, None),
-        Action::Install {
-            names,
-            confirm,
-            from,
-        } => {
-            ensure!(
-                confirm,
-                "Informa al usuario, revisa el plan y añade --confirm solo con autorización"
-            );
-            (names, true, from)
-        }
-    };
-    ensure!(
-        names
-            .iter()
-            .all(|n| matches!(n.as_str(), "core" | "csharp" | "react" | "vue" | "web")),
-        "Selección válida: core, csharp, react, vue, web"
-    );
-    let ready = verify(&p, &a).is_ok();
-    println!(
-        "# Motor local\n\n- Selección: {}\n- Sonda 0.4.1 compartido (MIT o Apache-2.0): {} bytes\n- Origen oficial: {url}\n- Destino: {}\n- Verificado: {}\n- Alcance: C#, JS/TS, JSX/TSX y scripts Vue. Sin reglas adicionales de React/Vue, HTML ni estilos.\n",
-        names.join(", "),
-        a.bytes,
-        p.display(),
-        if ready { "sí" } else { "no" }
-    );
-    if ready {
-        return Ok(());
+
+fn matches_descriptor(p: &Path, bytes: &[u8]) -> bool {
+    p.symlink_metadata()
+        .is_ok_and(|m| m.is_file() && m.len() == bytes.len() as u64)
+        && fs::read(p).is_ok_and(|data| data == bytes)
+}
+
+fn descriptor_path(home: &Path, name: &str) -> Result<PathBuf> {
+    Ok(directory(home)?.join(format!("policy-{name}.json")))
+}
+
+pub fn policy(home: &Path, names: &[String], base: &str) -> Result<(String, Vec<String>)> {
+    if names.is_empty() {
+        return Ok((base.into(), vec![]));
     }
-    if !install {
-        println!(
-            "Informa al usuario antes de instalar. Una sola copia para todos sus proyectos.\n\n`quality packs install {} --confirm`",
-            names.join(" ")
+    let c = catalog::load()?;
+    let selected = c.resolve(names)?;
+    let mut rules = Vec::new();
+    for name in &selected {
+        ensure!(
+            matches_descriptor(&descriptor_path(home, name)?, &c.descriptor(name)?),
+            "Falta una política verificada"
         );
-        return Ok(());
+        rules.extend_from_slice(&c.policies[name]);
     }
-    let dir = p.parent().unwrap();
-    fs::create_dir_all(dir)?;
-    let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
-    if let Some(source) = from {
-        verify(&source, &a)?;
-        io::copy(&mut fs::File::open(source)?, &mut tmp)?;
+    let text = if rules.is_empty() {
+        base.into()
     } else {
-        let status = Command::new("curl")
-            .args([
-                "-q",
-                "-fsSL",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "--max-time",
-                "180",
-                "--max-filesize",
-                &a.bytes.to_string(),
-                "--output",
-            ])
-            .arg(tmp.path())
-            .arg(url)
-            .status()?;
-        ensure!(status.success(), "No se pudo descargar el motor");
+        format!("[rules]\nenabled = {}\n", serde_json::to_string(&rules)?)
+    };
+    Ok((text, selected))
+}
+
+struct Plan {
+    id: String,
+    url: String,
+    ready: bool,
+    pending: Vec<(PathBuf, Vec<u8>)>,
+}
+
+fn display(text: &str) -> String {
+    crate::markdown::escape_markdown(&crate::markdown::redact(text))
+}
+
+fn prepare(home: &Path, c: &Catalog, selection: &Selection) -> Result<Plan> {
+    c.fresh()?;
+    let a = c.asset(&catalog::platform())?;
+    let p = path(home)?;
+    ensure!(!p.is_symlink(), "Destino del motor no válido");
+    let ready = verify(&p, a).is_ok();
+    let url = format!(
+        "https://github.com/lvaoliveira/sonda/releases/download/v{}/sonda-0.4.1-{}",
+        c.engine, a.suffix
+    );
+    let source = match &selection.from {
+        Some(file) => {
+            verify(file, a)?;
+            file.canonicalize()?
+                .to_str()
+                .context("Ruta inválida")?
+                .to_owned()
+        }
+        None => url.clone(),
+    };
+    let names = c.resolve(&selection.names)?;
+    let mut pending = Vec::new();
+    let mut sizes = Vec::new();
+    for name in &names {
+        let data = c.descriptor(name)?;
+        let dst = descriptor_path(home, name)?;
+        ensure!(!dst.is_symlink(), "Destino de política no válido");
+        let needed = !matches_descriptor(&dst, &data);
+        sizes.push((name, data.len(), needed));
+        if needed {
+            pending.push((dst, data));
+        }
     }
-    verify(tmp.path(), &a)?;
+    let facts = serde_json::json!([
+        catalog::fingerprint(),
+        catalog::platform(),
+        source,
+        p,
+        ready,
+        sizes
+    ]);
+    let id = crate::graph::hex_digest(&serde_json::to_vec(&facts)?);
+    let disk = if ready { 0 } else { a.bytes };
+    let download = if selection.from.is_none() { disk } else { 0 };
+    println!(
+        "# Plan de paquetes\n\n- Motor compartido Sonda {} · {} · {} bytes · {}\n- Origen: {}\n- Destino: {}\n- Descarga: {download} bytes · escritura del motor: {disk} bytes · reutilización: {ready}\n- Políticas locales del catálogo firmado v{}; no son analizadores independientes.",
+        c.engine,
+        c.license,
+        a.bytes,
+        catalog::platform(),
+        display(&source),
+        display(&p.to_string_lossy()),
+        c.revision
+    );
+    for (name, size, needed) in sizes {
+        println!(
+            "- {name}: {size} bytes · instalar: {needed} · {}",
+            display(&descriptor_path(home, name)?.to_string_lossy())
+        );
+    }
+    println!(
+        "\nInforma al usuario y pide autorización antes de instalar. Repite la selección y el origen con `packs install`, `--plan` y `--confirm`.\n\nPlan: {id}"
+    );
+    Ok(Plan {
+        id,
+        url,
+        ready,
+        pending,
+    })
+}
+
+fn download(url: &str, tmp: &Path, a: &Asset) -> Result<()> {
+    let status = Command::new("curl")
+        .args([
+            "-q",
+            "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
+            "--max-time",
+            "180",
+            "--max-filesize",
+            &a.bytes.to_string(),
+            "--output",
+        ])
+        .arg(tmp)
+        .arg(url)
+        .status()?;
+    ensure!(status.success(), "No se pudo descargar el motor");
+    Ok(())
+}
+
+fn install_engine(p: &Path, source: Option<&Path>, url: &str, a: &Asset) -> Result<()> {
+    let mut tmp = tempfile::NamedTempFile::new_in(p.parent().context("Falta destino")?)?;
+    if let Some(file) = source {
+        io::copy(&mut fs::File::open(file)?, &mut tmp)?;
+    } else {
+        download(url, tmp.path(), a)?;
+    }
+    verify(tmp.path(), a)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         tmp.as_file()
             .set_permissions(fs::Permissions::from_mode(0o700))?;
     }
-    tmp.persist(&p)?;
-    println!("Motor instalado y verificado.");
+    tmp.as_file().sync_all()?;
+    tmp.persist(p)?;
+    Ok(())
+}
+
+fn activate(
+    home: &Path,
+    c: &Catalog,
+    selection: &Selection,
+    id: &str,
+    confirm: bool,
+) -> Result<()> {
+    ensure!(
+        confirm,
+        "Revisa el plan y añade --confirm solo con autorización"
+    );
+    let plan = prepare(home, c, selection)?;
+    ensure!(
+        plan.id == id,
+        "El plan cambió: vuelve a revisarlo antes de autorizar"
+    );
+    let dir = directory(home)?;
+    crate::private_dir(&dir)?;
+    if !plan.ready {
+        install_engine(
+            &path(home)?,
+            selection.from.as_deref(),
+            &plan.url,
+            c.asset(&catalog::platform())?,
+        )?;
+    }
+    for (dst, data) in plan.pending {
+        let mut tmp = tempfile::NamedTempFile::new_in(&dir)?;
+        tmp.write_all(&data)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(dst)?;
+    }
+    println!("Plan verificado y aplicado.");
+    Ok(())
+}
+
+pub fn run(home: &Path, action: Action) -> Result<()> {
+    let c = catalog::load()?;
+    match action {
+        Action::Plan(s) => {
+            prepare(home, &c, &s)?;
+        }
+        Action::Install {
+            selection,
+            plan,
+            confirm,
+        } => activate(home, &c, &selection, &plan, confirm)?,
+        Action::List => {
+            println!(
+                "# Paquetes locales\n\n- core {}: {}",
+                c.engine,
+                engine(home).is_ok()
+            );
+            for name in c.policies.keys() {
+                println!(
+                    "- {name}: {}",
+                    policy(home, std::slice::from_ref(name), "").is_ok()
+                );
+            }
+        }
+        Action::Remove { name, confirm } => {
+            ensure!(
+                confirm && c.policies.contains_key(&name),
+                "Solo políticas conocidas con --confirm"
+            );
+            if name == "web" {
+                for dep in ["react", "vue"] {
+                    ensure!(
+                        !descriptor_path(home, dep)?.exists(),
+                        "Desactiva primero las políticas dependientes React y Vue"
+                    );
+                }
+            }
+            let p = descriptor_path(home, &name)?;
+            ensure!(
+                matches_descriptor(&p, &c.descriptor(&name)?),
+                "Política no instalada o no válida"
+            );
+            fs::remove_file(p)?;
+        }
+    }
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn reject_tampered_file() {
-        let tmp = tempfile::NamedTempFile::new().unwrap();
-        let fake = Asset {
-            suffix: "test",
-            bytes: 0,
-            digest: "invalid",
-        };
-        assert!(verify(tmp.path(), &fake).is_err());
+    fn selection(name: &str) -> Selection {
+        Selection {
+            names: vec![name.into()],
+            from: None,
+        }
     }
     #[test]
-    fn no_install_without_consent() {
-        let home = tempfile::tempdir().unwrap();
-        assert!(
-            run(
-                home.path(),
-                Action::Install {
-                    names: vec!["web".into()],
-                    confirm: false,
-                    from: None
-                }
-            )
-            .is_err()
-        );
-        assert!(!path(home.path()).exists());
+    fn plan_binds_destination_dependencies_and_state() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let other = tempfile::tempdir()?;
+        let c = catalog::load()?;
+        let home = dir.path();
+        let a = selection("react");
+        let initial = prepare(home, &c, &a)?;
+        assert_eq!(initial.pending.len(), 2);
+        assert_ne!(initial.id, prepare(other.path(), &c, &a)?.id);
+        assert!(activate(home, &c, &a, &initial.id, false).is_err());
+        assert!(activate(home, &c, &selection("vue"), &initial.id, true).is_err());
+        assert!(!directory(home)?.exists());
+        crate::private_dir(&directory(home)?)?;
+        for (p, bytes) in &initial.pending {
+            fs::write(p, bytes)?;
+        }
+        let updated = prepare(home, &c, &a)?;
+        assert_ne!(initial.id, updated.id);
+        assert!(updated.pending.is_empty());
+        assert!(activate(home, &c, &a, &initial.id, true).is_err());
+        let (settings, names) = policy(home, &a.names, "")?;
+        assert_eq!(names, ["react", "web"]);
+        assert!(settings.contains("js/bind-or-arrow-in-jsx-prop"));
+        run(
+            home,
+            Action::Remove {
+                name: "react".into(),
+                confirm: true,
+            },
+        )?;
+        assert!(policy(home, &a.names, "").is_err());
+        assert!(policy(home, &selection("web").names, "").is_ok());
+        Ok(())
+    }
+    #[test]
+    fn bad_copy_preserves_previous_engine() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let previous = dir.path().join("last-good");
+        let other = dir.path().join("invalid");
+        fs::write(&other, b"wrong")?;
+        fs::write(&previous, b"ready")?;
+        let asset = Asset {
+            suffix: "fixture".into(),
+            bytes: 5,
+            digest: crate::graph::hex_digest(b"ready"),
+        };
+        assert!(install_engine(&previous, Some(&other), "", &asset).is_err());
+        assert_eq!(fs::read(previous)?, b"ready");
+        Ok(())
+    }
+    #[test]
+    #[cfg(unix)]
+    fn symlinks_cannot_redirect_packs() -> Result<()> {
+        let home = tempfile::tempdir()?;
+        let outside = tempfile::tempdir()?;
+        std::os::unix::fs::symlink(outside.path(), home.path().join("packs"))?;
+        assert!(directory(home.path()).is_err());
+        assert!(engine(home.path()).is_err());
+        assert_eq!(outside.path().read_dir()?.count(), 0);
+        Ok(())
     }
 }
