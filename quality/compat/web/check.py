@@ -147,6 +147,8 @@ def null_config(root):
     review(0)
     config.write_text('{"compilerOptions":{"strictNullChecks":false}}')
     assert review(2) == 1
+    config.write_text('{/* project */ "compilerOptions":{"strictNullChecks":false,},}')
+    assert review(2) == 1
     nested = child / config.name
     nested.write_text("{}")
     review(0)

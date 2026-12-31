@@ -789,3 +789,11 @@ and explicit return types. Reuse parameter scope checks. Positive block
 and arrow controls; reject narrowing, mutation, any and different types.
 Paired S4325 unchanged at 1/28. This does not infer library types across
 closures or turn unresolved casts into findings.
+
+### M3i.3 — conservative JSONC null settings
+
+Replace the plain JSON reader with a bounded (64 KiB) non-executing
+JSONC reader. Accept comments and trailing commas; preserve quoted strings
+and token boundaries. Require explicit strictNullChecks:false, rejecting
+duplicate keys, inherited or scoped roots and symlinks. Re-evaluate on
+warm scans. This does not load plugins or follow extends/references.

@@ -1,6 +1,7 @@
 //! Supplemental checks. Never change native counts or infer a passing gate.
 mod assertions;
 mod cache;
+mod config;
 mod flow;
 mod markup;
 mod react;
@@ -76,7 +77,7 @@ type Check = fn(&str, &str, &mut Vec<Finding>) -> symbols::Facts;
 impl Review {
     fn resolve_types(&mut self, root: &Path, report: &Value) -> Result<()> {
         if !self.facts.is_empty() {
-            if loose_root(root) {
+            if config::loose_root(root) {
                 for (path, facts) in &mut self.facts {
                     if !facts.pending.is_empty() && no_nested_config(root, path) {
                         facts.apply_loose(path, &mut self.findings);
@@ -226,24 +227,6 @@ impl Review {
         }
         Ok(())
     }
-}
-
-// Only a simple root configuration can establish this assumption. Never
-// infer compiler defaults from a source export or follow inherited configs.
-fn loose_root(root: &Path) -> bool {
-    let Some(config) = graph::read_reported_file(root, "tsconfig.json")
-        .ok()
-        .flatten()
-    else {
-        return false;
-    };
-    let Ok(Value::Object(object)) = serde_json::from_slice(&config) else {
-        return false;
-    };
-    object.len() == 1
-        && object
-            .get("compilerOptions")
-            .is_some_and(|options| options["strictNullChecks"] == false)
 }
 
 fn no_nested_config(root: &Path, path: &str) -> bool {
