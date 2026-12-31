@@ -160,6 +160,10 @@ def main():
         return render(args)
     if args.action == "session":
         return interactive(args.root.resolve(strict=True), args.incremental)
+    return scan_command(args, parser)
+
+
+def scan_command(args, parser):
     if args.bounded:
         return bounded_scan(args.root.resolve(strict=True), args.incremental)
     if args.incremental:
