@@ -346,7 +346,8 @@ fn scan(
     // restricted to the hash-verified inventory returned by that engine.
     // Mixed solutions can exceed a packed generation. Stream file entries
     // instead of retaining the old and replacement snapshots together.
-    let partial_solution = needs_worker && semantic.is_none();
+    let partial_solution = semantic.is_none()
+        && (needs_worker || snapshot::catalog_path(home, &root)?.try_exists()?);
     let cache_lock = incremental::configure(&mut cmd, options.cache, &root, !partial_solution)?;
     let mut child = cmd
         .stdin(Stdio::null())
@@ -389,6 +390,7 @@ fn scan(
             summary.publish(&root, &mut report, &mut md)?;
         }
     }
+    snapshot::describe(run.path(), &mut md, &mut report)?;
     md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!(
         "\nContrato local v1 · salida: {exit} · vulnerabilidades confirmadas: {}\n",
@@ -410,6 +412,7 @@ fn scan(
     serde_json::to_writer(&mut output, &report)?;
     output.into_inner()?;
     fs::remove_file(json)?;
+    snapshot::commit_inventory(home, &root, run.path())?;
     eprintln!("Informe: {}", run.keep().join("SUMMARY.md").display());
     print!("{md}{detail}");
     Ok(exit)

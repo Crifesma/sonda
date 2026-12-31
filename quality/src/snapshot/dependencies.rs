@@ -151,12 +151,17 @@ impl Plan {
                 .enumerate()
                 .filter_map(|(i, f)| changes.get(f).map(|hash| (i, hash)))
                 .collect();
-            if !edits.is_empty() || edges[id].iter().any(|n| changed.contains(n)) {
+            let membership = m.projects[id].membership.then_some(&m.projects[id].sources);
+            if membership.is_some()
+                || !edits.is_empty()
+                || edges[id].iter().any(|n| changed.contains(n))
+            {
                 changed.insert(id);
             }
             let upstream: Vec<_> = edges[id].iter().map(|&n| &keys[n]).collect();
             keys[id] = hex_digest(&serde_json::to_vec(&(
-                "project-v1",
+                "project-v2",
+                membership,
                 base,
                 id,
                 edits,

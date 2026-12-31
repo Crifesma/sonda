@@ -489,7 +489,7 @@ cycles, unknown targets and incomplete exports are rejected. The normal
 scan command is unchanged. See [synthetic check](roslyn/check_dependencies.py).
 
 The initial source hashes identify the baseline, not a moving lockfile.
-Only existing in-root C# compile inputs may change. All projects owning
+Existing in-root C# inputs may change (membership rules below). Projects owning
 a changed file and all transitive dependents are invalidated. New metadata
 is emitted locally without running the project. A failed metadata emit
 is an error, not permission to silently reuse a stale assembly. Every
@@ -504,3 +504,30 @@ externally and re-export before relying on those findings. The worker does
 not run generators or infer evaluated build settings. Cache generations
 remain local and may grow with distinct edits. This preview does not turn a
 partial result into a passing quality gate.
+
+### Automatic inventory changes (M3d.14)
+
+Run the same `quality scan ROOT` with the trusted graph. Open
+`SUMMARY.md` and its local `changes.json` link. The journal lists current
+project paths and relative added, removed, modified and renamed paths.
+It compares with the last reported inventory for this root, initially
+the pinned export. A rename is a unique removed/added pair sharing a
+file extension and identical content; ambiguous or edited moves appear
+as removals and additions. Cache decisions always compare with the
+trusted export, not this journal. Keep `snapshot-history` private.
+
+For unambiguous SDK C# projects, the loader reconciles ordinary in-root
+`.cs` additions, removals and moves without editing the export. It preserves
+the ordering of retained files and appends new paths in sorted order.
+Membership contributes to cache identity even if content did not change.
+The native scanner retains its own inventory. Native-only files under
+`bin` or `obj` do not become compiler sources through discovery.
+
+Changed projects, solutions and shared build files are reported but not
+implicitly trusted. If a source belongs to multiple projects, is linked,
+has no clear owner or uses unsupported compile rules, the loader may also
+require a new export. When `refresh_required` is true, the report is
+native-only without a stale graph. Restore the pinned structure or
+provision updated, reviewed compiler inputs. Legacy exports without
+`outputs` remain locked. No MSBuild evaluation, generator or project
+execution is performed. See [synthetic controls](roslyn/check_discovery.py).

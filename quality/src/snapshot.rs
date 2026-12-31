@@ -1,8 +1,10 @@
 //! Trusted, local compiler inputs. Never discover commands in the repository.
 //! This is additional evidence, not an evaluated build or a passing semantic gate.
 mod dependencies;
+mod discovery;
 use crate::{graph::hex_digest, private_dir, supervisor};
 use anyhow::{Context, Result, ensure};
+pub(crate) use discovery::{commit_inventory, describe};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -40,6 +42,8 @@ struct Project {
     no_warn: Vec<String>,
     references: Vec<PathBuf>,
     sources: Vec<PathBuf>,
+    #[serde(skip)]
+    membership: bool,
 }
 
 pub(crate) fn hash(path: &Path) -> Result<String> {
@@ -47,37 +51,21 @@ pub(crate) fn hash(path: &Path) -> Result<String> {
     crate::packs::file_digest(path)
 }
 
-fn inventory(root: &Path, files: &BTreeMap<PathBuf, String>) -> Result<()> {
-    for e in ignore::WalkBuilder::new(root)
-        .standard_filters(false)
-        .follow_links(false)
-        .build()
-    {
-        let entry = e?;
-        let path = entry.path();
-        ensure!(!path.is_symlink(), "Enlace no admitido");
-        let ext = path
-            .extension()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_ascii_lowercase();
-        if matches!(
-            ext.as_str(),
-            "cs" | "csproj" | "props" | "targets" | "sln" | "slnx"
-        ) {
-            ensure!(files.contains_key(path), "Inventario modificado");
-        }
-    }
+fn inventory(files: &discovery::Files, now: &discovery::Files) -> Result<()> {
+    ensure!(
+        now.keys().all(|p| files.contains_key(p)),
+        "Inventario modificado"
+    );
     Ok(())
 }
 
 impl Manifest {
-    fn verify(&self, root: &Path) -> Result<BTreeMap<PathBuf, String>> {
+    fn verify(&self, root: &Path, now: &discovery::Files) -> Result<BTreeMap<PathBuf, String>> {
         ensure!(
             self.root == root && !self.projects.is_empty(),
             "Raíz no válida"
         );
-        inventory(root, &self.files)?;
+        inventory(&self.files, now)?;
         for p in &self.projects {
             ensure!(
                 p.folder.starts_with(root)
@@ -98,7 +86,10 @@ impl Manifest {
         let mut changed = BTreeMap::new();
         for (file, expected) in &self.files {
             ensure!(file.is_absolute(), "Ruta relativa no admitida");
-            let actual = hash(file)?;
+            let actual = match now.get(file) {
+                Some(digest) => digest.clone(),
+                None => hash(file)?,
+            };
             if actual != *expected {
                 ensure!(
                     self.outputs.is_some()
@@ -278,23 +269,30 @@ fn cached(dir: &Path) -> Result<(Summary, [String; 2])> {
     Ok((summary, expected))
 }
 
-fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Summary> {
+fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Option<Summary>> {
     ensure!(
         path.symlink_metadata()?.is_file() && path.metadata()?.len() <= MAX_BYTES,
         "Manifiesto no válido"
     );
     let bytes = fs::read(path)?;
-    let manifest: Manifest = serde_json::from_slice(&bytes)?;
+    let mut manifest: Manifest = serde_json::from_slice(&bytes)?;
     let key = supervisor::snapshot_key(home, &hex_digest(&bytes))?;
     drop(bytes);
-    let changes = manifest.verify(root)?;
+    ensure!(manifest.root == root, "Raíz no válida");
+    let now = discovery::scan(root)?;
+    let before = discovery::baseline(&manifest);
+    if manifest.outputs.is_some() && !discovery::reconcile(&mut manifest, &before, &now)? {
+        discovery::record(home, run, root, &before, &now, true)?;
+        return Ok(None);
+    }
+    let changes = manifest.verify(root, &now)?;
     let cache = home.join("snapshot-cache");
     private_dir(&cache)?;
     let mut plan = dependencies::Plan::new(&manifest, &changes, &key)?;
     plan.execute(home, &cache, &manifest)?;
     if plan.has_misses() {
         ensure!(
-            manifest.verify(root)? == changes,
+            manifest.verify(root, &discovery::scan(root)?)? == changes,
             "Cambio durante el análisis"
         );
     }
@@ -305,40 +303,53 @@ fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Summary> {
     let mut summary = plan.publish(run)?;
     summary.inputs = manifest.files;
     summary.inputs.extend(changes);
-    Ok(summary)
+    discovery::record(home, run, root, &before, &now, false)?;
+    Ok(Some(summary))
+}
+
+pub(crate) fn catalog_path(home: &Path, root: &Path) -> Result<PathBuf> {
+    let key = hex_digest(root.to_str().context("Raíz no válida")?.as_bytes());
+    Ok(home.join("snapshots").join(format!("{key}.json")))
 }
 
 pub(crate) fn run(home: &Path, root: &Path, dir: &Path) -> Result<Option<Summary>> {
-    let key = hex_digest(root.to_str().context("Raíz no válida")?.as_bytes());
-    let catalog = home.join("snapshots");
-    let path = catalog.join(format!("{key}.json"));
+    let path = catalog_path(home, root)?;
     if !path.try_exists()? {
         return Ok(None);
     }
-    ensure!(!catalog.is_symlink(), "Catálogo no válido");
-    load(home, root, dir, &path).map(Some)
+    ensure!(!home.join("snapshots").is_symlink(), "Catálogo no válido");
+    load(home, root, dir, &path)
 }
 
 impl Summary {
     pub(crate) fn publish(&self, root: &Path, report: &mut Value, md: &mut String) -> Result<()> {
+        let mut native_only = 0;
         for file in report["files"]
             .as_array()
             .context("Inventario nativo ausente")?
         {
             let path = file["path"].as_str().context("Ruta de origen ausente")?;
-            if path.ends_with(".cs") {
-                let expected = self
-                    .inputs
-                    .get(&root.join(path))
-                    .context("Origen sin huella")?;
-                ensure!(
-                    file["sha256"].as_str() == Some(expected.as_str()),
-                    "Cambió el origen entre motores"
-                );
+            if !path.ends_with(".cs") {
+                continue;
             }
+            let expected = match self.inputs.get(&root.join(path)) {
+                Some(known) => known.clone(),
+                None => {
+                    native_only += 1;
+                    discovery::output_digest(root, Path::new(path))?
+                }
+            };
+            ensure!(
+                file["sha256"].as_str() == Some(expected.as_str()),
+                "Cambió el origen entre motores"
+            );
         }
-        report["quality"]["snapshot"] =
-            json!({"complete":false,"counts":self,"diagnostics":DIAGNOSTICS,"graph":GRAPH});
+        if native_only > 0 {
+            md.push_str(&format!(
+                "\nArchivos C# de bin/obj solo en el motor nativo: {native_only}.\n"
+            ));
+        }
+        report["quality"]["snapshot"] = json!({"complete":false,"native_only_build_files":native_only,"counts":self,"diagnostics":DIAGNOSTICS,"graph":GRAPH});
         md.push_str(&format!("\n## Roslyn · entradas reconstruidas (parcial)\n\n{} proyectos · {} árboles · {} errores · {} advertencias · {} relaciones. {}\n\n[Diagnósticos]({DIAGNOSTICS}) · [Grafo]({GRAPH}). No sustituye la compilación real ni valida todas las relaciones entre proyectos.\n",self.projects,self.trees,self.errors,self.warnings,self.edges,if self.cached{"Caché verificada."}else{"Análisis por lotes."}));
         md.push_str(&format!(
             "\nProyectos recalculados: {} · reutilizados: {}.\n",
@@ -367,11 +378,11 @@ mod tests {
         let file = root.join("Input.cs");
         fs::write(&file, "class A {}")?;
         let files = BTreeMap::from([(file.clone(), hash(&file)?)]);
-        inventory(root, &files)?;
+        inventory(&files, &super::discovery::scan(root)?)?;
         fs::write(&file, "class B {}")?;
         assert_ne!(hash(&file)?, files[&file]);
         fs::write(root.join("Other.CS"), "")?;
-        assert!(inventory(root, &files).is_err());
+        assert!(inventory(&files, &super::discovery::scan(root)?).is_err());
         Ok(())
     }
 

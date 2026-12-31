@@ -377,3 +377,20 @@ export. Full evaluated build equivalence and M3d.9 remain open.
 An additional method-body probe introduced one unresolved call and three
 graph entries. Incremental 1.452 s / 187.94 MiB matched fresh 32.118 s /
 252.34 MiB record for record, and restoration removed the new findings.
+
+### HU-SONDA-004 / M3d.14 — project discovery and file membership
+
+Standard scans of graph-enabled snapshots now record project changes
+and reconcile additions, deletions and renames of unambiguous SDK C#
+sources. Cache identity includes membership. Configuration drift requires
+a new trusted export and publishes native-only evidence. See the
+[operator guide](compat/csharp14/README.md#automatic-inventory-changes-m3d14).
+
+On an isolated mixed-target fixture, add / rename / remove took 1.410 /
+1.518 / 1.058 s versus 33.705 / 33.877 / 34.405 s for separately updated
+inventories with fresh caches. Ordered graph and diagnostic records and
+compared native fields matched. Maximum observed tree RSS across these
+pairs was 253.88 MiB, not a hard cap. Project addition, renaming, removal
+and solution removal requested a refresh; restoring the original structure
+restored reuse. Evaluated compiler inputs, generators and full build
+equivalence are still open; do not close M3d.9.

@@ -203,3 +203,8 @@ standard scan can reuse unchanged projects, refresh metadata and rebind
 consumers of edited C# sources. Consult SUMMARY.md and the separate local
 diagnostics and graph streams. This preview is still partial; strict
 semantic mode rejects unsupported projects.
+
+For graph-enabled workspaces, [automatic inventory discovery](compat/csharp14/README.md#automatic-inventory-changes-m3d14)
+reports project and source changes in `changes.json`. Ordinary SDK source
+moves rebind affected projects. A project configuration change requests
+a fresh export rather than showing obsolete compiler results.
