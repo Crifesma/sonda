@@ -2,6 +2,8 @@
 //! This is additional evidence, not an evaluated build or a passing semantic gate.
 mod dependencies;
 mod discovery;
+mod links;
+mod nuget;
 mod sdk;
 use crate::{graph::hex_digest, private_dir, supervisor};
 use anyhow::{Context, Result, ensure};

@@ -47,7 +47,7 @@ pub(super) struct Plan {
     changed: BTreeSet<usize>,
 }
 
-fn order(edges: &[BTreeSet<usize>]) -> Result<Vec<usize>> {
+pub(super) fn order(edges: &[BTreeSet<usize>]) -> Result<Vec<usize>> {
     let mut pending = edges.to_vec();
     let mut result = Vec::new();
     let mut ready = Vec::new();
@@ -71,7 +71,7 @@ fn order(edges: &[BTreeSet<usize>]) -> Result<Vec<usize>> {
     Ok(result)
 }
 
-fn project_path(p: &super::Project) -> PathBuf {
+pub(super) fn project_path(p: &super::Project) -> PathBuf {
     p.folder.join(format!("{}.csproj", p.name))
 }
 
@@ -159,7 +159,9 @@ impl Plan {
                 changed.insert(id);
             }
             let upstream: Vec<_> = edges[id].iter().map(|&n| &keys[n]).collect();
-            let discovered = m.projects[id].discovered.then_some(&m.projects[id]);
+            let discovered = m.projects[id]
+                .discovered
+                .then_some((&m.projects[id], outputs.values().any(|&n| n == id)));
             keys[id] = hex_digest(&serde_json::to_vec(&(
                 "project-v3",
                 discovered,

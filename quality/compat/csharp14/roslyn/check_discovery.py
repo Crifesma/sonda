@@ -10,6 +10,8 @@ from check_dependencies import fixture
 from check_snapshot import scan
 
 RESULT_FILE = "result.json"
+PROJECT_START = '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+REFRESH = "refresh_required"
 
 
 def catalog_path(root, home):
@@ -59,19 +61,66 @@ def independent_library(root):
     folder.mkdir()
     project = folder / "Library.csproj"
     source = folder / "Call.cs"
-    xml = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+    xml = (PROJECT_START +
            '<TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable>'
            '</PropertyGroup></Project>')
     project.write_text(xml, encoding="utf8")
     source.write_text("class Probe { int Read() => Missing(); }", encoding="utf8")
     report, diagnostics, graph = analyze(root, [5])
-    assert not changes(report)["refresh_required"] and b"CS0103" in diagnostics
+    assert not changes(report)[REFRESH] and b"CS0103" in diagnostics
     assert analyze(root, [])[1:] == (diagnostics, graph)
     project.write_text(xml.replace("enable", "disable"), encoding="utf8")
     analyze(root, [5])
     project.write_text(xml.replace("</Project>", "<Import Project='x'/></Project>"), encoding="utf8")
-    assert changes(scan(root, 3))["refresh_required"]
+    assert changes(scan(root, 3))[REFRESH]
     shutil.rmtree(folder)
+
+
+def library(root, name, source, reference=None):
+    folder = root / name
+    folder.mkdir()
+    item = (f'<ItemGroup><ProjectReference Include="../{reference}/{reference}.csproj" />'
+            '</ItemGroup>') if reference else ""
+    project = (PROJECT_START +
+               '<TargetFramework>net10.0</TargetFramework></PropertyGroup>'
+               f'{item}</Project>')
+    (folder / f"{name}.csproj").write_text(project, encoding="utf8")
+    (folder / f"{name}.cs").write_text(source, encoding="utf8")
+    return folder
+
+
+def referenced_libraries(root):
+    producer = consumer = duplicate = None
+    try:
+        producer = library(root, "Producer", "public class Producer { public static int Get() => 1; }")
+        consumer = library(root, "Consumer", "public class Consumer { public int Read() => Producer.Get(); }",
+                           "Producer")
+        report, diagnostics, _ = analyze(root, [5, 6])
+        counts = json.loads((report / RESULT_FILE).read_bytes())["quality"]["snapshot"]["counts"]
+        assert counts["errors"] == 0 and not diagnostics
+
+        (producer / "Producer.cs").write_text(
+            "public class Producer { public static int GetValue() => 1; }", encoding="utf8")
+        report, diagnostics, _ = analyze(root, [5, 6])
+        counts = json.loads((report / RESULT_FILE).read_bytes())["quality"]["snapshot"]["counts"]
+        assert counts["errors"] == 1 and b"CS0117" in diagnostics and b"Consumer/Consumer.cs" in diagnostics
+
+        project = producer / "Producer.csproj"
+        original = project.read_text(encoding="utf8")
+        cycle = ('<ItemGroup><ProjectReference Include="../Consumer/Consumer.csproj" />'
+                 '</ItemGroup>')
+        project.write_text(original.replace("</Project>", f"{cycle}</Project>"), encoding="utf8")
+        assert changes(scan(root, 3))[REFRESH]
+        project.write_text(original, encoding="utf8")
+
+        duplicate = root / "Twin"
+        duplicate.mkdir()
+        (duplicate / "Producer.csproj").write_text(original, encoding="utf8")
+        assert changes(scan(root, 3))[REFRESH]
+    finally:
+        for folder in (producer, consumer, duplicate):
+            if folder is not None:
+                shutil.rmtree(folder, ignore_errors=True)
 
 
 def verify():
@@ -94,9 +143,10 @@ def verify():
             base_counts = json.loads((base_report / RESULT_FILE).read_bytes())["quality"]["snapshot"]["counts"]
             assert source_edits(root, other) == (base_diagnostics, base_graph)
             independent_library(root)
+            referenced_libraries(root)
             new_project.mkdir()
             (new_project / "NewProject.csproj").write_text(
-                '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+                PROJECT_START +
                 '<TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>',
                 encoding="utf8",
             )

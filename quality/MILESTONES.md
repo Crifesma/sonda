@@ -410,3 +410,19 @@ Strict timing remains open: synthetic 256 edits +2.73 ms and 512 cold
 +14.97 ms; 256 cold and 512 edits improved. Neither sampled RSS nor
 these timings guarantee a cap. M3d.9 remains open: evaluated solution
 changes, implicit usings, dependencies and generators need trusted inputs.
+
+### HU-SONDA-004 / M3d.16 — bounded offline reference resolution
+
+[Offline binding](compat/csharp14/README.md#offline-reference-binding-m3d16)
+connects new simple net10.0 libraries to each other, including transitive
+compile assets from pinned NuGet restore evidence. Producer API changes
+rebind consumers. Missing versions, ambiguous links and cycles require
+refresh. No restore, execution of targets or fallback to stale metadata.
+
+On an isolated 11-project export, two additions with a transitive package
+took 1886 ms / 209.05 MiB versus 34145 ms / 253.64 MiB fresh. Independent
+synthetic reference emission and explicit inputs matched graph, diagnostics
+and compared native fields. Unchanged median 349 -> 344 ms. Strict timing
+still open: 256 edits +0.08 ms and 512 cold +7.90 ms. Sampled peaks are
+not a hard cap. M3d.9 remains open for evaluated mixed-target links,
+generated inputs, unsupported packages and full build parity.

@@ -212,3 +212,7 @@ a fresh export rather than showing obsolete compiler results.
 Exception: [new independent .NET 10 libraries](compat/csharp14/README.md#new-offline-libraries-m3d15)
 can join a trusted graph automatically when the SDK inputs are already
 pinned. Other configurations still require an updated export.
+
+[Offline project and package references](compat/csharp14/README.md#offline-reference-binding-m3d16)
+extend that exception to links between new libraries and exact, pinned
+NuGet compile assets. No implicit restore or network access.

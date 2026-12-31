@@ -563,3 +563,41 @@ nested projects, changed solutions and edits to exported projects still
 require reviewed inputs. Do not remove real dependencies or change a
 project just to qualify. Keep the original solution intact; a refresh
 request means native results only.
+
+### Offline reference binding (M3d.16)
+
+For new M3d.15 libraries the following references are now supported.
+Run the same `quality scan ROOT`; no online restore or new switch is
+required. A consumer can reference another newly discovered library:
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../Producer/Producer.csproj" />
+</ItemGroup>
+```
+
+The producer can itself use a pinned package:
+
+```xml
+<ItemGroup>
+  <PackageReference Include="Example" Version="1.2.3" />
+</ItemGroup>
+```
+
+The trusted manifest's `files` must include reviewed, external
+`project.assets.json` files and the SHA-256 of every required compile
+DLL. Use the actual absolute paths from the approved offline restore,
+not repository-supplied assets. The resolver follows exact net10.0
+dependency versions within each assets file, up to 32 levels, and only
+accepts unambiguous lib/ref DLLs from a single package folder per file.
+It does not execute package code, build targets or analyzers. No generic
+NuGet version selection, feed access or runtime-asset inference occurs.
+
+Metadata emitted from current producer sources is bound before consumer
+analysis. A public API edit invalidates downstream results. Check
+SUMMARY.md, changes.json and the ordered diagnostic and graph streams.
+A cycle, missing pin, conflicting assembly, unsupported build asset,
+conditional item or unverified reference requires reviewed inputs.
+New links into the original mixed-target export, edits to that export
+and solution changes are not inferred. Failed metadata emission aborts
+the semantic scan; never substitute a stale cached assembly.

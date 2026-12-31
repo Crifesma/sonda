@@ -1,5 +1,11 @@
 //! Narrow offline SDK subset. Never evaluate imports or resolve packages.
-use super::{Manifest, Project, discovery::Files, hex_digest, supervisor};
+use super::{
+    Manifest, Project,
+    discovery::Files,
+    hex_digest,
+    links::{self, Links},
+    supervisor,
+};
 use anyhow::{Context, Result, ensure};
 use roxmltree::Node;
 use std::{
@@ -11,7 +17,7 @@ fn plain(node: Node<'_, '_>) -> bool {
     node.tag_name().namespace().is_none() && node.attributes().len() == 0
 }
 
-fn nullable(xml: &str) -> Option<bool> {
+fn parse(xml: &str) -> Option<Properties> {
     let doc = roxmltree::Document::parse(xml).ok()?;
     let root = doc.root_element();
     if !root.has_tag_name("Project")
@@ -23,26 +29,37 @@ fn nullable(xml: &str) -> Option<bool> {
     }
     let mut properties = Properties::default();
     for group in root.children().filter(Node::is_element) {
-        if !plain(group) || !group.has_tag_name("PropertyGroup") {
-            return None;
-        }
-        for prop in group.children().filter(Node::is_element) {
-            properties.accept(prop)?;
-        }
+        properties.group(group)?;
     }
-    properties
-        .net10
-        .then_some(properties.nullable.unwrap_or(false))
+    properties.net10.then_some(properties)
 }
 
 #[derive(Default)]
 struct Properties {
+    links: Links,
     net10: bool,
     nullable: Option<bool>,
     explicit_usings: bool,
 }
 
 impl Properties {
+    fn group(&mut self, group: Node<'_, '_>) -> Option<()> {
+        if !plain(group) {
+            return None;
+        }
+        match group.tag_name().name() {
+            "ItemGroup" => group
+                .children()
+                .filter(Node::is_element)
+                .try_for_each(|item| self.links.accept(item)),
+            "PropertyGroup" => group
+                .children()
+                .filter(Node::is_element)
+                .try_for_each(|item| self.accept(item)),
+            _ => None,
+        }
+    }
+
     fn accept(&mut self, prop: Node<'_, '_>) -> Option<()> {
         if !plain(prop) || prop.children().count() != 1 {
             return None;
@@ -89,7 +106,13 @@ fn independent(m: &Manifest, folder: &Path, name: &str) -> bool {
         && !m.files.keys().any(|p| p.starts_with(folder))
 }
 
-fn append(m: &mut Manifest, path: &Path, digest: &str, refs: &[PathBuf]) -> Result<bool> {
+fn append(
+    m: &mut Manifest,
+    path: &Path,
+    digest: &str,
+    refs: &[PathBuf],
+    pending: &mut Vec<Links>,
+) -> Result<bool> {
     let folder = path.parent().context("Proyecto sin carpeta")?;
     let name = path
         .file_stem()
@@ -103,9 +126,11 @@ fn append(m: &mut Manifest, path: &Path, digest: &str, refs: &[PathBuf]) -> Resu
         hex_digest(xml.as_bytes()) == digest,
         "Proyecto modificado durante la lectura"
     );
-    let Some(nullable) = nullable(&xml) else {
+    let Some(properties) = parse(&xml) else {
         return Ok(false);
     };
+    let nullable = properties.nullable.unwrap_or(false);
+    pending.push(properties.links);
     let defines = [
         "TRACE",
         "DEBUG",
@@ -158,17 +183,20 @@ pub(super) fn discover(home: &Path, m: &mut Manifest, before: &Files, now: &File
     let Some(refs) = references(home, m)? else {
         return Ok(false);
     };
+    let mut pending = Vec::new();
     for (path, digest) in added {
-        if !append(m, path, digest, &refs)? {
+        if !append(m, path, digest, &refs, &mut pending)? {
             return Ok(false);
         }
     }
-    Ok(true)
+    Ok(links::bind(m, &pending).is_some())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::nullable;
+    fn nullable(xml: &str) -> Option<bool> {
+        super::parse(xml).map(|p| p.nullable.unwrap_or(false))
+    }
     #[test]
     fn only_plain_libraries() {
         let wrap = |extra: &str| {
