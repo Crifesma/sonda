@@ -105,3 +105,15 @@ this pooled recall with the 166-label two-project score. S4325 accounts
 for 448/687 remaining misses. Additional locations are not automatically
 false positives. Fixture changes informed development; do not use these
 figures as out-of-sample accuracy estimates.
+
+### M3j installed replay
+
+Same four exports, pinned inventories, rule mapping and label multiplicity:
+844 matched / 340 extra / 687 missed (71.28% relative precision, 55.13%
+relative recall). S4325 remains 1/449. Module and member controls improve
+supported syntax, not measured recall on this set. See the
+[assertion inventory](../../MILESTONES.md#m3j1--unresolved-assertion-inventory).
+Supplemental React hook contexts are outside that mapping: React Hook Form
+lost 758 coordinates and gained four; Zustand lost two. These changes do
+not establish a false-positive rate. The installed replay preserved native
+findings, gate, hotspots and all 4309 graph edges relative to M3j.2.

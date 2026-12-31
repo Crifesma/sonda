@@ -899,3 +899,31 @@ and a deliberate mismatch produced only TS2322. Removing all assertions
 added a second TS2322 under strict null checks, not loose. No direct S4325
 signal demonstrated. Keep external and optional: no packaging, default
 network dependency, engine substitution or quality-gate change.
+
+### M3j.6 — installed preview and semantic cache regression
+
+Alternate installed M3i and M3j on the repeated UI fixture, six trials
+each. Median elapsed ms (local macOS ARM, 593 web files, 624 edges):
+
+| Phase | M3i | M3j |
+|---|---:|---:|
+| Cold | 4939.75 | 4926.00 |
+| Unchanged | 523.35 | 518.25 |
+| Edit | 839.60 | 830.10 |
+| Full edited | 5260.10 | 5235.85 |
+| Restore | 837.65 | 841.20 |
+
+Sampled peak across both versions including harness: 152.16 MiB.
+Restore was 0.42% slower; no universal speedup claimed. Warm/edit/restore
+reused 593/592/593 entries. Separate CLI checks toggle imported hook
+identity and generic nullability, then restore both from cache. See
+[installed replay](compat/web/scorecard.md#m3j-installed-replay) for
+quality limits. No new runtime or reduced rule set.
+
+Offline .NET regression on the private reference (three fresh homes,
+prepopulated packs and offline dependencies): cold 32.863 / 32.339 /
+32.590 s; warm 378 / 368 / 431 ms. Highest sampled process-tree RSS
+250.86 MiB, not a hard limit. All six matched native results (901 files,
+834 C#, 3065 issues, five report warnings, target gate failed as expected)
+and ordered semantic diagnostics and 16231 edges after generated filename
+normalization. No private source published.

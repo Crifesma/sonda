@@ -156,6 +156,35 @@ def incremental(root):
     assert review()["reused"] == 0
 
 
+def semantic_cache(root):
+    component = root / "Widget.tsx"
+    model = root / "model.ts"
+    hook = ("import {useState} from 'react';\n"
+            "import {renderHook as run} from '@testing-library/react';\n"
+            "run(() => useState(0));")
+    generic = "interface Box<T>{data:T}\nfunction read(box:Box<number>){return box.data!}"
+    assertion = "typescript/redundant-assertion"
+
+    def expect(reused, *rules):
+        report = scan(root, "react")[1]["quality"]["web"]
+        assert report["reused"] == reused, report["reused"]
+        actual = sorted(item["rule"] for item in report["findings"])
+        assert actual == sorted(rules), actual
+
+    component.write_text(hook)
+    model.write_text(generic)
+    expect(0, assertion)
+    expect(2, assertion)
+    component.write_text(hook.replace("@testing-library/react", "local-test"))
+    expect(1, assertion, "react/hook-context")
+    model.write_text(generic.replace("number", "number|null"))
+    expect(1, "react/hook-context")
+    component.write_text(hook)
+    expect(2)
+    model.write_text(generic)
+    expect(2, assertion)
+
+
 def null_config(root):
     child = root / "app"
     child.mkdir()
@@ -183,6 +212,6 @@ def null_config(root):
 
 
 if __name__ == "__main__":
-    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config):
+    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config, semantic_cache):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))
