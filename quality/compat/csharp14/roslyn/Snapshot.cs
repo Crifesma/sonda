@@ -18,9 +18,35 @@ internal static class Snapshot
     private sealed record Input(string Name, string Folder, string Language, bool Exe, bool Nullable,
         string[] Defines, string[] NoWarn, string[] References, string[] Sources, int Start, int End, bool Metadata);
 
-    internal static void Run()
+    internal static void Series(string scratch)
     {
-        var input = ReadInput();
+        using var control = Console.OpenStandardInput();
+        int mode;
+        while ((mode = control.ReadByte()) >= 0)
+        {
+            ProcessOne(scratch, mode);
+            if (Environment.WorkingSet > 175L * 1024 * 1024)
+            {
+                File.Create(Path.Combine(scratch, "retire")).Dispose();
+            }
+            File.Move(Path.Combine(scratch, "pending"), Path.Combine(scratch, "reply"));
+        }
+    }
+
+    private static void ProcessOne(string scratch, int mode)
+    {
+        using var source = File.OpenRead(Path.Combine(scratch, "request"));
+        using var output = File.Create(Path.Combine(scratch, "pending"));
+        if (mode == 's') Run(source, output);
+        else if (mode == 'r') GenerateRegex(source, output);
+        else throw new InvalidDataException("Unknown snapshot request.");
+    }
+
+    internal static void Run() => Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
+
+    private static void Run(Stream source, Stream output)
+    {
+        var input = ReadInput(source);
         if (!input.Metadata && (input.Start < 0 || input.End <= input.Start || input.End > input.Sources.Length))
         {
             throw new InvalidDataException("Invalid tree range");
@@ -28,7 +54,7 @@ internal static class Snapshot
         using var inputs = new ResidentInputs();
         var trees = Parse(input, ParseOptions(input));
         var compilation = Compile(input, trees, inputs);
-        using var output = Console.OpenStandardOutput();
+
         if (input.Metadata)
         {
             var options = new Microsoft.CodeAnalysis.Emit.EmitOptions(metadataOnly: true, includePrivateMembers: false);
@@ -48,9 +74,11 @@ internal static class Snapshot
         }
     }
 
-    internal static void GenerateRegex()
+    internal static void GenerateRegex() => GenerateRegex(Console.OpenStandardInput(), Console.OpenStandardOutput());
+
+    private static void GenerateRegex(Stream source, Stream output)
     {
-        var input = ReadInput();
+        var input = ReadInput(source);
         if (input.Metadata || input.Start != 0 || input.End != 0)
         {
             throw new InvalidDataException("Invalid regex generation request.");
@@ -66,7 +94,7 @@ internal static class Snapshot
         {
             throw new InvalidDataException("Regex source generation failed.");
         }
-        using var output = Console.OpenStandardOutput();
+
         JsonSerializer.Serialize(output, result.GeneratedTrees.Select(tree => tree.GetText().ToString()));
     }
 
@@ -86,9 +114,9 @@ internal static class Snapshot
     private static CSharpCompilation Compile(Input input, List<SyntaxTree> trees, ResidentInputs inputs) =>
         CSharpCompilation.Create(input.Name, trees, input.References.Select(inputs.Open), Options(input));
 
-    private static Input ReadInput()
+    private static Input ReadInput(Stream source)
     {
-        using var doc = JsonDocument.Parse(Console.OpenStandardInput());
+        using var doc = JsonDocument.Parse(source);
         var obj = doc.RootElement;
         string[] List(string name) => obj.GetProperty(name).EnumerateArray()
             .Select(item => item.GetString()).ToArray();

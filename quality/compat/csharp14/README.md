@@ -685,3 +685,21 @@ Unsupported layouts may provide only native evidence. A reconstructed
 snapshot is partial (exit 3), not proof of evaluated build equivalence.
 Run check_bootstrap.py with QUALITY_BIN and a disposable QUALITY_HOME
 containing the installed worker and native pack to exercise the offline path.
+
+### Bounded cold-start reuse (M3d.20)
+
+No new switch. Reinstall the local worker in a fresh scanner home with
+install-local.sh to enable the series protocol. Older receipts without
+the capability use the one-shot path. Within a scan the Rust supervisor
+can reuse one process for small requests (at most 48 sources, 1 MiB of
+source, 512 references). Each request gets a new compilation, metadata
+handles, diagnostics and graph. Only the runtime is reused. The worker
+publishes a closed reply via atomic rename in private scratch space. On
+failure or timeout the scan fails rather than publishing partial rows.
+
+Retire after 16 requests, after a working-set sample over 175 MiB, before
+larger work or on exit. These are recycling heuristics, not an RSS cap.
+Use check_series.py with a disposable QUALITY_HOME and QUALITY_BIN to
+compare fresh enabled and legacy-capability scans across the recycle
+boundary. Cold benchmarks start with empty scanner caches but keep the
+same installed SDK and local NuGet packages, without flushing OS caches.

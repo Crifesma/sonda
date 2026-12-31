@@ -479,3 +479,15 @@ the other two improved. Both strict speed checks therefore remain open.
 Both self-scanners reported zero issues after refactoring. Next: profile
 restore, generation and reference emission separately; accept only with
 unchanged diagnostics, edges, native results and the same memory budget.
+
+### HU-SONDA-004 / M3d.20 — bounded cold-start reuse
+
+[The default scanner](compat/csharp14/README.md#bounded-cold-start-reuse-m3d20)
+now reuses the Roslyn process for consecutive small requests but creates
+independent compilations, streams and reference handles. Older worker
+receipts remain compatible. No concurrency increase or skipped work.
+A profiled fresh scan reduced observed launches from 22 to 13 and
+elapsed time from 39.809 to 34.602 s, with 250.66 MiB sampled process-tree
+RSS. Native fields and both ordered streams matched the M3d.19 baseline
+without normalization. This is not a hard memory or latency guarantee;
+evaluated build equivalence and M3d.9 remain open.

@@ -302,7 +302,12 @@ pub(super) fn prepare(home: &Path, root: &Path, now: &Files) -> Result<Option<Pa
     Ok(Some(path))
 }
 
-pub(super) fn generate(home: &Path, dir: &Path, p: &mut Project) -> Result<()> {
+pub(super) fn generate(
+    series: &mut super::series::Series,
+    home: &Path,
+    dir: &Path,
+    p: &mut Project,
+) -> Result<()> {
     if p.language != "12" {
         return Ok(());
     }
@@ -321,7 +326,7 @@ pub(super) fn generate(home: &Path, dir: &Path, p: &mut Project) -> Result<()> {
     req["End"] = 0.into();
     req["Metadata"] = false.into();
     fs::write(dir.join("request"), serde_json::to_vec(&req)?)?;
-    let reply = super::invoke(home, dir, "--regex")?;
+    let reply = series.run(home, dir, p, "--regex")?;
     let generated: Vec<String> = serde_json::from_slice(&fs::read(reply)?)?;
     for (i, text) in generated.iter().enumerate() {
         let file = dir.join(format!("gen{i}.cs"));

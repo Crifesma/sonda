@@ -24,6 +24,8 @@ struct Runtime {
     reference: PathBuf,
     aspnet: PathBuf,
     sha256: String,
+    #[serde(default)]
+    series: bool,
 }
 
 fn runtime(home: &Path) -> Result<Runtime> {
@@ -53,6 +55,10 @@ fn runtime(home: &Path) -> Result<Runtime> {
         );
     }
     Ok(runtime)
+}
+
+pub(crate) fn supports_series(home: &Path) -> Result<bool> {
+    Ok(runtime(home)?.series)
 }
 
 pub(crate) fn snapshot_reference(home: &Path) -> Result<PathBuf> {
@@ -87,6 +93,7 @@ pub(crate) fn snapshot_command(home: &Path, mode: &str) -> Result<Command> {
         .env_clear()
         .env("DOTNET_PROCESSOR_COUNT", "1")
         .env("DOTNET_GCConserveMemory", "9")
+        .env("DOTNET_TieredPGO", "0")
         .env(
             "DOTNET_GCHeapHardLimit",
             if metadata { "6800000" } else { "6000000" },

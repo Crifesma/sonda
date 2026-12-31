@@ -9,6 +9,7 @@ mod links;
 mod nuget;
 mod restore;
 mod sdk;
+mod series;
 mod targets;
 use crate::{graph::hex_digest, private_dir, supervisor};
 use anyhow::{Context, Result, ensure};
@@ -238,7 +239,14 @@ fn write_item(out: &mut impl Write, item: &Value, id: usize, file: &str) -> Resu
     Ok(())
 }
 
-fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Result<PathBuf> {
+fn batch(
+    series: &mut series::Series,
+    home: &Path,
+    dir: &Path,
+    p: &Project,
+    start: usize,
+    end: usize,
+) -> Result<PathBuf> {
     let input = dir.join("request");
 
     #[derive(Serialize)]
@@ -262,7 +270,12 @@ fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Resu
     )?;
     file.flush()?;
     drop(file);
-    invoke(home, dir, if end == 0 { "metadata" } else { "--snapshot" })
+    series.run(
+        home,
+        dir,
+        p,
+        if end == 0 { "metadata" } else { "--snapshot" },
+    )
 }
 
 fn invoke(home: &Path, dir: &Path, mode: &str) -> Result<PathBuf> {
@@ -294,7 +307,14 @@ fn wait(child: &mut std::process::Child, output: PathBuf) -> Result<PathBuf> {
     }
 }
 
-fn evaluate(home: &Path, dir: &Path, root: &Path, id: usize, p: &Project) -> Result<Summary> {
+fn evaluate(
+    series: &mut series::Series,
+    home: &Path,
+    dir: &Path,
+    root: &Path,
+    id: usize,
+    p: &Project,
+) -> Result<Summary> {
     let mut out = Streams {
         diagnostics: BufWriter::new(File::create(dir.join(DIAGNOSTICS))?),
         graph: BufWriter::new(File::create(dir.join(GRAPH))?),
@@ -304,7 +324,7 @@ fn evaluate(home: &Path, dir: &Path, root: &Path, id: usize, p: &Project) -> Res
         let width = if p.sources.len() > 200 { 152 } else { 200 };
         for (part, chunk) in p.sources.chunks(width).enumerate() {
             let start = part * width;
-            let reply = batch(home, dir, p, start, start + chunk.len())?;
+            let reply = batch(series, home, dir, p, start, start + chunk.len())?;
             out.collect(&reply, root, id, chunk, start)?;
         }
         out.summary.projects += 1;

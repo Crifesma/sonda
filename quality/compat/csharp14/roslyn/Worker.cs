@@ -27,6 +27,11 @@ internal static class Worker
 
     public static void Main(string[] args)
     {
+        if (args is ["--series", var scratch])
+        {
+            Snapshot.Series(scratch);
+            return;
+        }
         if (args is ["--snapshot"])
         {
             Snapshot.Run();

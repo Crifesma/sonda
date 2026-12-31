@@ -157,6 +157,7 @@ impl Plan {
     }
 
     pub(super) fn execute(&mut self, home: &Path, cache: &Path, m: &Manifest) -> Result<()> {
+        let mut series = super::series::Series::default();
         for &id in &self.order {
             let mut project = m.projects[id].clone();
             let key = self.resolve(&mut project.references, id)?;
@@ -175,12 +176,12 @@ impl Plan {
                 let temp = tempfile::tempdir_in(cache)?;
                 let dir = temp.path();
                 if project.discovered {
-                    super::bootstrap::generate(home, dir, &mut project)?;
+                    super::bootstrap::generate(&mut series, home, dir, &mut project)?;
                 }
-                let mut summary = evaluate(home, dir, &m.root, id, &project)?;
+                let mut summary = evaluate(&mut series, home, dir, &m.root, id, &project)?;
                 summary.generated = project.sources.len() - authored;
                 if refresh {
-                    let reply = batch(home, dir, &project, 0, 0)?;
+                    let reply = batch(&mut series, home, dir, &project, 0, 0)?;
                     fs::rename(reply, dir.join(API))?;
                     fs::remove_file(dir.join("request"))?;
                     summary.metadata = Some(hash(&dir.join(API))?);
