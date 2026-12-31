@@ -1,16 +1,31 @@
 //! Re-link cached syntax facts on every run. No inferred mutation or runtime calls.
+use super::returns::Functions;
 use super::{Finding, assertions::RULE, react::node_text};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Evidence {
+    primitive: String,
+    callable: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+struct Usage {
+    name: String,
+    target: Option<String>,
+    line: usize,
+    call: bool,
+}
+
 #[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
 pub(super) struct Facts {
     pub(super) pending: Vec<usize>,
-    exported: HashMap<String, Option<String>>,
+    exported: HashMap<String, Option<Evidence>>,
     forwards: HashMap<String, Option<(String, String)>>,
     imports: HashMap<String, Option<(String, String)>>,
-    uses: Vec<(String, Option<String>, usize)>,
+    uses: Vec<Usage>,
 }
 
 fn unique<T>(map: &mut HashMap<String, Option<T>>, name: &str, value: T) {
@@ -23,7 +38,7 @@ impl Facts {
     pub(super) fn apply_loose(&mut self, path: &str, out: &mut Vec<Finding>) {
         // The syntax pass already recorded each postfix assertion, including
         // imports. Keep only casts for the cross-file pass.
-        self.uses.retain(|(_, target, _)| target.is_some());
+        self.uses.retain(|usage| usage.target.is_some());
         out.extend(self.pending.iter().map(|line| {
             Finding::new(
                 path,
@@ -34,12 +49,12 @@ impl Facts {
         }));
     }
 
-    pub(super) fn collect(root: Node<'_>, text: &str) -> Self {
+    pub(super) fn collect(root: Node<'_>, text: &str, functions: &Functions<'_>) -> Self {
         let mut facts = Self::default();
         let mut cursor = root.walk();
         for node in root.named_children(&mut cursor) {
             match node.kind() {
-                "export_statement" => facts.export(node, text),
+                "export_statement" => facts.export(node, text, functions),
                 "import_statement" => facts.import(node, text),
                 "lexical_declaration" => facts.declarations(node, text),
                 _ => (),
@@ -50,16 +65,16 @@ impl Facts {
         if facts.uses.is_empty() {
             facts.imports.clear();
         } else {
-            let needed: HashSet<_> = facts.uses.iter().map(|u| u.0.as_str()).collect();
+            let needed: HashSet<_> = facts.uses.iter().map(|u| u.name.as_str()).collect();
             facts
                 .imports
                 .retain(|name, _| needed.contains(name.as_str()));
-            facts.uses.retain(|u| facts.imports.contains_key(&u.0));
+            facts.uses.retain(|u| facts.imports.contains_key(&u.name));
         }
         facts
     }
 
-    fn export(&mut self, node: Node<'_>, text: &str) {
+    fn export(&mut self, node: Node<'_>, text: &str, functions: &Functions<'_>) {
         if node.child_by_field_name("source").is_some() {
             self.import(node, text);
             return;
@@ -67,6 +82,19 @@ impl Facts {
         let Some(decl) = node.child_by_field_name("declaration") else {
             return;
         };
+        if decl.kind() == "function_declaration" {
+            if let Some((name, ty)) = exported_result(node, decl, text, functions) {
+                unique(
+                    &mut self.exported,
+                    name,
+                    Evidence {
+                        primitive: ty.into(),
+                        callable: true,
+                    },
+                );
+            }
+            return;
+        }
         if decl.kind() != "lexical_declaration" || decl.child(0).is_none_or(|n| n.kind() != "const")
         {
             return;
@@ -74,7 +102,14 @@ impl Facts {
         let mut cursor = decl.walk();
         for var in decl.named_children(&mut cursor) {
             if let Some((id, ty)) = typed_const(var, text) {
-                unique(&mut self.exported, id, ty.to_owned());
+                unique(
+                    &mut self.exported,
+                    id,
+                    Evidence {
+                        primitive: ty.to_owned(),
+                        callable: false,
+                    },
+                );
             }
         }
         self.declarations(decl, text);
@@ -142,6 +177,19 @@ impl Facts {
     }
 }
 
+fn exported_result<'a>(
+    node: Node<'_>,
+    decl: Node<'_>,
+    text: &'a str,
+    functions: &Functions<'a>,
+) -> Option<(&'a str, &'a str)> {
+    if node.child(1)? != decl {
+        return None;
+    }
+    let name = node_text(decl.child_by_field_name("name")?, text);
+    Some((name, functions.lookup(name, node.parent()?)?))
+}
+
 fn typed_const<'a>(var: Node<'_>, text: &'a str) -> Option<(&'a str, &'a str)> {
     let name = var.child_by_field_name("name")?;
     let ty = var.child_by_field_name("type")?.named_child(0)?;
@@ -150,7 +198,7 @@ fn typed_const<'a>(var: Node<'_>, text: &'a str) -> Option<(&'a str, &'a str)> {
         .then(|| (node_text(name, text), actual))
 }
 
-fn usage(node: Node<'_>, text: &str) -> Option<(String, Option<String>, usize)> {
+fn usage(node: Node<'_>, text: &str) -> Option<Usage> {
     let ty = match node.kind() {
         "as_expression" => {
             Some(super::assertions::primitive(node.named_child(1)?, text)?.to_owned())
@@ -159,12 +207,16 @@ fn usage(node: Node<'_>, text: &str) -> Option<(String, Option<String>, usize)> 
         _ => return None,
     };
     let value = node.named_child(0)?;
-    (value.kind() == "identifier").then(|| {
-        (
-            node_text(value, text).into(),
-            ty,
-            node.end_position().row + 1,
-        )
+    let (name, call) = match value.kind() {
+        "identifier" => (value, false),
+        "call_expression" => (super::returns::call(value)?, true),
+        _ => return None,
+    };
+    Some(Usage {
+        name: node_text(name, text).into(),
+        target: ty,
+        line: node.end_position().row + 1,
+        call,
     })
 }
 
@@ -176,7 +228,7 @@ fn follow<'a>(
     from: &str,
     module: &str,
     original: &str,
-) -> Option<&'a str> {
+) -> Option<&'a Evidence> {
     let mut path = crate::graph::resolve_module(from, module, inventory)?;
     let mut name = original;
     for _ in 0..16 {
@@ -199,19 +251,21 @@ pub(super) fn resolve(files: &HashMap<String, Facts>, paths: &[String], out: &mu
     }
     let inventory = paths.iter().cloned().collect::<HashSet<_>>();
     for (path, facts) in files {
-        for (name, ty, line) in &facts.uses {
-            let Some(Some((module, original))) = facts.imports.get(name) else {
+        for usage in &facts.uses {
+            let Some(Some((module, original))) = facts.imports.get(&usage.name) else {
                 continue;
             };
             let Some(actual) = follow(files, &inventory, path, module, original) else {
                 continue;
             };
-            if ty.as_ref().is_none_or(|t| t == actual) {
+            if usage.call == actual.callable
+                && usage.target.as_ref().is_none_or(|t| *t == actual.primitive)
+            {
                 out.push(Finding::new(
                     path,
                     RULE,
-                    *line,
-                    "La constante importada ya tiene el tipo primitivo indicado.",
+                    usage.line,
+                    "La expresión importada ya tiene el tipo primitivo indicado.",
                 ));
             }
         }
@@ -251,5 +305,44 @@ mod tests {
         out.clear();
         resolve(&files, &["price.ts".into(), "price.tsx".into()], &mut out);
         assert!(out.is_empty());
+    }
+}
+
+#[test]
+fn linked_call_requires_a_matching_named_function() {
+    let parse = |s| super::react::types_only("a.ts", s, &mut Vec::new());
+    let paths = vec![
+        "lib.ts".to_string(),
+        "index.ts".to_string(),
+        "app.ts".to_string(),
+    ];
+    let mut files = HashMap::from([
+        (
+            paths[1].clone(),
+            parse("export {price as rate} from './lib';"),
+        ),
+        (
+            paths[2].clone(),
+            parse(
+                "import {rate as read} from './index';\nconst a=read() as number;\nconst b=read()!;\nconst c=read as number;\nconst d=read() as string;\nconst e=read?.()!;",
+            ),
+        ),
+    ]);
+    for (source, expected) in [
+        ("export function price(){return 10;}", vec![2, 3]),
+        ("export function price(){return 'ten';}", vec![3, 5]),
+        ("export const price:number=10;", vec![4]),
+        ("export default function price(){return 10;}", vec![]),
+        ("export function price():number|null{return 10;}", vec![]),
+        ("export function price(){return 10;}price=other;", vec![]),
+    ] {
+        files.insert(paths[0].clone(), parse(source));
+        let mut out = vec![];
+        resolve(&files, &paths, &mut out);
+        assert_eq!(
+            out.iter().map(|f| f.line).collect::<Vec<_>>(),
+            expected,
+            "{source}"
+        );
     }
 }

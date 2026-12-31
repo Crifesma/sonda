@@ -7,8 +7,8 @@ pub(super) fn check(
     nodes: &[Node<'_>],
     out: &mut Vec<Finding>,
     pending: &mut Vec<usize>,
+    functions: &super::returns::Functions<'_>,
 ) {
-    let functions = super::returns::Functions::collect(nodes, source);
     let interfaces = super::members::Interfaces::collect(nodes, source);
     let shadowed =
         source.contains("undefined") && nodes.iter().any(|n| binds_undefined(*n, source));

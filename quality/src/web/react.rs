@@ -31,8 +31,16 @@ fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) -> 
         super::extension(path).as_str(),
         "ts" | "tsx" | "mts" | "cts"
     ) {
-        facts = Facts::collect(root, source);
-        super::typescript::check(path, source, &nodes, findings, &mut facts.pending);
+        let functions = super::returns::Functions::collect(&nodes, source);
+        facts = Facts::collect(root, source, &functions);
+        super::typescript::check(
+            path,
+            source,
+            &nodes,
+            findings,
+            &mut facts.pending,
+            &functions,
+        );
     }
     if !react {
         return facts;

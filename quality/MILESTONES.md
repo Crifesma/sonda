@@ -969,3 +969,12 @@ initializers or returns. Reject optional calls, overloading, ambiguous
 names, mutations, async, generic and nullable signatures. The optional
 call control caught an unnamed punctuation token; require the simple
 two-child call shape. Four-export replay retained 845/340/686.
+
+### M3k.5 — Propagate function results across relative module edges
+
+Reuse the local declaration index for exported functions, distinguishing
+call results from constant values. Follow named imports and re-exports
+through the graph resolver without requiring graph publication. Reject
+default exports, type-only edges, cycles, stale or ambiguous providers
+and incompatible call shapes. Tests swap function/constant/nullable
+providers behind an alias. No coordinate change on pinned exports.
