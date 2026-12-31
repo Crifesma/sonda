@@ -1,4 +1,6 @@
 mod dispatch;
+#[cfg(test)]
+mod dispatch_bench;
 mod graph;
 mod hotspots;
 mod markdown;
