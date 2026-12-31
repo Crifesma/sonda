@@ -659,3 +659,10 @@ aliases, against the current native inventory. Handle top-level initializers
 using explicitly typed exported primitive constants with matching literals.
 No package, barrel, path-map or project compiler emulation. Test warm
 reuse, provider edit, deletion and ambiguous modules.
+
+### M3g.3 — React handler signal
+Filter intrinsic lowercase tags in the native opt-in JSX rule, preserving
+custom and member component arrow/bind cases. Mark S6480 related, not
+exact. Release UI scan: 210 -> 120, all retained coordinates present
+before, same hotspots. No change to thresholds. Rebuild and verify the
+engine catalog: updating the wrapper alone cannot change native rules.

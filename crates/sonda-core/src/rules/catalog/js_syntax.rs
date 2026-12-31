@@ -3,7 +3,7 @@
 //! out, and a handful of newer-syntax and TypeScript checks. Most are off by
 //! default.
 
-use super::js::{has_token, string_content, text};
+use super::js::{has_token, on_dom_element, string_content, text};
 use super::js_extra::{named, operator_text};
 use super::js_index;
 use super::prelude::*;
@@ -584,21 +584,21 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/bind-or-arrow-in-jsx-prop",
         name: "Disallow .bind() and arrow functions in JSX props",
-        description: "A new function per render defeats memoization.",
-        message: "Define the handler once.",
+        description: "A fresh component callback may defeat memoization.",
+        message: "Check whether this component benefits from a stable handler.",
         category: CodeSmell,
         severity: Major,
         effort_minutes: 3,
-        sonar: &[exact("S6480")],
+        sonar: &[related("S6480")],
         check: Check::Query {
             langs: JSX,
             query: r#"(jsx_attribute (jsx_expression [(arrow_function) (call_expression function: (member_expression property: (property_identifier) @p (#eq? @p "bind")))])) @match"#,
-            filter: None,
+            filter: Some(Keep(is_custom_jsx_element)),
         },
         example: Some(Example {
             lang: Lang::JavaScript,
-            bad: "const a = <button onClick={() => f()} />;",
-            good: "const a = <button onClick={f} />;",
+            bad: "const a = <Button onClick={() => f()} />;",
+            good: "const a = <Button onClick={f} />;",
         }),
     },
     Rule {
@@ -1671,6 +1671,12 @@ fn regex_variable_is_global(call: Node, src: &[u8]) -> bool {
 fn is_not_pascal_case(name: Node, src: &[u8]) -> bool {
     let t = text(name, src);
     t.first().is_some_and(u8::is_ascii_uppercase) && t.contains(&b'_')
+}
+
+/// Inline handlers are a React component-prop concern, not an intrinsic DOM
+/// attribute concern. Use the same lowercase-tag boundary as the JSX checks.
+fn is_custom_jsx_element(attr: Node, src: &[u8]) -> bool {
+    !on_dom_element(attr, src)
 }
 
 fn is_negated(expr: Node, src: &[u8]) -> bool {

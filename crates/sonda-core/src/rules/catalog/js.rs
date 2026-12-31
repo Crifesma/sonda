@@ -6608,6 +6608,31 @@ h = <A>{x ? `${y ? 1 : 2}` : null}</A>;";
     }
 
     #[test]
+    fn react_handler_rule_ignores_intrinsic_tags_and_keeps_components() {
+        let src = "const nativeArrow = <button onClick={() => f()} />;
+const nativeBind = <div onClick={f.bind(this)} />;
+const componentArrow = <Button onClick={() => f()} />;
+const componentBind = <Button onClick={f.bind(this)} />;
+const memberArrow = <UI.Button onClick={() => f()} />;
+const memberBind = <UI.Button onClick={f.bind(this)} />";
+        let mut cfg = Config::default();
+        cfg.rules
+            .enabled
+            .push("js/bind-or-arrow-in-jsx-prop".into());
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        for lang in [JS, TSX] {
+            let file = analyze("t", lang, src, None, &rules, &cfg, far_deadline()).unwrap();
+            let lines = file
+                .issues
+                .iter()
+                .filter(|i| i.rule == "js/bind-or-arrow-in-jsx-prop")
+                .map(|i| i.line)
+                .collect::<Vec<_>>();
+            assert_eq!(lines, [3, 4, 5, 6]);
+        }
+    }
+
+    #[test]
     fn hooks_and_state() {
         let src = "function C({ a }) {
   const [v, setV] = React.useState(0);
