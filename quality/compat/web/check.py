@@ -23,11 +23,12 @@ def baseline(root):
     for suffix in ("css", "scss"):
         (root / f"bad.{suffix}").write_text("a { color: #12345; }")
         (root / f"good.{suffix}").write_text("a { color: #abcdef; }")
-    (root / "bad.html").write_text('<img src="icon.svg">')
+    invalid_image = root / "bad.html"
+    invalid_image.write_text('<img src="icon.svg">')
     (root / "good.html").write_text('<img src="icon.svg" alt="">')
     (root / "node_modules").mkdir()
     (root / "node_modules/ignored.html").write_text("<img>")
-    (root / "link.html").symlink_to(root / "bad.html")
+    (root / "link.html").symlink_to(invalid_image)
     folder, report = scan(root, "web")
     native = {(i["path"], i["rule"]) for i in report["issues"]}
     for suffix in ("js", "jsx", "ts", "tsx"):
@@ -35,7 +36,7 @@ def baseline(root):
             assert (f"bad.{suffix}", rule) in native
             assert (f"good.{suffix}", rule) not in native
     review = report["quality"]["web"]
-    assert [f["path"] for f in review["findings"]] == ["bad.css", "bad.html", "bad.scss"]
+    assert [f["path"] for f in review["findings"]] == ["bad.css", invalid_image.name, "bad.scss"]
     assert len(review["files"]) == 6
     assert "web/img-alt" in (folder / "SUMMARY.md").read_text()
     assert "web" not in scan(root)[1]["quality"]
