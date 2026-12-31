@@ -52,49 +52,13 @@ pub fn render(report: &Value) -> Result<String> {
         .get("conditions")
         .and_then(Value::as_array)
         .ok_or_else(|| anyhow!("gate.conditions debe ser una lista"))?;
-    let mut has_error_condition = false;
-    let mut has_missing_data = false;
-    let mut parsed_conditions = Vec::with_capacity(conditions.len());
-    for (index, condition) in conditions.iter().enumerate() {
-        let condition = condition
-            .as_object()
-            .ok_or_else(|| anyhow!("gate.conditions[{index}] debe ser un objeto"))?;
-        let metric = required_string(condition.get("metric"), "gate condition metric")?;
-        let op = required_string(condition.get("op"), "gate condition op")?;
-        if op != "gt" && op != "lt" {
-            bail!("operador de condición no compatible: {op}");
-        }
-        let threshold = condition
-            .get("threshold")
-            .and_then(Value::as_f64)
-            .ok_or_else(|| anyhow!("gate condition threshold debe ser numérico"))?;
-        let actual = match condition.get("actual") {
-            Some(Value::Null) => None,
-            Some(value) => Some(
-                value
-                    .as_f64()
-                    .ok_or_else(|| anyhow!("gate condition actual debe ser numérico o null"))?,
-            ),
-            None => bail!("gate condition sin campo actual"),
-        };
-        let status = required_string(condition.get("status"), "gate condition status")?;
-        match status {
-            "ok" | "error" | "no_data" | "ignored" => {}
-            _ => bail!("estado de condición no compatible: {status}"),
-        }
-        if status == "error" {
-            has_error_condition = true;
-        }
-        if status == "no_data" {
-            has_missing_data = true;
-        }
-        let reason = match condition.get("reason") {
-            None | Some(Value::Null) => None,
-            Some(Value::String(reason)) => Some(reason.as_str()),
-            Some(_) => bail!("gate condition reason debe ser texto o null"),
-        };
-        parsed_conditions.push((metric, op, threshold, actual, status, reason));
-    }
+    let parsed_conditions = conditions
+        .iter()
+        .enumerate()
+        .map(|(index, value)| parse_condition(index, value))
+        .collect::<Result<Vec<_>>>()?;
+    let has_error_condition = parsed_conditions.iter().any(|c| c.status == "error");
+    let has_missing_data = parsed_conditions.iter().any(|c| c.status == "no_data");
     if gate_passed == has_error_condition {
         bail!("gate.passed no concuerda con los estados de sus condiciones");
     }
@@ -117,30 +81,6 @@ pub fn render(report: &Value) -> Result<String> {
         .get("issues")
         .and_then(Value::as_array)
         .ok_or_else(|| anyhow!("issues debe ser una lista"))?;
-    let mut parsed_issues = Vec::with_capacity(issues.len());
-    for (index, issue) in issues.iter().enumerate() {
-        let issue = issue
-            .as_object()
-            .ok_or_else(|| anyhow!("issues[{index}] debe ser un objeto"))?;
-        let path = required_string(issue.get("path"), "issue path")?;
-        let rule = required_string(issue.get("rule"), "issue rule")?;
-        let message = required_string(issue.get("message"), "issue message")?;
-        let severity = required_string(issue.get("severity"), "issue severity")?;
-        if !matches!(
-            severity,
-            "info" | "minor" | "major" | "critical" | "blocker"
-        ) {
-            bail!("severidad no compatible en issues[{index}]");
-        }
-        let category = required_string(issue.get("category"), "issue category")?;
-        if !matches!(category, "bug" | "vulnerability" | "code_smell") {
-            bail!("categoría no compatible en issues[{index}]");
-        }
-        let line = positive_location(issue.get("line"), "issue line", index)?;
-        let column = positive_location(issue.get("column"), "issue column", index)?;
-        parsed_issues.push((path, line, column, severity, category, rule, message));
-    }
-
     let mut output = String::with_capacity(1024 + issues.len() * 160);
     output.push_str("# Informe de calidad local\n\n");
     output.push_str("- Herramienta: **");
@@ -151,8 +91,78 @@ pub fn render(report: &Value) -> Result<String> {
     output.push_str(&issues.len().to_string());
     output.push_str("**\n\n");
 
+    write_gate(
+        &mut output,
+        gate_passed,
+        !warnings.is_empty() || has_missing_data,
+        &parsed_conditions,
+    );
+    write_metrics(&mut output, measures)?;
+    write_warnings(&mut output, &warnings, has_missing_data, &parsed_conditions);
+    write_issues(&mut output, issues)?;
+    Ok(output)
+}
+
+struct Condition<'a> {
+    metric: &'a str,
+    op: &'a str,
+    threshold: f64,
+    actual: Option<f64>,
+    status: &'a str,
+    reason: Option<&'a str>,
+}
+
+fn parse_condition(index: usize, condition: &Value) -> Result<Condition<'_>> {
+    let condition = condition
+        .as_object()
+        .ok_or_else(|| anyhow!("gate.conditions[{index}] debe ser un objeto"))?;
+    let metric = required_string(condition.get("metric"), "gate condition metric")?;
+    let op = required_string(condition.get("op"), "gate condition op")?;
+    if op != "gt" && op != "lt" {
+        bail!("operador de condición no compatible: {op}");
+    }
+    let threshold = condition
+        .get("threshold")
+        .and_then(Value::as_f64)
+        .ok_or_else(|| anyhow!("gate condition threshold debe ser numérico"))?;
+    let actual = match condition.get("actual") {
+        Some(Value::Null) => None,
+        Some(value) => Some(
+            value
+                .as_f64()
+                .ok_or_else(|| anyhow!("gate condition actual debe ser numérico o null"))?,
+        ),
+        None => bail!("gate condition sin campo actual"),
+    };
+    let status = required_string(condition.get("status"), "gate condition status")?;
+    match status {
+        "ok" | "error" | "no_data" | "ignored" => {}
+        _ => bail!("estado de condición no compatible: {status}"),
+    }
+    let reason = match condition.get("reason") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(reason)) => Some(reason.as_str()),
+        Some(_) => bail!("gate condition reason debe ser texto o null"),
+    };
+
+    Ok(Condition {
+        metric,
+        op,
+        threshold,
+        actual,
+        status,
+        reason,
+    })
+}
+
+fn write_gate(
+    output: &mut String,
+    gate_passed: bool,
+    incomplete: bool,
+    parsed_conditions: &[Condition<'_>],
+) {
     output.push_str("## Quality gate\n\n");
-    output.push_str(if !warnings.is_empty() || has_missing_data {
+    output.push_str(if incomplete {
         "**RESULTADO: INCOMPLETO**\n\n"
     } else if gate_passed {
         "**RESULTADO: APROBADO**\n\n"
@@ -165,7 +175,15 @@ pub fn render(report: &Value) -> Result<String> {
     if parsed_conditions.is_empty() {
         output.push_str("| Sin condiciones configuradas | — | — | No evaluado | — |\n");
     }
-    for (metric, op, threshold, actual, status, reason) in &parsed_conditions {
+    for Condition {
+        metric,
+        op,
+        threshold,
+        actual,
+        status,
+        reason,
+    } in parsed_conditions
+    {
         let threshold = format_number(*threshold);
         let actual = actual
             .map(format_number)
@@ -189,7 +207,9 @@ pub fn render(report: &Value) -> Result<String> {
                 .unwrap_or_else(|| "—".to_owned()),
         ));
     }
+}
 
+fn write_metrics(output: &mut String, measures: &serde_json::Map<String, Value>) -> Result<()> {
     output.push_str("\n## Métricas\n\n");
     output.push_str("| Métrica | Valor |\n| --- | ---: |\n");
     const METRICS: [(&str, &str, &str); 14] = [
@@ -230,39 +250,75 @@ pub fn render(report: &Value) -> Result<String> {
             output.push_str(&format!("| {label} | {value} |\n"));
         }
     }
+    Ok(())
+}
 
-    if !warnings.is_empty() || has_missing_data {
-        output.push_str("\n## Advertencias e información incompleta\n\n");
-        if warnings.is_empty() {
-            output.push_str("- El informe no incluye advertencias, pero al menos una condición del gate no tuvo datos. No interpretar esa condición como una comprobación superada.\n");
-        } else {
-            for warning in &warnings {
-                output.push_str("- ");
-                output.push_str(&escape_markdown(&redact(warning)));
-                output.push('\n');
-            }
-        }
-        for (metric, _, _, _, status, reason) in &parsed_conditions {
-            if *status == "no_data" {
-                output.push_str("- Sin datos para ");
-                output.push_str(&escape_markdown(&redact(metric)));
-                if let Some(reason) = reason {
-                    output.push_str(": ");
-                    output.push_str(&escape_markdown(&redact(reason)));
-                }
-                output.push('\n');
-            }
-        }
-    } else {
-        output.push_str("\n## Advertencias e información incompleta\n\nSin advertencias adicionales. Consulte las condiciones omitidas arriba.\n");
+fn write_warnings(
+    output: &mut String,
+    warnings: &[&str],
+    has_missing_data: bool,
+    parsed_conditions: &[Condition<'_>],
+) {
+    output.push_str("\n## Advertencias e información incompleta\n\n");
+    if warnings.is_empty() && !has_missing_data {
+        output
+            .push_str("Sin advertencias adicionales. Consulte las condiciones omitidas arriba.\n");
+        return;
     }
+    if warnings.is_empty() {
+        output.push_str("- El informe no incluye advertencias, pero al menos una condición del gate no tuvo datos. No interpretar esa condición como una comprobación superada.\n");
+    } else {
+        for warning in warnings {
+            output.push_str("- ");
+            output.push_str(&escape_markdown(&redact(warning)));
+            output.push('\n');
+        }
+    }
+    for Condition {
+        metric,
+        status,
+        reason,
+        ..
+    } in parsed_conditions
+    {
+        if *status == "no_data" {
+            output.push_str("- Sin datos para ");
+            output.push_str(&escape_markdown(&redact(metric)));
+            if let Some(reason) = reason {
+                output.push_str(": ");
+                output.push_str(&escape_markdown(&redact(reason)));
+            }
+            output.push('\n');
+        }
+    }
+}
 
+fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
     output.push_str("\n## Hallazgos\n\n");
-    if parsed_issues.is_empty() {
+    if issues.is_empty() {
         output.push_str("No se encontraron hallazgos.\n");
     } else {
         output.push_str("| Ubicación | Severidad | Categoría | Regla | Mensaje |\n| --- | --- | --- | --- | --- |\n");
-        for (path, line, column, severity, category, rule, message) in parsed_issues {
+        for (index, issue) in issues.iter().enumerate() {
+            let issue = issue
+                .as_object()
+                .ok_or_else(|| anyhow!("issues[{index}] debe ser un objeto"))?;
+            let path = required_string(issue.get("path"), "issue path")?;
+            let rule = required_string(issue.get("rule"), "issue rule")?;
+            let message = required_string(issue.get("message"), "issue message")?;
+            let severity = required_string(issue.get("severity"), "issue severity")?;
+            if !matches!(
+                severity,
+                "info" | "minor" | "major" | "critical" | "blocker"
+            ) {
+                bail!("severidad no compatible en issues[{index}]");
+            }
+            let category = required_string(issue.get("category"), "issue category")?;
+            if !matches!(category, "bug" | "vulnerability" | "code_smell") {
+                bail!("categoría no compatible en issues[{index}]");
+            }
+            let line = positive_location(issue.get("line"), "issue line", index)?;
+            let column = positive_location(issue.get("column"), "issue column", index)?;
             let category_label = match category {
                 "bug" => "Error",
                 "vulnerability" => "Vulnerabilidad",
@@ -281,8 +337,7 @@ pub fn render(report: &Value) -> Result<String> {
             ));
         }
     }
-
-    Ok(output)
+    Ok(())
 }
 
 fn required_string<'a>(value: Option<&'a Value>, field: &str) -> Result<&'a str> {
