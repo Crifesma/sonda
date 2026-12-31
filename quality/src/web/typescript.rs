@@ -2,8 +2,14 @@ use super::{Finding, react::node_text};
 use tree_sitter::Node;
 
 pub(super) fn check(path: &str, source: &str, nodes: &[Node<'_>], out: &mut Vec<Finding>) {
-    for node in nodes.iter().filter(|n| n.kind() == "variable_declarator") {
-        check_declaration(path, source, *node, out);
+    for &node in nodes {
+        match node.kind() {
+            "variable_declarator" => check_declaration(path, source, node, out),
+            "as_expression" | "non_null_expression" => {
+                super::assertions::check(path, source, node, out)
+            }
+            _ => (),
+        }
     }
 }
 

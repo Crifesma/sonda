@@ -646,3 +646,9 @@ explicit consent, new destination only. Planning must not create a home.
 Mac arm64 real install, cancellation, tamper, overwrite and scan checks.
 Linux and Windows require native builds, signed matching engines and
 clean-host sandbox verification. Not a production signature or website.
+
+### M3g.1 — locally proven TypeScript assertions
+Web pack: report redundant primitive assertions on direct typed parameter
+returns and repeated primitive casts, not arbitrary non-null operators.
+Do not assume a TypeScript version, compiler defaults or missing strictness.
+The archived 56 S4325 findings are a comparison set, not a pass target.

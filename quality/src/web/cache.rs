@@ -29,6 +29,7 @@ impl Cache {
                 include_str!("react.rs"),
                 include_str!("vue.rs"),
                 include_str!("typescript.rs"),
+                include_str!("assertions.rs"),
                 include_str!("../../Cargo.lock")
             )
             .as_bytes(),
