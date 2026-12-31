@@ -604,3 +604,9 @@ Exclude longer Vue pseudo-identifiers from the legacy selector match.
 Web checks explicit primitive declarations against literal initializers.
 React and TS share one parse; cache identities distinguish pack selection.
 Not a project type checker: no inference, aliases, unions or imports.
+
+### M3f.3 — static service and DTO links
+Graph adds uses_service for resolved service-named imports in files with
+a resolved component use, and uses_dto for simple unique local *Dto
+signature types on HTTP actions and literal minimal endpoints. Uses the
+existing parse. No runtime call claims, namespace binding or dynamic URLs.

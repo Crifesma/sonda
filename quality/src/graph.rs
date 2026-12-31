@@ -1,6 +1,7 @@
 //! Private, snapshot-bound static relationships. Source text is parsed in memory and
 //! is never copied to the graph database.
 mod api;
+mod links;
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
@@ -60,6 +61,7 @@ struct ImportBinding {
 
 #[derive(Default)]
 struct GraphBuild {
+    dto_uses: Vec<(String, String, usize)>,
     types: Vec<TypeDecl>,
     pending_bases: Vec<(String, String, usize, String)>,
     edges: HashSet<Edge>,
@@ -96,6 +98,7 @@ pub fn build(root: &Path, report: &serde_json::Value, db: &Path) -> Result<usize
     }
     resolve_base_edges(&mut data);
     api::connect(&sources, &mut data)?;
+    links::connect(&mut data);
     publish_graph(db, &sources, &data)
 }
 
@@ -178,12 +181,7 @@ fn collect_csharp_source(source: &Source, data: &mut GraphBuild) -> Result<()> {
         data.parse_errors += 1;
         return Ok(());
     }
-    collect_csharp(
-        source,
-        tree.root_node(),
-        &mut data.types,
-        &mut data.pending_bases,
-    );
+    collect_csharp(source, tree.root_node(), data);
     Ok(())
 }
 
@@ -664,16 +662,19 @@ fn append_walk_summary(out: &mut String, walk: &GraphWalk, limit: usize, coverag
     out.push_str("\n> No se infiere invocación, renderizado ni ausencia de consumidores a partir de imports no resueltos o cobertura parcial.\n");
 }
 
-fn collect_csharp(
-    source: &Source,
-    root: Node<'_>,
-    types: &mut Vec<TypeDecl>,
-    bases: &mut Vec<(String, String, usize, String)>,
-) {
+fn collect_csharp(source: &Source, root: Node<'_>, data: &mut GraphBuild) {
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
         if let Some(kind) = csharp_declaration_kind(node) {
-            collect_csharp_declaration(source, node, kind, types, bases);
+            collect_csharp_declaration(
+                source,
+                node,
+                kind,
+                &mut data.types,
+                &mut data.pending_bases,
+            );
+        } else if matches!(node.kind(), "method_declaration" | "invocation_expression") {
+            links::signature(source, node, data);
         }
         push_named_children(node, &mut stack);
     }

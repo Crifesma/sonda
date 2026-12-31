@@ -344,6 +344,16 @@ fn csharp_endpoints(source: &Source) -> Result<Vec<Endpoint>> {
     Ok(endpoints)
 }
 
+pub(super) fn minimal_route(source: &Source, node: Node<'_>) -> bool {
+    minimal_endpoint(source, node).is_some()
+}
+pub(super) fn http_action(node: Node<'_>, text: &str) -> bool {
+    direct_attributes(node)
+        .iter()
+        .filter_map(|a| csharp_attribute(*a, text))
+        .any(|(name, _)| controller_method(&name).is_some())
+}
+
 fn minimal_endpoint(source: &Source, node: Node<'_>) -> Option<Endpoint> {
     let function = node.child_by_field_name("function")?;
     let target = node_text(function, &source.text);
@@ -504,7 +514,7 @@ fn controller_method(attribute_name: &str) -> Option<&'static str> {
     }
 }
 
-fn csharp_argument_value(arguments: Node<'_>, index: usize) -> Option<Node<'_>> {
+pub(super) fn csharp_argument_value(arguments: Node<'_>, index: usize) -> Option<Node<'_>> {
     let argument = arguments.named_child(index)?;
     if argument.kind() == "argument" {
         argument.named_child(0)
@@ -524,7 +534,7 @@ fn csharp_literal(node: Node<'_>, text: &str) -> Option<String> {
     Some(string_contents(raw))
 }
 
-fn named_children(node: Node<'_>) -> Vec<Node<'_>> {
+pub(super) fn named_children(node: Node<'_>) -> Vec<Node<'_>> {
     (0..node.named_child_count())
         .filter_map(|index| node.named_child(index))
         .collect()
