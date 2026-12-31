@@ -4,6 +4,7 @@ mod markdown;
 mod packs;
 mod protocol;
 mod review;
+mod rules;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -40,6 +41,11 @@ impl Profile {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Administra el catálogo declarativo local
+    Rules {
+        #[command(subcommand)]
+        action: rules::Action,
+    },
     /// Revisa hotspots locales y consulta decisiones
     Hotspots {
         #[command(subcommand)]
@@ -280,6 +286,10 @@ fn execute() -> Result<u8> {
     let cli = Cli::parse();
     let home = home()?;
     match cli.command {
+        Action::Rules { action } => {
+            rules::run(&home, action)?;
+            Ok(0)
+        }
         Action::Hotspots { action } => {
             review::run(&home, action)?;
             Ok(0)

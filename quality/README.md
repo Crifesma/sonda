@@ -60,3 +60,18 @@ The downstream CLI adds a separate Markdown section and a result.json hotspots a
 2. Use `quality hotspots review ID --analysis run-XXXXXX --status safe --reviewer NAME --reason "Negative test only; no network call"`. Use real evidence; never paste secrets. Other statuses: `confirmed` (confirmed vulnerability, blocks the next matching scan with exit 1 even if the engine passes), `pending` (reopen), and `fixed` (after rescanning changed code; use the original ID and latest run ID). Fixed requires a complete protocol pass with the original file still in inventory and no candidates left in that file. This conservative check cannot validate intent; the reviewer must verify the change.
 3. Run `quality hotspots history ID` to see decisions, UTC timestamps, runs, authors and reasons. Repeat the scan for updated Markdown and JSON (`hotspots`, `hotspot_complete`, `confirmed_vulnerabilities`). Engine gate fields remain unchanged; other coverage limitations can still yield exit 3. Only the latest registered run per canonical project directory accepts decisions. A modified file starts new evidence; restoring identical bytes restores matching decisions except fixed occurrences, which reopen.
 4. Reports are immutable snapshots. The local reviews.sqlite ledger under QUALITY_HOME stores identifiers, paths and decisions, not source. Protect that directory. Identity is self-declared, not authenticated; the ledger is not tamper-proof, shared or synced to SonarQube. No automatic trust transfer between checkouts.
+
+## Hybrid rules — HU-SONDA-008
+
+From quality/, use `quality rules validate rules/web.yaml`, then `quality rules install rules/web.yaml` and `quality rules list`. Only install a trusted file you have reviewed. Install replaces the local user's catalog at QUALITY_HOME/web-rules.bin, not a repository file. The binary table is sorted by scheme, versioned, checksummed (not signed), atomically replaced and reused for an identical input digest. YAML is read only during validation or explicit installation. To roll back, reinstall a previous catalog.
+
+The v1 operator `web_url_literal` targets JavaScript/TypeScript literals including JSX/TSX. A catalog must retain the baseline HTTP and FTP rule and its loopback exception. To add a rule, append this item under rules in a copy and reinstall it:
+
+```yaml
+  - id: custom/legacy-transport
+    operator: web_url_literal
+    schemes: [telnet, gopher]
+    exclude_loopback: true
+```
+
+Use unique lowercase IDs and unique lowercase schemes (no colon), at most 256 schemes, 64 KiB YAML. Unknown fields and operators fail validation. No arbitrary code, scripts, custom regex or downloads. New operators still require a native implementation.

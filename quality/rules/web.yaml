@@ -1,0 +1,6 @@
+version: 1
+rules:
+  - id: web/cleartext-protocol
+    operator: web_url_literal
+    schemes: [http, ftp]
+    exclude_loopback: true
