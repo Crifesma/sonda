@@ -118,3 +118,37 @@ Medians of individual columns are not additive. The 200 mixed files took 306.23 
 Separate macOS time measurements for the worker only, median peak RSS across three runs on the same mixed corpus: 117.75 MiB (1 request), 197.55 MiB (13), 392.97 MiB (100). These are not total machine memory or incremental physical memory of the combined process tree. Use external peak measurements because Process.PeakWorkingSet64 returned zero here. The JSON RSS field is a point sample.
 
 An additional single 500-request stress run (same loop with count=500) reached 926.84 MiB peak; sampled RSS at 100/200/300/400/500 requests was 379/680/734/922/926 MiB. This does not establish a leak or steady state. Do not enable an always-on daemon. For M3d test bounded session reuse, explicit opt-in, memory limits and recycling, then remeasure startup amortization on project-scale semantic workloads. The native scanner remains unchanged.
+
+## M3d.1: bounded optional session
+
+Use the M3c setup (including the worker array and private fixtures). Run each stress command in a new macOS Python process; its only children must be Roslyn workers. No daemon, port, installation, change to the native CLI or automatic .NET download.
+
+```bash
+export PYTHONDONTWRITEBYTECODE=1
+python3 "$probe/check_session.py" "${worker[@]}"
+python3 "$probe/reproduce.py" endurance "$INPUT/modern" "${worker[@]}" > "$out/endurance.json"
+for n in 1 2 3; do
+  python3 "$probe/reproduce.py" stress "$INPUT/modern" "${worker[@]}" > "$out/stress-$n.json"
+done
+for folder in "$out/small" "$INPUT/classic" "$INPUT/modern"; do
+  python3 "$probe/reproduce.py" paired "$folder" "${worker[@]}" > "$out/paired-$(basename "$folder").json"
+done
+```
+
+Use bounded.Session with contextlib.closing and sequential requests only. Set [DOTNET_GCHeapHardLimit](https://learn.microsoft.com/en-us/dotnet/core/runtime-config/garbage-collector#heap-hard-limit) to hexadecimal 6000000 (96 MiB) only in the worker environment. The managed heap is not RSS. After each reply retire at 208 MiB sampled RSS or 512 requests, whichever comes first. Wait for exit before replacement, start lazily and close on session exit. Invalid memory readings or samples above 256 MiB fail the experiment. This is not an OS cap: one large request can exceed the target before the response. The supervisor does not retry failed work or merge diagnostics into the native report.
+
+The stress harness checks macOS RUSAGE_CHILDREN maximum RSS after reaping all isolated workers, including startup, not just request-end RSS. The controls exercise real age-based replacements, forced low RSS thresholds, environment isolation, bad-to-clean edits, missing names and shutdown. Only the stress harness uses the actual 512-request lifetime for timing; the wall harness deliberately shortens it to six to amplify startup costs.
+
+### M3d.1 results (same Apple Silicon host and SDK)
+
+Three 500-request batches of the mixed 200-file corpus: unbounded M3c worker median 5.384 s, maximum peak 1017.66 MiB. A 128-request retirement policy kept peak at or below 158.64 MiB but took 6.116 s median. Retaining the 96 MiB managed heap setting and extending retirement to 512 requests reduced the median to 5.309 s, maximum peak 158.19 MiB. This short batch does not cross the final age boundary. Timings are noisy; no universal speedup implied.
+
+| Fixture | Native median | Bounded median | Change | Native / bounded p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Four mixed | 365.92 ms | 372.21 ms | +1.72% | 373.92 / 403.70 ms |
+| 200 classic | 449.76 ms | 446.09 ms | −0.82% | 469.26 / 476.50 ms |
+| 200 mixed | 460.49 ms | 452.66 ms | −1.70% | 586.57 / 472.83 ms |
+
+24 observations per mode and fixture, blocks of 12 in native/bounded/bounded/native order. No resident during native blocks. Timed from before native submission to completion of both responses, including retirement and four starts per fixture. Nearest-rank p95 is descriptive only. Medians passed the +3% reference; small-project tail latency did not (maximum 556.53 ms bounded vs 385.03 ms native). The two paths kept identical native inventory hashes, warnings, issues, gate, exit and hotspots. Expected exit 3 from missing coverage is not a passing project scan.
+
+A separate 1,537-request endurance run (307,400 file visits) took 15.648 s across four sequential workers with three actual age retirements and reached a 162.16 MiB peak. All diagnostic expectations held. This is synthetic evidence for the optional prototype, not a guarantee for large solutions.

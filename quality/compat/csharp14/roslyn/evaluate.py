@@ -29,10 +29,10 @@ def receive(process):
 
 
 @contextmanager
-def worker(command):
+def worker(command, *, env=None):
     start = perf_counter()
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True, encoding="utf8") as process:
+                          text=True, encoding="utf8", env=env) as process:
         try:
             if receive(process) != "READY":
                 raise RuntimeError("Invalid worker greeting")
