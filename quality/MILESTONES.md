@@ -771,3 +771,13 @@ Installed .NET regression (one cold/warm pair): 32.998 s / 392 ms;
 sampled peaks 252.55 / 145.34 MiB. Native and normalized snapshot parity
 passed; the target still fails its own gate. This does not establish three
 consecutive cold passes or a hard memory cap.
+
+### M3i.1 — test harness nesting
+
+All 132 unmatched nesting locations came from six Vitest files. Count
+application functions inside tests, not directly named suite, case or hook
+callbacks with a corresponding runner import. No filename exclusion.
+Controls retain fifth-level findings inside tests and ordinary namesakes.
+Heuristic: no alias or shadow resolution, bounded import/ancestor search.
+Same paired replay: 5/5 nesting hits, 132 → 0 extra; overall 130/9/36
+matched/extra/missed. Agreement is not independent defect verification.

@@ -2370,23 +2370,72 @@ fn update_ignores_tested_variables(for_loop: Node, src: &[u8]) -> bool {
     !changed.iter().any(|c| tested.contains(c))
 }
 
-fn nested_four_levels_deep(function: Node, _: &[u8]) -> bool {
-    // `parent()` costs the node's depth, so give up on absurdly deep trees.
+// A suite/case wrapper supplies test infrastructure, not a closure from
+// the implementation. Keep counting functions *inside* the callback.
+fn test_wrapper<'a>(function: Node, src: &'a [u8]) -> Option<&'a [u8]> {
+    let args = function.parent().filter(|a| a.kind() == "arguments")?;
+    let call = args.parent().filter(|c| c.kind() == "call_expression")?;
+    let name = text(call.child_by_field_name("function")?, src);
+    matches!(
+        name,
+        b"describe" | b"it" | b"test" | b"beforeEach" | b"afterEach" | b"beforeAll" | b"afterAll"
+    )
+    .then_some(name)
+}
+
+fn runner_binding(import: Node, name: &[u8], src: &[u8]) -> bool {
+    if import.kind() != "import_statement" || text(import, src).starts_with(b"import type") {
+        return false;
+    }
+    let Some(module) = import.child_by_field_name("source") else {
+        return false;
+    };
+    if !matches!(
+        string_content(module, src),
+        b"vitest" | b"@jest/globals" | b"node:test" | b"mocha"
+    ) {
+        return false;
+    }
+    let Some(list) = import
+        .named_child(0)
+        .and_then(|clause| clause.named_child(0))
+    else {
+        return false;
+    };
+    let mut cursor = list.walk();
+    list.named_children(&mut cursor)
+        .any(|spec| spec.kind() == "import_specifier" && text(spec, src) == name)
+}
+
+fn nested_four_levels_deep(function: Node, src: &[u8]) -> bool {
     let mut depth = 0;
-    let mut hops = 0;
-    let mut p = function.parent();
-    while let Some(n) = p {
+    let mut wrappers = Vec::new();
+    let mut root = function;
+    for _ in 0..256 {
+        let Some(n) = root.parent() else { break };
+        root = n;
         if kind_in(n, FUNCTION_KINDS) {
             depth += 1;
-            if depth > 4 {
-                return false;
+            if let Some(name) = test_wrapper(n, src) {
+                wrappers.push(name);
             }
         }
-        hops += 1;
-        if hops > 256 {
+        if depth > 4 + wrappers.len() {
             return false;
         }
-        p = n.parent();
+    }
+    if root.kind() != "program" || depth < 4 {
+        return false;
+    }
+    for name in wrappers {
+        let mut c = root.walk();
+        if root
+            .named_children(&mut c)
+            .take(256)
+            .any(|i| runner_binding(i, name, src))
+        {
+            depth -= 1;
+        }
     }
     depth == 4
 }
@@ -3099,6 +3148,22 @@ class G extends A { constructor() { super(...arguments); } }";
     fn nesting_depth_reports_the_first_level_over() {
         let src = "function a() { function b() { function c() { function d() { function e() { function f() {} } } } } }";
         assert_eq!(flagged("js/function-nesting", JS, src), [1]);
+    }
+
+    #[test]
+    fn test_wrappers_require_runner_imports_and_keep_inner_depth() {
+        let rule = "js/function-nesting";
+        let body =
+            "describe('suite',()=>it('case',()=>{function a(){function b(){function c(){}}}}))";
+        assert_eq!(flagged(rule, JS, body), [1]);
+        let test = format!("import {{describe,it}} from 'vitest';\n{body}");
+        assert!(flagged(rule, JS, &test).is_empty());
+        let deep = test.replace(
+            "function c(){}",
+            "function c(){function d(){\nfunction e(){}}}",
+        );
+        assert_eq!(flagged(rule, JS, &deep), [3]);
+        assert_eq!(flagged(rule, JS, &test.replace("vitest", "app")), [2]);
     }
 
     #[test]
