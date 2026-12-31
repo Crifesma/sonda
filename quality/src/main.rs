@@ -86,6 +86,8 @@ enum Action {
         #[arg(long)]
         incremental: bool,
     },
+    /// Repite análisis con caché temporal hasta recibir EOF
+    Session { root: PathBuf },
     /// Consulta el índice histórico sin cargar el proyecto
     Graph {
         #[arg(long)]
@@ -184,16 +186,16 @@ fn provision(home: &Path, names: &[String], base: &str) -> Result<Option<Provisi
     Ok(Some((engine, policy, selected)))
 }
 
-struct ScanOptions {
+struct ScanOptions<'a> {
     graph: bool,
-    incremental: bool,
+    cache: Option<&'a Path>,
 }
 
 fn scan(
     home: &Path,
     root: &Path,
     coverage: &[PathBuf],
-    options: ScanOptions,
+    options: ScanOptions<'_>,
     profile: Profile,
     rules: dispatch::Mode,
     pack: &[String],
@@ -261,8 +263,8 @@ fn scan(
     }
     // Walk metadata while the isolated engine scans; keep file contents
     // restricted to the hash-verified inventory returned by that engine.
-    let cache_lock = if options.incremental {
-        incremental::configure(&mut cmd, home, &root)?
+    let cache_lock = if let Some(base) = options.cache {
+        incremental::configure(&mut cmd, base, &root, base != home)?
     } else {
         None
     };
@@ -279,7 +281,8 @@ fn scan(
         "No se pudo completar la ejecución aislada del motor ({})",
         status
     );
-    let mut report: Value = serde_json::from_reader(fs::File::open(&json)?)?;
+    let mut report: Value =
+        serde_json::from_reader(std::io::BufReader::new(fs::File::open(&json)?))?;
     ensure!(
         report["tool"] == "sonda" && report["version"] == "0.4.1" && report["report_version"] == 1,
         "Versión de informe incompatible"
@@ -318,7 +321,9 @@ fn scan(
         md.push_str("\nGrafo no solicitado. Usa `quality scan . --graph` para generarlo.\n");
     }
     fs::write(run.path().join("SUMMARY.md"), &md)?;
-    fs::write(run.path().join("result.json"), serde_json::to_vec(&report)?)?;
+    let mut output = std::io::BufWriter::new(fs::File::create(run.path().join("result.json"))?);
+    serde_json::to_writer(&mut output, &report)?;
+    output.into_inner()?;
     fs::remove_file(json)?;
     eprintln!("Informe: {}", run.keep().join("SUMMARY.md").display());
     print!("{md}");
@@ -342,6 +347,7 @@ fn execute() -> Result<u8> {
             packs::run(&home, action)?;
             Ok(0)
         }
+        Action::Session { root } => incremental::session(&home, &root),
         Action::Scan {
             root,
             coverage,
@@ -354,7 +360,10 @@ fn execute() -> Result<u8> {
             &home,
             &root,
             &coverage,
-            ScanOptions { graph, incremental },
+            ScanOptions {
+                graph,
+                cache: incremental.then_some(home.as_path()),
+            },
             profile,
             rules,
             &pack,

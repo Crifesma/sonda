@@ -151,3 +151,24 @@ more (200 files: 448.79 → 469.96 native, 455.36 → 490.64 integrated).
 Sampled warm session tree RSS reached 166.1 MiB, not a guaranteed ceiling.
 Keep opt-in. Remaining: reduce cold latency and test larger trusted solutions,
 cache lifecycle across projects, and Windows/Linux before default rollout.
+
+### HU-SONDA-004 / M3d.6a — [bounded native sessions](README.md#bounded-native-sessions-m3d6a)
+
+The initial many-file cache regressed on short synthetic records; replace it
+only in temporary sessions with a single-generation packed snapshot. Buffer
+report I/O. Keep parser isolation and recheck hashes, global passes and gates.
+Run `python3 compat/csharp14/roslyn/scale.py` with matching QUALITY_BIN and
+SONDA_BIN. Mac arm64, four synthetic SDK projects, three alternating pairs
+per rate (median full → session ms). 30 pairs including first use, identical
+inventory, issues, warnings, hotspots and gate. Expected incomplete exit 3
+(missing coverage). Short record files do not model arbitrary project sizes.
+
+| Files | 1% edited | 5% edited | 20% edited |
+|---|---|---|---|
+|1,000|407 → 394|405 → 398|408 → 398|
+|5,000|541 → 444|549 → 449|547 → 467|
+|10,000|746 → 538|725 → 544|721 → 580|
+
+First requests (one sample each) 410 → 752, 564 → 603 and 782 → 824 ms:
+cold guard not met. Keep opt-in. M3d.5 Roslyn failed at 10k under the 96 MiB
+managed heap; native results alone are not semantic acceptance.

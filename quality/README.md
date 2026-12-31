@@ -158,3 +158,20 @@ recomputed. No trusted cache sharing between users or workspaces.
 For the optional .NET session use `quality-semantic session ROOT --incremental`
 with the updated QUALITY_BIN. Type scan and Enter per request. EOF closes
 Roslyn; the native file cache persists. Without the flag only Roslyn reuses work.
+
+## Bounded native sessions (M3d.6a)
+
+Use the matching local preview engine **and** CLI from a new signed
+[local build](compat/csharp14/README.md#m3a-local-fork-apple-silicon-only).
+Run `quality session ROOT`, enter `scan` once per request and close stdin
+to release the temporary cache. The final Spanish status line terminates
+each response. Exit is the last status (0 for no requests). Default profile
+only. This is not a daemon: the resident CLI verifies the engine each pass,
+and parser workers still run inside the required per-scan sandbox.
+
+A private session stores one generation of file facts under QUALITY_HOME,
+using a snapshot of at most 16 MiB (32,768-entry read limit). Missing entries
+are reanalyzed. EOF deletes that session directory, not reports or existing
+persistent caches. Forced process termination may leave temporary data.
+Use a trusted, private home. Existing scan and scan --incremental retain their
+respective uncached and persistent behavior. No automatic network access.

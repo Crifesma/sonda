@@ -41,6 +41,7 @@ pub mod upload;
 
 mod analysis;
 mod cache;
+mod session_cache;
 mod coverage;
 mod cpp_syntax;
 mod duplication;

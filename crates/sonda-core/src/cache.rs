@@ -22,6 +22,7 @@ use crate::config::Config;
 use crate::lang::Lang;
 use crate::model::{Category, FileMetrics, Fingerprint, FlowStep, Issue, Severity, Sha256};
 use crate::rules::RuleSet;
+use crate::session_cache::Snapshot;
 use serde::{Deserialize, Serialize};
 use sha2::Digest as _;
 use std::collections::HashSet;
@@ -35,6 +36,7 @@ const FORMAT: u32 = 2; // C# 14 grammar changes syntax diagnostics and facts.
 const TOKEN_BYTES: usize = 12;
 
 pub(crate) struct Cache {
+    snapshot: Option<Snapshot>,
     dir: PathBuf,
     /// Everything but the file that decides what analyzing it gives.
     context: String,
@@ -102,6 +104,9 @@ impl Cache {
             h.update(part.as_bytes());
         }
         Ok(Cache {
+            snapshot: (std::env::var_os("SONDA_PRIVATE_SESSION").as_deref()
+                == Some(dir.as_os_str()))
+            .then(|| Snapshot::load(&dir.join("session.v1"))),
             dir: dir.to_path_buf(),
             context: hex(&h.finalize()),
             used: Mutex::new(HashSet::new()),
@@ -134,8 +139,13 @@ impl Cache {
         lang: Lang,
         rules: &RuleSet,
     ) -> Option<FileAnalysis> {
-        let json = std::fs::read(self.entry(key, "json")).ok()?;
-        let tokens = std::fs::read(self.entry(key, "tok")).ok()?;
+        let (json, tokens) = match &self.snapshot {
+            Some(snapshot) => snapshot.lookup(key)?,
+            None => (
+                std::fs::read(self.entry(key, "json")).ok()?,
+                std::fs::read(self.entry(key, "tok")).ok()?,
+            ),
+        };
         let entry: EntryIn = serde_json::from_slice(&json).ok()?;
         let (tokens, rest) = tokens.as_chunks::<TOKEN_BYTES>();
         if !rest.is_empty() {
@@ -207,6 +217,10 @@ impl Cache {
             tokens.extend_from_slice(&t.hash.to_le_bytes());
             tokens.extend_from_slice(&(t.line as u32).to_le_bytes());
         }
+        if let Some(snapshot) = &self.snapshot {
+            snapshot.add(key, &json, &tokens);
+            return;
+        }
         // The tokens first: an entry exists once its `.json` does.
         if self.write(key, "tok", &tokens).is_ok() && self.write(key, "json", &json).is_ok() {
             self.note(key);
@@ -216,6 +230,10 @@ impl Cache {
     /// Removes the entries this scan didn't use.
     pub(crate) fn prune(&self) {
         let used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(snapshot) = &self.snapshot {
+            let _ = self.write("session", "v1", &snapshot.finish(&used));
+            return;
+        }
         let Ok(dir) = std::fs::read_dir(&self.dir) else {
             return;
         };
