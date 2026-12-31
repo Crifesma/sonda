@@ -50,7 +50,7 @@ class GraphSession(Session):
                 result["retired"] = "age"
                 self.close()
             return result
-        result = super().analyze(root, None, hashes)
+        result = super()._request(root, None, hashes)
         result["reused"] = False
         if self.process is not None:
             self.previous, self.response = key, result

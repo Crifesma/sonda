@@ -28,7 +28,10 @@ class Session:
         self.process = None
         self.stack.close()
 
-    def analyze(self, folder, expected, hashes=None):
+    def analyze(self, folder, expected):
+        return self._request(folder, expected)
+
+    def _request(self, folder, expected, hashes=None):
         if self.process is None:
             env = dict(os.environ, DOTNET_GCHeapHardLimit=f"{HEAP_BYTES:X}")
             if "--graph" in self.command:
