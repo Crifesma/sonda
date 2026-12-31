@@ -287,3 +287,18 @@ From roslyn/, pass the same graph worker command as reproduce.py to
 `python3 check_incremental.py`. On macOS run `python3 edit_bench.py incremental`
 and `python3 edit_bench.py full` separately, each followed by that command.
 These measure inventory through recheck, not native scan or report writing.
+
+### M3d.5a — local mixed Sonar review
+
+Install dotnet-sonarscanner 12.2.0 into a private tool directory on PATH.
+Use .NET SDK 10, a trusted checkout, and SONAR_TOKEN_FILE pointing to a
+private file for the local sonda-ai-cli project. Run
+`bash roslyn/review-dotnet.sh /absolute/dual-scan-export` from here.
+The export must have a revision file matching HEAD, src/reports containing
+the Rust, Python and web coverage from that revision, and src/web with
+tsconfig.app.json and installed dependencies. The script stages the committed
+sources in a temporary directory, runs begin/build/end and waits for the gate.
+It reads credentials via a private settings file outside the analyzed tree.
+WorkerReview.csproj is an analysis-only library, not the runtime build.
+Before accepting, verify Roslyn report import and indexed components for
+C#, Rust, Python and web; never upload only the C# subset to this key.

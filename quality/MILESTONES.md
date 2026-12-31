@@ -114,3 +114,11 @@ one edit per pair rotating the three projects; inventory, native gate and
 both JSON outputs compared): full vs incremental median 423.86 → 419.54 ms,
 nearest-rank p95 496.91 → 450.55 ms, max 787.02 → 670.61 ms. No mismatches.
 The 1% median difference is too small to infer a general CLI speedup.
+
+### HU-SONDA-004 / M3d.5a — mixed Sonar review
+
+[Scanner for .NET](compat/csharp14/README.md#m3d5a--local-mixed-sonar-review)
+replaces the language-blind CLI invocation for local dual validation.
+Explicitly include mixed sources and compile the three C# files from HEAD.
+Keep runtime packaging separate. Check the gate and language inventory on
+every revision; analyzer execution does not imply C# test coverage.
