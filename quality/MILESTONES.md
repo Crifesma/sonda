@@ -875,3 +875,27 @@ fake/real timer controls without excluding other namespaced use* calls.
 React Hook Form: 762 → 8 hook-context observations; retain two order and
 two dependency observations. The eight require review (table callbacks
 and type tests). No blanket suppression or claim of confirmed defects.
+
+### M3j.5 — native TypeScript 7.0.2 evaluation
+
+Offline macOS lab: `python3 compat/web/tsgo.py /trusted/native/tsc EXPORT strict`
+or loose (strictNullChecks only). Add single and GOMEMLIMIT=180MiB for the
+constrained trial. Compiler external to target, no emit/config expansion,
+TS/TSX only. Three runs per mode/profile; strict medians in ms / peak MiB:
+
+| Export | Files | Native tsc | Constrained tsc | Full Rust scan |
+|---|---:|---:|---:|---:|
+| Pinia | 18 | 40.2 / 69.3 | 60.4 / 65.7 | 759.6 / 54.9 |
+| Zustand | 31 | 46.0 / 85.8 | 70.4 / 75.1 | 1185.7 / 72.4 |
+| React Hook Form | 290 | 536.6 / 478.5 | 3445.8 / 362.0 | 3158.5 / 90.9 |
+| Element Plus | 903 | 168.5 / 260.9 | 417.4 / 196.9 | 3219.1 / 83.2 |
+
+Different workloads: compiler invocation only (child max RSS in bytes on
+macOS), versus fresh CLI process tree sampled every 2 ms, including native
+rules, packs and reports. No Vue SFC interpretation by tsc. Unresolved
+dependencies produced many diagnostics; not comparable issue counts.
+A control with three unnecessary casts/assertions, one necessary postfix
+and a deliberate mismatch produced only TS2322. Removing all assertions
+added a second TS2322 under strict null checks, not loose. No direct S4325
+signal demonstrated. Keep external and optional: no packaging, default
+network dependency, engine substitution or quality-gate change.
