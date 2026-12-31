@@ -265,3 +265,15 @@ explicit key, v-html review sites and legacy scoped deep selectors.
 Template and style checks are lexical; script checks use TypeScript
 syntax. A review site is not proof of unsafe content. No full Vue compiler,
 external scripts, CSS cascade or alias resolution.
+
+### Browser-to-API edges (M3e.4)
+
+On a trusted mixed tree run `quality scan PATH --pack react --pack vue --graph`
+then `quality graph --analysis ID Program.cs --incoming --depth 2` using
+the reported ID and relative server file. The separate graph.sqlite
+stores calls_api edges (method symbol such as api_get, caller and endpoint
+file/line), not URL or query text. Matches require a unique literal path
+and verb: root-relative fetch or axios, conventional app/endpoints/routes
+MapVerb calls or simple Route/HttpVerb attributes, including [controller].
+No execution, type binding, route groups, dynamic segments, rewrites or
+proxy resolution. Matching is a candidate link, not runtime proof.

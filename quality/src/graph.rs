@@ -1,5 +1,6 @@
 //! Private, snapshot-bound static relationships. Source text is parsed in memory and
 //! is never copied to the graph database.
+mod api;
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
@@ -94,6 +95,7 @@ pub fn build(root: &Path, report: &serde_json::Value, db: &Path) -> Result<usize
         collect_source(source, &source_paths, &mut data)?;
     }
     resolve_base_edges(&mut data);
+    api::connect(&sources, &mut data)?;
     publish_graph(db, &sources, &data)
 }
 
@@ -328,8 +330,14 @@ fn publish_graph(db: &Path, sources: &[Source], data: &GraphBuild) -> Result<usi
     conn.execute_batch("BEGIN")?;
     let mut ordered_edges = data.edges.iter().cloned().collect::<Vec<_>>();
     ordered_edges.sort_by(|a, b| {
-        (&a.src, &a.dst, &a.kind, &a.symbol, a.line)
-            .cmp(&(&b.src, &b.dst, &b.kind, &b.symbol, b.line))
+        (&a.src, &a.dst, &a.kind, &a.symbol, a.line, &a.evidence).cmp(&(
+            &b.src,
+            &b.dst,
+            &b.kind,
+            &b.symbol,
+            b.line,
+            &b.evidence,
+        ))
     });
     insert_files(&conn, sources)?;
     insert_type_symbols(&conn, &data.types)?;
@@ -487,7 +495,7 @@ fn query_roots(conn: &Connection, symbol: &str) -> Result<BTreeSet<String>> {
         "SELECT path FROM files WHERE path = ?1
          UNION SELECT path FROM symbols WHERE name = ?1 OR qualified = ?1
          UNION SELECT dst_path FROM edges WHERE kind = 'uses_component' AND symbol = ?1
-         UNION SELECT dst_path FROM edges WHERE kind = 'imports' AND symbol = ?1",
+         UNION SELECT dst_path FROM edges WHERE kind IN ('imports','calls_api') AND symbol = ?1",
     )?;
     let rows = stmt.query_map([symbol], |row| row.get::<_, String>(0))?;
     for path in rows {
@@ -554,8 +562,14 @@ fn collect_level_edges(
         )?;
     }
     level_edges.sort_by(|a, b| {
-        (&a.src, &a.dst, &a.kind, &a.symbol, a.line)
-            .cmp(&(&b.src, &b.dst, &b.kind, &b.symbol, b.line))
+        (&a.src, &a.dst, &a.kind, &a.symbol, a.line, &a.evidence).cmp(&(
+            &b.src,
+            &b.dst,
+            &b.kind,
+            &b.symbol,
+            b.line,
+            &b.evidence,
+        ))
     });
     Ok((level_edges, next))
 }

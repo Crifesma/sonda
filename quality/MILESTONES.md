@@ -567,3 +567,9 @@ Explicit pack only. Local syntax evidence, not framework runtime analysis.
 
 [Vue controls](README.md#vue-observations-m3e3) exercise setup macros,
 Options API, templates and scoped styles. Synthetic SFC coverage only.
+
+### HU-SONDA-004 / M3e.4 — cross-stack graph
+
+[Literal HTTP links](README.md#browser-to-api-edges-m3e4) in the opt-in
+SQLite artifact. Negative controls cover ambiguity, computed methods,
+nonlocal base URLs and route parameters. No automatic upload.

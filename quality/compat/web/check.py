@@ -81,3 +81,27 @@ def vue(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         vue(Path(work))
+
+
+def api_graph(root):
+    import sqlite3
+
+    client = root / "client.ts"
+    server = root / "Program.cs"
+    client.write_text("fetch('/api/check?q=private');\naxios.post('/api/send', payload);\n"
+                      "fetch('/api/check', {...config});\naxios.get('/api/check', {baseURL: host});")
+    server.write_text('app.MapGet("/api/check", () => 1);\napp.MapPost("/api/send", () => 1);')
+    folder, _ = scan(root, "react", flags=("--graph",))
+    db = sqlite3.connect((folder / "graph.sqlite").as_uri() + "?mode=ro", uri=True)
+    rows = db.execute("SELECT src_path,dst_path,symbol FROM edges WHERE kind='calls_api' ORDER BY symbol").fetchall()
+    db.close()
+    assert rows == [(client.name, server.name, "api_get"), (client.name, server.name, "api_post")]
+    assert b"q=private" not in (folder / "graph.sqlite").read_bytes()
+    proc = subprocess.run([os.environ["QUALITY_BIN"], "graph", "--analysis", folder.name,
+                           server.name, "--incoming"], check=True, capture_output=True, text=True)
+    assert "calls_api" in proc.stdout
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        api_graph(Path(work))
