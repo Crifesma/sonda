@@ -32,6 +32,7 @@ impl Cache {
                 include_str!("typescript.rs"),
                 include_str!("assertions.rs"),
                 include_str!("flow.rs"),
+                include_str!("bindings.rs"),
                 include_str!("symbols.rs"),
                 include_str!("../../Cargo.lock")
             )

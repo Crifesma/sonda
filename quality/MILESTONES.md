@@ -952,3 +952,11 @@ per directory per scan, not per file. Reject unresolved, cyclic, scoped,
 symlinked and package configurations. No implicit loose default. Warm
 checks change inherited settings without re-parsing the source. Pinned
 replay unchanged: 845 matched / 340 extra / 686 missed.
+
+### M3k.3 — Track block-local primitive bindings and assignments
+
+Construct a bounded symbol table on demand for direct returns in the
+first 32 statements of a block. Track initialized const/let and compatible
+literal writes. Stop at calls, closures, branches, nested scopes and
+unknown initializers. Preserve literal widening distinctions. Positive
+and negative controls pass; pinned coordinates and 4309 edges unchanged.
