@@ -38,18 +38,25 @@ pub(super) fn check(
                         "La condición ya descarta el valor nulo de esta aserción.",
                     ));
                 } else {
-                    let before = out.len();
-                    super::assertions::check(path, source, node, out);
-                    if before == out.len()
-                        && node.kind() == "non_null_expression"
-                        && !node.has_error()
-                    {
-                        pending.push(node.end_position().row + 1);
-                    }
+                    check_remaining(path, source, node, out, pending);
                 }
             }
             _ => (),
         }
+    }
+}
+
+fn check_remaining(
+    path: &str,
+    source: &str,
+    node: Node<'_>,
+    out: &mut Vec<Finding>,
+    pending: &mut Vec<usize>,
+) {
+    let before = out.len();
+    super::assertions::check(path, source, node, out);
+    if before == out.len() && node.kind() == "non_null_expression" && !node.has_error() {
+        pending.push(node.end_position().row + 1);
     }
 }
 
