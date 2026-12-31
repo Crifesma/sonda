@@ -719,3 +719,12 @@ Median wall seconds on: 0.45/0.60, off: 0.44/0.62; process peak RSS up to
 CLI process RSS up to 21/29 MiB (not summed children), no assertion matches.
 Different workloads: adding the compiler would incur extra work and exceed
 the memory target alone. Keep it offline for experiments only.
+
+### M3h.3 — bounded null and generic flow
+
+Reuse the TypeScript tree and prove immediate returns or sole call arguments
+after a matching guard. Check declared union and generic binding, invalidate
+older web cache entries, reject intervening mutations and shadowed undefined.
+Eight flow controls plus a shadowing case. Frozen 49-file replay: 1/28 S4325
+locations (Zustand devtools), no additional assertion locations. This is a
+local proof, not inference through arbitrary calls or declarations.

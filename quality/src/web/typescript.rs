@@ -2,11 +2,22 @@ use super::{Finding, react::node_text};
 use tree_sitter::Node;
 
 pub(super) fn check(path: &str, source: &str, nodes: &[Node<'_>], out: &mut Vec<Finding>) {
+    let shadowed =
+        source.contains("undefined") && nodes.iter().any(|n| binds_undefined(*n, source));
     for &node in nodes {
         match node.kind() {
             "variable_declarator" => check_declaration(path, source, node, out),
             "as_expression" | "non_null_expression" => {
-                super::assertions::check(path, source, node, out)
+                if super::flow::redundant(node, source, shadowed) {
+                    out.push(Finding::new(
+                        path,
+                        super::assertions::RULE,
+                        node.end_position().row + 1,
+                        "La condición ya descarta el valor nulo de esta aserción.",
+                    ));
+                } else {
+                    super::assertions::check(path, source, node, out)
+                }
             }
             _ => (),
         }
@@ -67,6 +78,31 @@ pub(super) fn literal_type(node: Node<'_>, source: &str) -> Option<&'static str>
     }
 }
 
+fn binds_undefined(node: Node<'_>, source: &str) -> bool {
+    if !matches!(
+        node.kind(),
+        "identifier" | "undefined" | "shorthand_property_identifier_pattern"
+    ) || node_text(node, source) != "undefined"
+    {
+        return false;
+    }
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    match parent.kind() {
+        "variable_declarator" | "function_declaration" | "function_expression" => {
+            parent.child_by_field_name("name") == Some(node)
+        }
+        "required_parameter" | "optional_parameter" => {
+            parent.child_by_field_name("pattern") == Some(node)
+        }
+        "arrow_function" => parent.child_by_field_name("parameter") == Some(node),
+        "import_specifier" | "import_clause" | "object_pattern" | "array_pattern"
+        | "catch_clause" | "pair_pattern" | "rest_pattern" | "namespace_import"
+        | "assignment_pattern" => true,
+        _ => false,
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

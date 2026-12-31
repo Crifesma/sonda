@@ -1,6 +1,7 @@
 //! Supplemental checks. Never change native counts or infer a passing gate.
 mod assertions;
 mod cache;
+mod flow;
 mod markup;
 mod react;
 mod symbols;
