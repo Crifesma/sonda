@@ -7,6 +7,7 @@ mod flow;
 mod markup;
 mod members;
 mod react;
+mod returns;
 mod symbols;
 mod typescript;
 mod vue;

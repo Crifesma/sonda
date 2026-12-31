@@ -33,6 +33,7 @@ impl Cache {
                 include_str!("assertions.rs"),
                 include_str!("flow.rs"),
                 include_str!("bindings.rs"),
+                include_str!("returns.rs"),
                 include_str!("symbols.rs"),
                 include_str!("../../Cargo.lock")
             )

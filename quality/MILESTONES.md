@@ -960,3 +960,12 @@ first 32 statements of a block. Track initialized const/let and compatible
 literal writes. Stop at calls, closures, branches, nested scopes and
 unknown initializers. Preserve literal widening distinctions. Positive
 and negative controls pass; pinned coordinates and 4309 edges unchanged.
+
+### M3k.4 — Infer direct primitive function returns
+
+Index unique same-scope declarations with one literal return, zero
+parameters and compatible primitive annotations. Match direct calls in
+initializers or returns. Reject optional calls, overloading, ambiguous
+names, mutations, async, generic and nullable signatures. The optional
+call control caught an unnamed punctuation token; require the simple
+two-child call shape. Four-export replay retained 845/340/686.

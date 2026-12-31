@@ -8,6 +8,7 @@ pub(super) fn check(
     out: &mut Vec<Finding>,
     pending: &mut Vec<usize>,
 ) {
+    let functions = super::returns::Functions::collect(nodes, source);
     let interfaces = super::members::Interfaces::collect(nodes, source);
     let shadowed =
         source.contains("undefined") && nodes.iter().any(|n| binds_undefined(*n, source));
@@ -15,12 +16,12 @@ pub(super) fn check(
         match node.kind() {
             "variable_declarator" => check_declaration(path, source, node, out),
             "as_expression" | "non_null_expression" => {
-                if super::bindings::redundant(node, source) {
+                if functions.redundant(node, source) || super::bindings::redundant(node, source) {
                     out.push(Finding::new(
                         path,
                         super::assertions::RULE,
                         node.end_position().row + 1,
-                        "El tipo de la variable local ya está demostrado.",
+                        "El tipo de la expresión local ya está demostrado.",
                     ));
                 } else if interfaces.redundant(node, source) {
                     out.push(Finding::new(
