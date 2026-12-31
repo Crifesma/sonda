@@ -7,7 +7,7 @@ use tree_sitter::{Language, Parser};
 static PREFIX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i-u)['"`](?:http|ftp)://"#).expect("valid literal prefix"));
 
-fn grammar(path: &str) -> Option<Language> {
+pub(crate) fn grammar(path: &str) -> Option<Language> {
     match Path::new(path)
         .extension()?
         .to_str()?
@@ -21,7 +21,7 @@ fn grammar(path: &str) -> Option<Language> {
     }
 }
 
-fn loopback(authority: &str) -> bool {
+pub(crate) fn loopback(authority: &str) -> bool {
     let host_port = authority.rsplit('@').next().unwrap_or_default();
     let host = if let Some(ip) = host_port.strip_prefix('[') {
         ip.split(']').next().unwrap_or_default()

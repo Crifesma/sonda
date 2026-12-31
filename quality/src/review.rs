@@ -125,6 +125,17 @@ fn validate(db: &Connection, id: &str, run: &str, status: &str, home: &Path) -> 
         );
         return Ok(());
     }
+    let previous = home.join("reports").join(&seen).join("result.json");
+    let original: Value = serde_json::from_reader(std::fs::File::open(previous)?)?;
+    let extensions = |r: &Value| {
+        r.get("hotspot_extensions")
+            .cloned()
+            .unwrap_or_else(|| json!([]))
+    };
+    ensure!(
+        extensions(&original) == extensions(&report),
+        "Verifica la corrección con el mismo catálogo"
+    );
     let tracked = report["files"]
         .as_array()
         .context("Falta inventario")?
@@ -249,6 +260,19 @@ mod tests {
         snapshot(home, "regression", true, true)?;
         assert_eq!(current(&db, "sample")?, "pending");
         assert!(history(&db, "sample")?.contains("Evidence returned"));
+        Ok(())
+    }
+    #[test]
+    fn disabling_a_rule_is_not_a_fix() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let home = dir.path();
+        snapshot(home, "before", true, true)?;
+        let file = home.join("reports/before/result.json");
+        let mut report: Value = serde_json::from_slice(&fs::read(&file)?)?;
+        report["hotspot_extensions"] = json!(["custom/legacy:telnet:true"]);
+        fs::write(file, serde_json::to_vec(&report)?)?;
+        snapshot(home, "after", false, true)?;
+        assert!(decide(home, "after", "fixed", "changed catalog").is_err());
         Ok(())
     }
 }

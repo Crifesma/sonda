@@ -75,3 +75,5 @@ The v1 operator `web_url_literal` targets JavaScript/TypeScript literals includi
 ```
 
 Use unique lowercase IDs and unique lowercase schemes (no colon), at most 256 schemes, 64 KiB YAML. Unknown fields and operators fail validation. No arbitrary code, scripts, custom regex or downloads. New operators still require a native implementation.
+
+Use `quality scan . --rules declarative` for the installed table or `quality scan . --rules native` for the original HTTP/FTP reference (default). Native Sonda issues and gates run in both modes. Neither mode loads YAML at scan time. Missing, corrupt or incompatible declarative caches stop execution rather than falling back silently. Each candidate file is parsed once for the protocol stage, not once per rule. This stage is independent of upstream Sonda's parser. The report records hotspot_mode and hotspot_extensions. Equivalent baseline evidence shares review IDs. Recheck with the same extensions before marking a removed occurrence fixed. Switching to native omits custom rules; it is not a full scan of a custom policy.

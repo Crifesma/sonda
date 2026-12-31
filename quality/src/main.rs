@@ -1,3 +1,4 @@
+mod dispatch;
 mod graph;
 mod hotspots;
 mod markdown;
@@ -63,6 +64,9 @@ enum Action {
         /// Perfil local; extended incluye comprobaciones experimentales
         #[arg(long, value_enum, default_value = "default")]
         profile: Profile,
+        /// Detector web nativo o catálogo compilado local
+        #[arg(long, value_enum, default_value = "native")]
+        rules: dispatch::Mode,
         #[arg(long)]
         coverage: Vec<PathBuf>,
         /// Crea un índice SQLite aparte para esta revisión
@@ -161,7 +165,9 @@ fn scan(
     coverage: &[PathBuf],
     with_graph: bool,
     profile: Profile,
+    rules: dispatch::Mode,
 ) -> Result<u8> {
+    let detector = dispatch::Engine::load(rules, home)?;
     let requested = std::path::absolute(root)?;
     let root = root.canonicalize()?;
     ensure!(
@@ -229,7 +235,7 @@ fn scan(
         "Versión de informe incompatible"
     );
     report["quality_profile"] = Value::String(label.to_owned());
-    hotspots::scan(&root, &mut report)?;
+    hotspots::scan(&root, &mut report, &detector)?;
     let empty = report["files"]
         .as_array()
         .context("Falta inventario")?
@@ -304,7 +310,8 @@ fn execute() -> Result<u8> {
             coverage,
             graph,
             profile,
-        } => scan(&home, &root, &coverage, graph, profile),
+            rules,
+        } => scan(&home, &root, &coverage, graph, profile, rules),
         Action::Graph {
             analysis,
             symbol,
