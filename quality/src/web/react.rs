@@ -1,0 +1,555 @@
+use super::Finding;
+use std::{collections::HashSet, path::Path};
+use tree_sitter::{Language, Node, Parser};
+
+pub(super) fn scan(path: &str, source: &str, findings: &mut Vec<Finding>) {
+    let Some(language) = language(path) else {
+        return;
+    };
+    let mut parser = Parser::new();
+    if parser.set_language(&language).is_err() {
+        return;
+    }
+    let Some(tree) = parser.parse(source, None) else {
+        return;
+    };
+    let root = tree.root_node();
+    if root.has_error() {
+        return;
+    }
+    let nodes = descendants(root);
+    if !is_react_source(&nodes, source) {
+        return;
+    }
+    for node in nodes {
+        if is_function(&node) && function_has_jsx(node, source) {
+            check_component(path, source, node, findings);
+        }
+        if is_hook_call(node, source) {
+            check_hook_context(path, source, node, findings);
+            check_hook_dependencies(path, source, node, findings);
+        }
+        if is_call(node) && call_name(node, source) == Some("map") {
+            check_map_keys(path, source, node, findings);
+        }
+    }
+}
+
+fn check_component(path: &str, source: &str, node: Node<'_>, findings: &mut Vec<Finding>) {
+    if let Some(name) = function_name(node, source)
+        && name.starts_with(|c: char| c.is_ascii_lowercase())
+        && !is_hook_name(name)
+        && own_scope_nodes(node)
+            .iter()
+            .any(|n| is_hook_call(*n, source))
+    {
+        findings.push(Finding::new(
+            path,
+            "react/component-name",
+            line(node),
+            "El nombre de un componente React debe iniciar con mayúscula.",
+        ));
+    }
+    check_props_mutation(path, source, node, findings);
+}
+
+fn language(path: &str) -> Option<Language> {
+    match Path::new(path)
+        .extension()?
+        .to_str()?
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "js" | "jsx" | "cjs" | "mjs" => Some(tree_sitter_javascript::LANGUAGE.into()),
+        "ts" | "cts" | "mts" => Some(tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into()),
+        "tsx" => Some(tree_sitter_typescript::LANGUAGE_TSX.into()),
+        _ => None,
+    }
+}
+
+fn descendants<'tree>(root: Node<'tree>) -> Vec<Node<'tree>> {
+    let mut result = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        result.push(node);
+        for index in (0..node.child_count()).rev() {
+            if let Some(child) = node.child(index) {
+                pending.push(child);
+            }
+        }
+    }
+    result
+}
+
+fn own_scope_nodes<'tree>(root: Node<'tree>) -> Vec<Node<'tree>> {
+    let mut result = Vec::new();
+    let mut pending = vec![root];
+    while let Some(node) = pending.pop() {
+        result.push(node);
+        for index in (0..node.child_count()).rev() {
+            if let Some(child) = node.child(index)
+                && (child.start_byte() == root.start_byte() || !is_function(&child))
+            {
+                pending.push(child);
+            }
+        }
+    }
+    result
+}
+
+fn node_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
+    source
+        .get(node.start_byte()..node.end_byte())
+        .unwrap_or_default()
+}
+
+fn line(node: Node<'_>) -> usize {
+    node.start_position().row + 1
+}
+
+fn is_function(node: &Node<'_>) -> bool {
+    matches!(
+        node.kind(),
+        "function_declaration"
+            | "function_expression"
+            | "generator_function"
+            | "generator_function_declaration"
+            | "arrow_function"
+            | "method_definition"
+    )
+}
+
+fn is_jsx(node: &Node<'_>) -> bool {
+    matches!(
+        node.kind(),
+        "jsx_element" | "jsx_self_closing_element" | "jsx_fragment"
+    )
+}
+
+fn function_name<'a>(function: Node<'_>, source: &'a str) -> Option<&'a str> {
+    if let Some(name) = function.child_by_field_name("name") {
+        return Some(node_text(name, source));
+    }
+    let parent = function.parent()?;
+    let name = match parent.kind() {
+        "variable_declarator" => parent.child_by_field_name("name"),
+        "assignment_expression" => parent.child_by_field_name("left"),
+        _ => None,
+    }?;
+    Some(node_text(name, source))
+}
+
+fn function_has_jsx(function: Node<'_>, source: &str) -> bool {
+    own_scope_nodes(function).iter().any(|node| {
+        is_jsx(node)
+            || (is_call(*node)
+                && call_name(*node, source) == Some("map")
+                && map_callback(*node).is_some_and(|callback| !jsx_roots(callback).is_empty()))
+    })
+}
+
+fn is_react_source(nodes: &[Node<'_>], source: &str) -> bool {
+    nodes.iter().any(|node| {
+        is_jsx(node)
+            || (matches!(node.kind(), "string" | "string_fragment")
+                && node_text(*node, source)
+                    .trim_matches(['\'', '"', '`'])
+                    .eq("react"))
+    })
+}
+
+fn is_call(node: Node<'_>) -> bool {
+    matches!(node.kind(), "call_expression" | "optional_call_expression")
+}
+
+fn call_name<'a>(call: Node<'_>, source: &'a str) -> Option<&'a str> {
+    let callee = call
+        .child_by_field_name("function")
+        .or_else(|| call.named_child(0))?;
+    if callee.kind() == "identifier" {
+        return Some(node_text(callee, source));
+    }
+    let property = callee
+        .child_by_field_name("property")
+        .or_else(|| callee.named_child(callee.named_child_count().saturating_sub(1)))?;
+    Some(node_text(property, source))
+}
+
+fn is_hook_name(name: &str) -> bool {
+    name.strip_prefix("use")
+        .and_then(|suffix| suffix.chars().next())
+        .is_some_and(|first| first.is_ascii_uppercase() || first.is_ascii_digit())
+}
+
+fn is_hook_call(node: Node<'_>, source: &str) -> bool {
+    is_call(node) && call_name(node, source).is_some_and(is_hook_name)
+}
+
+fn function_owner(node: Node<'_>) -> Option<Node<'_>> {
+    let mut current = Some(node);
+    while let Some(candidate) = current {
+        if is_function(&candidate) {
+            return Some(candidate);
+        }
+        current = candidate.parent();
+    }
+    None
+}
+
+fn is_component_or_hook(function: Node<'_>, source: &str) -> bool {
+    let Some(name) = function_name(function, source) else {
+        return false;
+    };
+    name.chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_uppercase())
+        || is_hook_name(name)
+}
+
+fn check_hook_context(path: &str, source: &str, call: Node<'_>, findings: &mut Vec<Finding>) {
+    let valid_owner = function_owner(call).is_some_and(|owner| is_component_or_hook(owner, source));
+    if !valid_owner {
+        findings.push(Finding::new(
+            path,
+            "react/hook-context",
+            line(call),
+            "Los hooks de React deben invocarse directamente desde un componente o hook personalizado.",
+        ));
+    }
+    if has_conditional_ancestor(call, function_owner(call)) {
+        findings.push(Finding::new(
+            path,
+            "react/hook-order",
+            line(call),
+            "Los hooks de React no deben invocarse dentro de condiciones, bucles o bloques try.",
+        ));
+    }
+}
+
+fn has_conditional_ancestor(call: Node<'_>, owner: Option<Node<'_>>) -> bool {
+    let Some(owner) = owner else {
+        return false;
+    };
+    let mut current = call.parent();
+    while let Some(node) = current {
+        if node.start_byte() == owner.start_byte() {
+            return false;
+        }
+        if matches!(
+            node.kind(),
+            "if_statement"
+                | "for_statement"
+                | "for_in_statement"
+                | "while_statement"
+                | "do_statement"
+                | "switch_statement"
+                | "conditional_expression"
+                | "ternary_expression"
+                | "try_statement"
+                | "catch_clause"
+        ) || (node.kind() == "binary_expression"
+            && (0..node.child_count()).any(|index| {
+                node.child(index)
+                    .is_some_and(|child| matches!(child.kind(), "&&" | "||"))
+            }))
+        {
+            return true;
+        }
+        current = node.parent();
+    }
+    false
+}
+
+fn first_parameter(function: Node<'_>) -> Option<Node<'_>> {
+    if let Some(parameter) = function.child_by_field_name("parameter") {
+        return Some(parameter);
+    }
+    function
+        .child_by_field_name("parameters")
+        .and_then(|parameters| parameters.named_child(0))
+}
+
+fn simple_parameter_name(function: Node<'_>, source: &str) -> Option<String> {
+    let parameter = first_parameter(function)?;
+    let parameter = if parameter.kind() == "required_parameter" {
+        parameter.child_by_field_name("pattern")?
+    } else {
+        parameter
+    };
+    (parameter.kind() == "identifier").then(|| node_text(parameter, source).to_owned())
+}
+
+fn base_identifier<'a>(mut node: Node<'_>, source: &'a str) -> Option<&'a str> {
+    while matches!(
+        node.kind(),
+        "member_expression" | "subscript_expression" | "optional_member_expression"
+    ) {
+        node = node.child_by_field_name("object")?;
+    }
+    (node.kind() == "identifier").then(|| node_text(node, source))
+}
+
+fn assignment_target(node: Node<'_>) -> Option<Node<'_>> {
+    match node.kind() {
+        "assignment_expression" | "augmented_assignment_expression" => node
+            .child_by_field_name("left")
+            .or_else(|| node.named_child(0)),
+        "update_expression" => node.named_child(0),
+        _ => None,
+    }
+}
+
+fn check_props_mutation(path: &str, source: &str, function: Node<'_>, findings: &mut Vec<Finding>) {
+    let Some(parameter) = simple_parameter_name(function, source) else {
+        return;
+    };
+    let mutated = own_scope_nodes(function).iter().any(|node| {
+        assignment_target(*node).is_some_and(|target| {
+            matches!(
+                target.kind(),
+                "member_expression" | "subscript_expression" | "optional_member_expression"
+            ) && base_identifier(target, source) == Some(parameter.as_str())
+        })
+    });
+    if mutated {
+        findings.push(Finding::new(
+            path,
+            "react/props-mutation",
+            line(function),
+            "No se deben mutar las props recibidas por un componente React.",
+        ));
+    }
+}
+
+fn state_bindings(function: Node<'_>, source: &str) -> Vec<String> {
+    let mut bindings = Vec::new();
+    for node in own_scope_nodes(function) {
+        if node.kind() != "variable_declarator" {
+            continue;
+        }
+        let Some(value) = node.child_by_field_name("value") else {
+            continue;
+        };
+        if !is_call(value)
+            || !call_name(value, source)
+                .is_some_and(|name| matches!(name, "useState" | "useReducer"))
+        {
+            continue;
+        }
+        let Some(pattern) = node.child_by_field_name("name") else {
+            continue;
+        };
+        if pattern.kind() == "array_pattern"
+            && let Some(state) = pattern.named_child(0)
+            && state.kind() == "identifier"
+        {
+            bindings.push(node_text(state, source).to_owned());
+        }
+    }
+    bindings
+}
+
+fn dependency_array(call: Node<'_>) -> Option<Node<'_>> {
+    let arguments = call.child_by_field_name("arguments")?;
+    let dependencies = arguments.named_child(1)?;
+    (dependencies.kind() == "array").then_some(dependencies)
+}
+
+fn local_names(function: Node<'_>, source: &str) -> HashSet<String> {
+    own_scope_nodes(function)
+        .into_iter()
+        .filter_map(|node| match node.kind() {
+            "variable_declarator" => node.child_by_field_name("name"),
+            "required_parameter" | "optional_parameter" => node
+                .child_by_field_name("pattern")
+                .or_else(|| node.named_child(0)),
+            "formal_parameters" => Some(node),
+            _ => None,
+        })
+        .flat_map(descendants)
+        .filter(|node| node.kind() == "identifier")
+        .map(|node| node_text(node, source).to_owned())
+        .collect()
+}
+
+fn check_hook_dependencies(path: &str, source: &str, call: Node<'_>, findings: &mut Vec<Finding>) {
+    if !matches!(
+        call_name(call, source),
+        Some("useEffect" | "useLayoutEffect" | "useInsertionEffect" | "useMemo" | "useCallback")
+    ) {
+        return;
+    }
+    let Some(owner) = function_owner(call) else {
+        return;
+    };
+    let states = state_bindings(owner, source);
+    if states.is_empty() {
+        return;
+    }
+    let Some(arguments) = call.child_by_field_name("arguments") else {
+        return;
+    };
+    let Some(callback) = arguments.named_child(0) else {
+        return;
+    };
+    let Some(dependencies) = dependency_array(call) else {
+        return;
+    };
+    if descendants(dependencies)
+        .iter()
+        .any(|node| node.kind() == "spread_element")
+    {
+        return;
+    }
+    let dependency_names = descendants(dependencies)
+        .iter()
+        .filter(|node| node.kind() == "identifier")
+        .map(|node| node_text(*node, source))
+        .collect::<HashSet<_>>();
+    let locals = if is_function(&callback) {
+        local_names(callback, source)
+    } else {
+        HashSet::new()
+    };
+    let referenced = descendants(callback).iter().any(|node| {
+        node.kind() == "identifier"
+            && states.iter().any(|state| {
+                node_text(*node, source) == state
+                    && !locals.contains(state)
+                    && !dependency_names.contains(state.as_str())
+            })
+    });
+    if referenced {
+        findings.push(Finding::new(
+            path,
+            "react/missing-state-dependency",
+            line(call),
+            "El array de dependencias omite estado de React utilizado en el callback.",
+        ));
+    }
+}
+
+fn map_callback(call: Node<'_>) -> Option<Node<'_>> {
+    call.child_by_field_name("arguments")?.named_child(0)
+}
+
+fn jsx_roots(callback: Node<'_>) -> Vec<Node<'_>> {
+    let mut roots = Vec::new();
+    let mut pending = vec![callback];
+    while let Some(node) = pending.pop() {
+        if node.start_byte() != callback.start_byte() && is_function(&node) {
+            continue;
+        }
+        if is_jsx(&node) {
+            roots.push(node);
+            continue;
+        }
+        for index in (0..node.child_count()).rev() {
+            if let Some(child) = node.child(index) {
+                pending.push(child);
+            }
+        }
+    }
+    roots
+}
+
+fn has_key_attribute(jsx: Node<'_>, source: &str) -> bool {
+    if jsx.kind() == "jsx_fragment" {
+        return false;
+    }
+    let opening_kind = if jsx.kind() == "jsx_self_closing_element" {
+        "jsx_self_closing_element"
+    } else {
+        "jsx_opening_element"
+    };
+    let opening = if jsx.kind() == opening_kind {
+        Some(jsx)
+    } else {
+        descendants(jsx)
+            .into_iter()
+            .find(|node| node.kind() == opening_kind)
+    };
+    opening.is_some_and(|opening| {
+        descendants(opening).iter().any(|node| {
+            node.kind() == "jsx_attribute"
+                && node
+                    .child_by_field_name("name")
+                    .or_else(|| node.named_child(0))
+                    .is_some_and(|name| node_text(name, source) == "key")
+        })
+    })
+}
+
+fn check_map_keys(path: &str, source: &str, call: Node<'_>, findings: &mut Vec<Finding>) {
+    let Some(callback) = map_callback(call) else {
+        return;
+    };
+    for jsx in jsx_roots(callback) {
+        if !has_key_attribute(jsx, source) {
+            findings.push(Finding::new(
+                path,
+                "react/missing-key",
+                line(jsx),
+                "Cada elemento JSX devuelto desde map debe incluir una prop key estable.",
+            ));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(source: &str, path: &str) -> Vec<String> {
+        let mut findings = Vec::new();
+        scan(path, source, &mut findings);
+        findings.into_iter().map(|finding| finding.rule).collect()
+    }
+
+    #[test]
+    fn reports_component_hook_props_key_and_dependency_issues() {
+        let source = r#"
+import { useEffect, useState } from "react";
+function button(props) {
+  const [count, setCount] = useState(0);
+  if (props.enabled) useEffect(() => console.log(count), []);
+  props.label = "changed";
+  return props.items.map(item => <li>{item.label}</li>);
+}
+function helper() { useState(0); }
+"#;
+        let found = rules(source, "src/button.tsx");
+        for expected in [
+            "react/component-name",
+            "react/hook-order",
+            "react/props-mutation",
+            "react/missing-key",
+            "react/missing-state-dependency",
+            "react/hook-context",
+        ] {
+            assert!(
+                found.iter().any(|rule| rule == expected),
+                "{expected}: {found:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn accepts_top_level_hooks_stable_keys_and_listed_state() {
+        let source = r#"
+import { useEffect, useState } from "react";
+function Counter({ items }) {
+  const [count, setCount] = useState(0);
+  useEffect(() => { console.log(count); }, [count]);
+  return items.map(item => <li key={item.id}>{item.label}</li>);
+}
+"#;
+        assert!(rules(source, "src/counter.tsx").is_empty());
+    }
+
+    #[test]
+    fn ignores_non_react_paths_and_unsupported_syntax() {
+        assert!(rules("useThing();", "src/file.css").is_empty());
+        assert!(rules("const value = 1;", "src/file.vue").is_empty());
+    }
+}

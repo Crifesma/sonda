@@ -45,3 +45,20 @@ def baseline(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         baseline(Path(work))
+
+
+def react(root):
+    component = root / "Widget.tsx"
+    component.write_text("import {useState} from 'react';\n"
+                         "function Widget(props) { if (props.ready) useState(0); "
+                         "props.title = 'X'; return <b>{props.title}</b>; }")
+    _, report = scan(root, "react")
+    assert {f["rule"] for f in report["quality"]["web"]["findings"]} == {
+        "react/hook-order", "react/props-mutation"}
+    component.write_text("export function Widget(props) { return <b>{props.title}</b>; }")
+    assert not scan(root, "react")[1]["quality"]["web"]["findings"]
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        react(Path(work))

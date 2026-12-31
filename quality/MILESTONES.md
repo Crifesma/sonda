@@ -557,3 +557,8 @@ Verified native debugger and self-comparison controls on JS/TS/JSX/TSX;
 added [supplementary web checks](README.md#web-checks-m3e) for HTML,
 CSS and SCSS, previously absent from native inventory. Includes negative
 controls and isolation checks. Limited lexical coverage, not full parsers.
+
+### HU-SONDA-004 / M3e.2 — React
+
+[React checks](README.md#react-observations-m3e2) with paired TSX controls.
+Explicit pack only. Local syntax evidence, not framework runtime analysis.

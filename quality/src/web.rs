@@ -1,5 +1,6 @@
 //! Supplemental checks. Never change native counts or infer a passing gate.
 mod markup;
+mod react;
 use crate::{graph, markdown};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -55,8 +56,36 @@ fn extension(path: &str) -> String {
         .map_or(String::new(), |(_, ext)| ext.to_ascii_lowercase())
 }
 
+type Check = fn(&str, &str, &mut Vec<Finding>);
+
 impl Review {
-    fn inspect(&mut self, root: &Path, path: &str, expected: Option<&str>) -> Result<()> {
+    fn native(
+        &mut self,
+        root: &Path,
+        report: &Value,
+        extensions: &[&str],
+        check: Check,
+    ) -> Result<()> {
+        for file in report["files"]
+            .as_array()
+            .context("Inventario web ausente")?
+        {
+            let path = file["path"].as_str().context("Falta ruta web")?;
+            if extensions.contains(&extension(path).as_str()) {
+                let hash = file["sha256"].as_str().context("Falta huella web")?;
+                self.inspect(root, path, Some(hash), check)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn inspect(
+        &mut self,
+        root: &Path,
+        path: &str,
+        expected: Option<&str>,
+        check: Check,
+    ) -> Result<()> {
         ensure!(
             self.files.len() + self.skipped < 50_000,
             "Se excedió el inventario web"
@@ -73,7 +102,7 @@ impl Review {
             self.skipped += 1;
             return Ok(());
         };
-        markup::scan(path, text, &mut self.findings);
+        check(path, text, &mut self.findings);
         self.files.push(path.into());
         Ok(())
     }
@@ -99,7 +128,7 @@ impl Review {
                 .context("Ruta web no válida")?
                 .replace('\\', "/");
             if matches!(extension(&path).as_str(), "html" | "htm" | "css" | "scss") {
-                self.inspect(root, &path, None)?;
+                self.inspect(root, &path, None, markup::scan)?;
             }
         }
         Ok(())
@@ -117,6 +146,14 @@ pub(super) fn publish(
     }
     let mut review = Review::default();
     review.markup(root)?;
+    if packs.iter().any(|p| p == "react") {
+        review.native(
+            root,
+            report,
+            &["js", "jsx", "tsx", "ts", "mjs", "cjs", "mts", "cts"],
+            react::scan,
+        )?;
+    }
     review.files.sort();
     review.findings.sort();
     writeln!(

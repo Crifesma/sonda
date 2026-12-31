@@ -246,3 +246,13 @@ The extra inventory respects ignore files, skips symlinks, hidden and
 common output directories, and limits individual files to 2 MiB.
 Run `QUALITY_BIN=/absolute/path/to/quality python3 compat/web/check.py`
 with all three web policies installed to reproduce the controls.
+
+### React observations (M3e.2)
+
+Run `quality scan PATH --pack react`. In parseable React-like scripts
+the supplemental syntax pass checks hook context and conditional order,
+lowercase JSX component names with hooks, direct prop writes, map keys
+and omitted locally bound state in explicit effect/memo dependencies.
+It is not a type checker, an exhaustive dependency analyzer or proof
+that an inline handler causes a performance problem. Aliases, wrappers,
+shadowing and unusual JSX returns can produce misses or false positives.
