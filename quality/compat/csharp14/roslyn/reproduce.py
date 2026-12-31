@@ -11,6 +11,7 @@ from time import perf_counter
 from bounded import MAX_REQUESTS, RSS_TARGET, Session
 from evaluate import elapsed, scan
 from projects import sources
+from semantic import GraphSession, parallel
 
 
 def stress(folder, command, count=500):
@@ -45,9 +46,15 @@ def block(pool, folder, reference, session):
     rows = []
     for _ in range(12):
         start = perf_counter()
-        native = pool.submit(scan, folder)
-        metrics = session.analyze(folder, []) if session else {}
-        if native.result() != reference:
+        if session and "--graph" in session.command:
+            result, metrics, _, _ = parallel(pool, session, folder)
+            if metrics["errors"] or not metrics["edges"]:
+                raise ValueError("Unexpected graph fixture result")
+        else:
+            native = pool.submit(scan, folder)
+            metrics = session.analyze(folder, []) if session else {}
+            result = native.result()
+        if result != reference:
             raise ValueError("Unexpected native report change")
         metrics["total_ms"] = elapsed(start)
         rows.append(metrics)
@@ -59,7 +66,7 @@ def paired(folder, command):
     rows = {"native": [], "bounded": []}
     with ThreadPoolExecutor(max_workers=1) as pool:
         for mode in ("native", "bounded", "bounded", "native"):
-            with closing(Session(command, lifetime=6)) as session:
+            with closing(GraphSession(command, lifetime=6)) as session:
                 active = session if mode == "bounded" else None
                 rows[mode].extend(block(pool, folder, reference, active))
     return rows

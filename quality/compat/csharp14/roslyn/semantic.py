@@ -1,0 +1,111 @@
+"""Optional offline CLI for the M3d synthetic .NET 10 experiment."""
+import argparse
+import json
+import os
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+
+from bounded import Session
+from evaluate import native_scan, fields
+from relations import GRAPH, QUERIES, inventory, query, snapshot
+
+
+class GraphSession(Session):
+    """One-entry cache for unchanged solutions within a single bounded session."""
+
+    previous = None
+    response = None
+
+    def close(self):
+        self.previous = self.response = None
+        super().close()
+
+    def inspect(self, root, hashes):
+        key = (root, hashes)
+        if self.previous == key and self.process.poll() is None:
+            self.count += 1
+            result = {**self.response, "reused": True, "first": False, "request_ms": 0}
+            if self.count >= self.lifetime:
+                result["retired"] = "age"
+                self.close()
+            return result
+        result = self.analyze(root, None)
+        result["reused"] = False
+        if self.process is not None:
+            self.previous, self.response = key, result
+        return result
+
+
+def save(after, before, native, reply):
+    code, report, directory = native
+    graph = snapshot(after, before, report, reply, directory)
+    status = "parcial" if graph["partial"] else "creado"
+    summary = (f"# Análisis semántico .NET 10\n\n"
+               f"- Informe nativo: [SUMMARY.md](SUMMARY.md) · salida {code}\n"
+               f"- Errores del compilador: {len(reply['errors'])}\n"
+               f"- Grafo {status}: [{GRAPH}]({GRAPH}) · {len(graph['edges'])} relaciones\n")
+    with (directory / "SEMANTIC.md").open("x", encoding="utf8") as output:
+        output.write(summary)
+    return summary, directory
+
+
+def parallel(pool, session, root):
+    native = pool.submit(native_scan, root)
+    before = inventory(root)
+    reply = session.inspect(root, before)
+    after = inventory(root)
+    result = native.result()
+    summary, directory = save(after, before, result, reply)
+    return (result[0], fields(result[1])), reply, summary, directory
+
+
+def analyze(root, command):
+    with closing(GraphSession(command)) as session, ThreadPoolExecutor(max_workers=1) as pool:
+        result, reply, summary, directory = parallel(pool, session, root)
+        print(summary)
+        print(f"Informe: {directory / 'SEMANTIC.md'}", file=sys.stderr)
+        return result[0] or int(bool(reply["errors"]))
+
+
+def render(args):
+    graph = json.loads(args.snapshot.read_bytes())
+    if graph["schema"] != 1 or (args.root and inventory(args.root) != graph["inputs"]):
+        raise ValueError("Instantánea incompatible o desactualizada")
+    print(f"# Relaciones · {graph['run']}\n")
+    if graph["partial"]:
+        print("Cobertura semántica parcial.")
+    if args.query == "impact":
+        print("Impacto potencial, no ejecución confirmada.")
+    for level, edge in query(graph, args.query, args.symbol, args.depth, args.limit):
+        print(f"- {level} · {edge['kind']} · `{edge['source']}` → `{edge['target']}` "
+              f"· `{edge['file']}:{edge['line']}`")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Análisis semántico local de .NET 10")
+    sub = parser.add_subparsers(dest="action", required=True)
+    scan = sub.add_parser("scan")
+    scan.add_argument("root", type=Path)
+    graph = sub.add_parser("graph")
+    graph.add_argument("query", choices=QUERIES)
+    graph.add_argument("symbol")
+    graph.add_argument("--snapshot", type=Path, required=True)
+    graph.add_argument("--root", type=Path)
+    graph.add_argument("--depth", type=int, default=3)
+    graph.add_argument("--limit", type=int, default=50)
+    args = parser.parse_args()
+    if args.action == "graph":
+        return render(args)
+    config = Path(os.environ["SDK_DIR"]) / "Roslyn/bincore/csc.runtimeconfig.json"
+    command = [os.environ["DOTNET_BIN"], "exec", "--runtimeconfig", config,
+               os.environ["WORKER_DLL"], os.environ["REF_DIR"], os.environ["ASP_REF_DIR"], "--graph"]
+    return analyze(args.root.resolve(strict=True), command)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (KeyError, ValueError, OSError, RuntimeError, MemoryError) as error:
+        sys.exit(f"Análisis incompleto: {error}")

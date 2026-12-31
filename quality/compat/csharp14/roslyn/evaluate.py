@@ -55,11 +55,15 @@ def request(process, folder, expected):
     print(json.dumps(projects) if projects else folder, file=process.stdin, flush=True)
     result = json.loads(receive(process))
     result["request_ms"] = elapsed(start)
+    validate_reply(projects, result, folder, expected)
+    return result
+
+
+def validate_reply(projects, result, folder, expected):
     if projects and result["projects"] != [p["Name"] for p in projects]:
         raise ValueError("Unexpected project order")
-    if result["files"] != len(sources(folder)) or result["errors"] != expected:
+    if result["files"] != len(sources(folder)) or (expected is not None and result["errors"] != expected):
         raise ValueError(f"Unexpected diagnostics: {result}")
-    return result
 
 
 def controls(process):
@@ -71,7 +75,7 @@ def controls(process):
             request(process, folder, errors)
 
 
-def scan(folder):
+def native_scan(folder):
     result = subprocess.run([os.environ["QUALITY_BIN"], "scan", folder],
                             capture_output=True, text=True, timeout=120, check=False)
     if result.returncode not in (0, 1, 3):
@@ -81,7 +85,16 @@ def scan(folder):
     report = json.loads(Path(summary).with_name("result.json").read_bytes())
     if len(report["files"]) != len(sources(folder)):
         raise ValueError("Incomplete native inventory")
-    return result.returncode, {key: report[key] for key in REPORT_FIELDS}
+    return result.returncode, report, Path(summary).parent
+
+
+def fields(report):
+    return {key: report[key] for key in REPORT_FIELDS}
+
+
+def scan(folder):
+    code, report, _ = native_scan(folder)
+    return code, fields(report)
 
 
 def trial(pool, folder, mode, command, resident):

@@ -211,3 +211,30 @@ Same Apple Silicon host and SDK, 24 observations per mode per fixture with four 
 Both median comparisons passed the 3% reference, not a tail guarantee. The larger case adds 196 small record declarations, not 196 extra dependencies. Three isolated 500-request runs on the 200-file fixture reached at most 152.59 MiB worker RSS; median batch time 9.846 s. These are worker peaks, not total memory for native processes plus Roslyn.
 
 A separate reproduce.py endurance run reached 154.97 MiB across 1,537 requests on 200 files, including three retirements at the default 512-request boundary. There were no unexpected diagnostics. Repeat with actual solution sizes before changing the default scanner.
+
+## M3d.3a: optional semantic graph
+
+Use the trusted M3d.2 fixture procedure, with a rebuilt worker in a new private directory. This local Python adapter invokes the verified native CLI through QUALITY_BIN. It does not replace the Rust binary, existing SQLite index or default scanner. The scanner still does not build input projects. The graph is a separate snapshot, not an expansion of the Markdown report.
+
+```bash
+export DOTNET_BIN="$(command -v dotnet)" WORKER_DLL="$out/worker/Worker.dll"
+python3 "$probe/check_graph.py" "${worker[@]}" --graph
+python3 "$probe/semantic.py" scan "$out/small" 2>"$out/path.log" || test $? = 3
+run=$(dirname "$(sed -n 's/^Informe: //p' "$out/path.log")")
+snapshot="$run/semantic-graph.json"
+python3 "$probe/semantic.py" graph consumers IPriceCatalog --snapshot "$snapshot"
+python3 "$probe/semantic.py" graph implementations IPriceCatalog --snapshot "$snapshot"
+python3 "$probe/semantic.py" graph dependencies PriceService --snapshot "$snapshot"
+python3 "$probe/semantic.py" graph impact PriceCatalog --snapshot "$snapshot" --root "$out/small"
+python3 "$probe/semantic.py" graph consumers 'Domain::Domain.IPriceCatalog.GetPrice()' --snapshot "$snapshot"
+```
+
+SEMANTIC.md points to the run's native report and graph. Missing test coverage still gives exit 3. Inputs must stay immutable. The adapter checks project and source hashes before and after analysis and matches C# file hashes with native output. Queries read the frozen snapshot; passing --root checks current hashes. Use assembly-qualified identifiers for ambiguous names; no fuzzy matches. Direct views show source-backed edges; impact traverses reverse dependencies, also crossing a registration from implementation to service, with cycle protection. Defaults: depth 3, limit 50; maxima 8 and 200. Evidence is project-relative and line based. A missing edge does not prove no consumer exists.
+
+Supported evidence: explicit project references, declared methods, direct interface implementations, constructor parameter types (including primary constructors), resolved ordinary method calls and supported generic DI registrations. Constructor parameters are candidates, not proof of runtime injection. The prototype does not model reflection, virtual dispatch to a particular implementation, arbitrary service factories, all language constructs or external assemblies. Each query reports potential impact only.
+
+For timing, repeat M3d.2 reproduce.py commands with --graph **after** the worker arguments. Paired trials include inventory checks, graph and Markdown writes, and accelerated recycling. The isolated endurance probe measures the Roslyn process, not the Python harness or the native process tree.
+
+A GraphSession may reuse its last semantic response **only** for the same root and identical project, solution and C# content hashes within that worker lifetime. A changed input triggers full semantic analysis. This is not incremental compilation or a disk cache. The native scan always runs. Cache hits count toward retirement. The one-shot scan command never reuses a response across invocations. The graph worker is configured for four logical processors. The endurance probe bypasses reuse; the paired test includes it, with four fresh responses and twenty reuses per fixture. No claim of equal speed on changed inputs.
+
+M3d.3a (4/200 files, 24 samples per mode): 13 edges in both cases. Endurance: 1,537 uncached requests, three retirements, 177.33 MiB peak. Native vs adapter medians: 375.20/393.05 ms and 433.83/454.17 ms (+4.76% and +4.69%). The initial graph experiment missed the +3% budget even with reuse. This is not a default-on feature.

@@ -19,9 +19,14 @@ internal static class Worker
 
     public static void Main(string[] args)
     {
-        string[] libraries = args.Length == 2 ? ["System.Runtime.dll", "System.ComponentModel.dll"] : ["System.Runtime.dll"];
+        bool graph = args.Length == 3 && args[2] == "--graph";
+        if (!graph && args.Length is not (1 or 2))
+        {
+            throw new ArgumentException("Expected REF_DIR [ASP_REF_DIR [--graph]]");
+        }
+        string[] libraries = args.Length >= 2 ? ["System.Runtime.dll", "System.ComponentModel.dll"] : ["System.Runtime.dll"];
         var runtime = libraries.Select(name => MetadataReference.CreateFromFile(Path.Combine(args[0], name))).ToArray();
-        var injection = args.Length == 2 ? MetadataReference.CreateFromFile(
+        var injection = args.Length >= 2 ? MetadataReference.CreateFromFile(
             Path.Combine(args[1], "Microsoft.Extensions.DependencyInjection.Abstractions.dll")) : null;
         using var process = Process.GetCurrentProcess();
         Console.WriteLine("READY");
@@ -30,20 +35,24 @@ internal static class Worker
             Project[] projects = injection is null
                 ? [new Project("Corpus", Directory.GetFiles(input, "*.cs").Order(StringComparer.Ordinal).ToArray(), [], false)]
                 : JsonSerializer.Deserialize<Project[]>(input);
-            var diagnostics = Analyze(projects, runtime, injection);
+            var edges = graph ? new SemanticGraph() : null;
+            var diagnostics = Analyze(projects, runtime, injection, edges);
             process.Refresh();
-            Console.WriteLine(JsonSerializer.Serialize(new
+            var report = new
             {
                 files = projects.Sum(p => p.Files.Length),
                 projects = projects.Select(p => p.Name),
                 errors = diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal),
                 diagnostics,
                 rss_bytes = process.WorkingSet64
-            }));
+            };
+            Console.WriteLine(edges is null ? JsonSerializer.Serialize(report) :
+                JsonSerializer.Serialize(new { report.files, report.projects, report.errors,
+                    report.diagnostics, report.rss_bytes, edges = edges.Items }));
         }
     }
 
-    private static List<Finding> Analyze(Project[] projects, MetadataReference[] runtime, MetadataReference injection)
+    private static List<Finding> Analyze(Project[] projects, MetadataReference[] runtime, MetadataReference injection, SemanticGraph edges)
     {
         var assemblies = new Dictionary<string, HashSet<MetadataReference>>(StringComparer.Ordinal);
         var findings = new List<Finding>();
@@ -60,6 +69,7 @@ internal static class Worker
             }
             var trees = project.Files.Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), Syntax, path));
             var compilation = CSharpCompilation.Create(project.Name, trees, references, Library);
+            edges?.Collect(compilation, project.Files[0], project.References);
             references.Add(compilation.ToMetadataReference());
             assemblies.Add(project.Name, references);
             foreach (var error in compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))

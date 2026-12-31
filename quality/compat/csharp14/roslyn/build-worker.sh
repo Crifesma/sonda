@@ -13,4 +13,4 @@ for assembly in Microsoft.CodeAnalysis{,.CSharp}.dll; do
     refs+=("$sdk/$assembly")
 done
 dotnet "$sdk/csc.dll" -nologo -noconfig -nostdlib -warnaserror -warnaserror-:1701 -optimize+ -langversion:14.0 \
-    "${refs[@]/#/-reference:}" "-out:$out/Worker.dll" "$(dirname "$0")/Worker.cs" >&2
+    "${refs[@]/#/-reference:}" "-out:$out/Worker.dll" "$(dirname "$0")/Worker.cs" "$(dirname "$0")/SemanticGraph.cs" >&2

@@ -31,6 +31,8 @@ class Session:
     def analyze(self, folder, expected):
         if self.process is None:
             env = dict(os.environ, DOTNET_GCHeapHardLimit=f"{HEAP_BYTES:X}")
+            if "--graph" in self.command:
+                env["DOTNET_PROCESSOR_COUNT"] = "4"
             self.process, _ = self.stack.enter_context(worker(self.command, env=env))
             self.generation += 1
             self.count = 0
