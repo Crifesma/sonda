@@ -1,4 +1,5 @@
 {
+    "ts/redundant-assertion": "S4325",
     "common/cognitive-complexity": "S3776",
     "js/handler-on-plain-element": "S6848",
     "js/negated-condition-with-else": "S7735",

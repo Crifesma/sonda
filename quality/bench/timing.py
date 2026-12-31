@@ -23,6 +23,16 @@ def measure(binary, root, profile):
     return elapsed, report
 
 
+def record(report, inventory, reference, previous):
+    files = {f["path"]: f["sha256"] for f in report["files"]}
+    if inventory is not None and files != inventory:
+        raise RuntimeError("Different input inventories")
+    groups = compare(report, reference)
+    if previous is not None and groups != previous:
+        raise RuntimeError("Different findings between repetitions")
+    return files, groups
+
+
 def run(binary, folder):
     reference = json.loads((folder / "sonar-issues.json").read_text())
     profiles = ["default", "focused", "extended"]
@@ -32,14 +42,8 @@ def run(binary, folder):
     for index in range(3):
         for profile in profiles[index:] + profiles[:index]:
             elapsed, report = measure(binary, folder / "src", profile)
-            files = {f["path"]: f["sha256"] for f in report["files"]}
-            if inventory is not None and files != inventory:
-                raise RuntimeError("Different input inventories")
-            inventory = files
-            groups = compare(report, reference)
-            if profile in results and groups != results[profile]:
-                raise RuntimeError("Different findings between repetitions")
-            results[profile] = groups
+            inventory, results[profile] = record(
+                report, inventory, reference, results.get(profile))
             samples[profile].append(round(elapsed, 3))
     for profile, times in samples.items():
         counts = [sum(group.values()) for group in results[profile]]
