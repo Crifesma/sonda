@@ -61,18 +61,18 @@ struct Closure {
 }
 
 impl Closure {
-    fn visit(&mut self, doc: &Value, key: &str) -> Option<()> {
+    fn visit(&mut self, doc: &Value, tfm: &str, key: &str) -> Option<()> {
         if self.resolved.contains(key) {
             return Some(());
         }
         if self.pending.len() >= 32 || !self.pending.insert(key.into()) {
             return None;
         }
-        let target = &doc["targets"]["net10.0"][key];
+        let target = &doc["targets"][tfm][key];
         self.paths.extend(compile_assets(doc, key, target)?);
         if let Some(dependencies) = target.get("dependencies") {
             for (name, version) in dependencies.as_object()? {
-                self.visit(doc, &format!("{name}/{}", version.as_str()?))?;
+                self.visit(doc, tfm, &format!("{name}/{}", version.as_str()?))?;
             }
         }
         self.pending.remove(key);
@@ -83,15 +83,20 @@ impl Closure {
 
 type Resolved = BTreeMap<String, BTreeSet<PathBuf>>;
 
-fn collect(doc: &Value, requested: &BTreeSet<String>, found: &mut Resolved) -> Option<()> {
-    let Some(targets) = doc["targets"]["net10.0"].as_object() else {
+fn collect(
+    doc: &Value,
+    tfm: &str,
+    requested: &BTreeSet<String>,
+    found: &mut Resolved,
+) -> Option<()> {
+    let Some(targets) = doc["targets"][tfm].as_object() else {
         return Some(());
     };
     for name in targets.keys() {
         let key = name.to_ascii_lowercase();
         if requested.contains(&key) {
             let mut closure = Closure::default();
-            closure.visit(doc, name)?;
+            closure.visit(doc, tfm, name)?;
             if found.get(&key).is_some_and(|prior| prior != &closure.paths) {
                 return None;
             }
@@ -101,7 +106,7 @@ fn collect(doc: &Value, requested: &BTreeSet<String>, found: &mut Resolved) -> O
     Some(())
 }
 
-pub(super) fn resolve(m: &Manifest, packages: &[String]) -> Option<Vec<PathBuf>> {
+pub(super) fn resolve(m: &Manifest, packages: &[String], tfm: &str) -> Option<Vec<PathBuf>> {
     if packages.is_empty() {
         return Some(Vec::new());
     }
@@ -117,7 +122,7 @@ pub(super) fn resolve(m: &Manifest, packages: &[String]) -> Option<Vec<PathBuf>>
             return None;
         }
         let doc: Value = serde_json::from_slice(&bytes).ok()?;
-        collect(&doc, &requested, &mut found)?;
+        collect(&doc, tfm, &requested, &mut found)?;
     }
     if found.len() != packages.len() {
         return None;
@@ -141,9 +146,9 @@ mod tests {
         assert!(compile_assets(&doc, id, &target).is_some());
         target["dependencies"] = json!({"Other":"2.0"});
         doc["targets"]["net10.0"][id] = target.clone();
-        assert!(Closure::default().visit(&doc, id).is_none());
+        assert!(Closure::default().visit(&doc, "net10.0", id).is_none());
         doc["targets"]["net10.0"][id]["dependencies"] = json!({"Example":"1.0.0"});
-        assert!(Closure::default().visit(&doc, id).is_none());
+        assert!(Closure::default().visit(&doc, "net10.0", id).is_none());
         target.as_object_mut().unwrap().remove("dependencies");
         doc["libraries"][id]["files"] = json!(["analyzers/dotnet/Example.dll"]);
         assert!(compile_assets(&doc, id, &target).is_none());
@@ -175,12 +180,12 @@ mod tests {
         fs::write(&path, &bytes)?;
         m.files.insert(path.clone(), hex_digest(&bytes));
         let keys = ["consumer/1.0.0".to_owned()];
-        assert_eq!(resolve(&m, &keys).unwrap().len(), 2);
-        assert!(resolve(&m, &["consumer/2.0.0".into()]).is_none());
+        assert_eq!(resolve(&m, &keys, "net10.0").unwrap().len(), 2);
+        assert!(resolve(&m, &["consumer/2.0.0".into()], "net10.0").is_none());
         m.files.remove(&dir.join("Base/1.0.0/lib/net10.0/Base.dll"));
-        assert!(resolve(&m, &keys).is_none());
+        assert!(resolve(&m, &keys, "net10.0").is_none());
         fs::write(path, "{}")?;
-        assert!(resolve(&m, &keys).is_none());
+        assert!(resolve(&m, &keys, "net10.0").is_none());
         Ok(())
     }
 }

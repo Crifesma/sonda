@@ -426,3 +426,18 @@ and compared native fields. Unchanged median 349 -> 344 ms. Strict timing
 still open: 256 edits +0.08 ms and 512 cold +7.90 ms. Sampled peaks are
 not a hard cap. M3d.9 remains open for evaluated mixed-target links,
 generated inputs, unsupported packages and full build parity.
+
+### HU-SONDA-004 / M3d.17 — target-aware project edges
+
+[Mixed-target binding](compat/csharp14/README.md#mixed-net-8-and-10-references-m3d17)
+reconstructed all 11 intentionally omitted edges from a pinned export,
+including four net10.0 consumers' links to net8.0 producers. Ordered
+diagnostics and graph matched; breaking a probe on an existing edge
+recomputed only the two affected projects and surfaced CS0117.
+
+Two new mixed-target libraries: 1485 ms / 203.97 MiB vs explicit fresh
+34396 ms / 253.98 MiB with matching compared outputs. Reverse binding
+was rejected. Unchanged median 366 -> 354 ms. Synthetic 256 edits
+720.195 -> 730.125 ms missed strict timing despite improvements on
+the other medians. Sampled memory is not a hard cap. M3d.9 remains open
+for evaluated inputs, arbitrary structural changes and generated code.

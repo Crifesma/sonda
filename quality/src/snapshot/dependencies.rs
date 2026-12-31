@@ -40,6 +40,7 @@ impl Entry {
 }
 
 pub(super) struct Plan {
+    inferred: usize,
     entries: BTreeMap<usize, Entry>,
     order: Vec<usize>,
     outputs: BTreeMap<PathBuf, usize>,
@@ -75,36 +76,6 @@ pub(super) fn project_path(p: &super::Project) -> PathBuf {
     p.folder.join(format!("{}.csproj", p.name))
 }
 
-fn check_declared(m: &Manifest, edges: &[BTreeSet<usize>]) -> Result<()> {
-    let mut paths = BTreeMap::new();
-    for (id, p) in m.projects.iter().enumerate() {
-        let path = project_path(p);
-        ensure!(
-            m.files.contains_key(&path) && paths.insert(path, id).is_none(),
-            "Proyecto no registrado"
-        );
-    }
-    for (id, p) in m.projects.iter().enumerate() {
-        let xml = fs::read_to_string(project_path(p))?;
-        let doc = roxmltree::Document::parse(&xml)?;
-        for node in doc
-            .descendants()
-            .filter(|n| n.has_tag_name("ProjectReference"))
-        {
-            let name = node
-                .attribute("Include")
-                .context("Referencia sin destino")?;
-            let target = p.folder.join(name.replace('\\', "/")).canonicalize()?;
-            let parent = paths.get(&target).context("Proyecto no exportado")?;
-            ensure!(
-                edges[id].contains(parent),
-                "Falta referencia de compilación"
-            );
-        }
-    }
-    Ok(())
-}
-
 fn producers(m: &Manifest) -> Result<BTreeMap<PathBuf, usize>> {
     let mut map = BTreeMap::new();
     if let Some(outputs) = &m.outputs {
@@ -123,11 +94,12 @@ fn producers(m: &Manifest) -> Result<BTreeMap<PathBuf, usize>> {
 
 impl Plan {
     pub(super) fn new(
-        m: &Manifest,
+        m: &mut Manifest,
         changes: &BTreeMap<PathBuf, String>,
         base: &str,
     ) -> Result<Self> {
         let outputs = producers(m)?;
+        let inferred = super::targets::bind(m)?;
         let edges: Vec<BTreeSet<usize>> = m
             .projects
             .iter()
@@ -138,9 +110,7 @@ impl Plan {
                     .collect()
             })
             .collect();
-        if m.outputs.is_some() {
-            check_declared(m, &edges)?;
-        }
+
         let order = order(&edges)?;
         let mut keys = vec![String::new(); edges.len()];
         let mut changed = BTreeSet::new();
@@ -173,6 +143,7 @@ impl Plan {
             ))?);
         }
         Ok(Self {
+            inferred,
             entries: BTreeMap::new(),
             order,
             outputs,
@@ -250,7 +221,10 @@ impl Plan {
     }
 
     pub(super) fn publish(self, run: &Path) -> Result<Summary> {
-        let mut total = Summary::default();
+        let mut total = Summary {
+            inferred_references: self.inferred,
+            ..Summary::default()
+        };
         let mut diagnostics = File::create(run.join(DIAGNOSTICS))?;
         let mut graph = File::create(run.join(GRAPH))?;
         for (id, entry) in self.entries {

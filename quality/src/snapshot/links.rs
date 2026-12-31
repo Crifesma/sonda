@@ -1,6 +1,6 @@
 //! Resolve only known in-root producers. A discovered project path is a
 //! temporary graph token, replaced by verified metadata before Roslyn runs.
-use super::{Manifest, dependencies, nuget};
+use super::{Manifest, dependencies, nuget, targets::Framework};
 use roxmltree::Node;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -41,7 +41,7 @@ fn token(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'))
 }
 
-fn target(root: &Path, folder: &Path, name: &str) -> Option<PathBuf> {
+pub(super) fn target(root: &Path, folder: &Path, name: &str) -> Option<PathBuf> {
     let mut path = folder.to_owned();
     for part in name.split('/') {
         match part {
@@ -66,7 +66,7 @@ fn distinct(paths: &[PathBuf]) -> bool {
     })
 }
 
-pub(super) fn bind(m: &mut Manifest, links: &[Links]) -> Option<()> {
+pub(super) fn bind(m: &mut Manifest, links: &[(Framework, Links)]) -> Option<()> {
     let offset = m.projects.len() - links.len();
     let paths: Vec<_> = m.projects[offset..]
         .iter()
@@ -74,23 +74,35 @@ pub(super) fn bind(m: &mut Manifest, links: &[Links]) -> Option<()> {
         .collect();
     let ids: BTreeMap<_, _> = paths.iter().enumerate().map(|(i, p)| (p, i)).collect();
     let mut edges = vec![BTreeSet::new(); links.len()];
-    for (i, link) in links.iter().enumerate() {
+    for (i, (tfm, link)) in links.iter().enumerate() {
         for name in &link.projects {
             let path = target(&m.root, &m.projects[offset + i].folder, name)?;
             let parent = *ids.get(&path)?;
-            if !edges[i].insert(parent) {
+            if *tfm < links[parent].0 || !edges[i].insert(parent) {
                 return None;
             }
             m.outputs.as_mut()?[offset + parent] = Some(path);
         }
     }
+    let mut upstream = vec![BTreeSet::<usize>::new(); links.len()];
     for i in dependencies::order(&edges).ok()? {
         let mut refs = m.projects[offset + i].references.clone();
-        refs.extend(nuget::resolve(m, &links[i].packages)?);
+        let mut parents = edges[i].clone();
         for &parent in &edges[i] {
-            refs.push(paths[parent].clone());
-            refs.extend_from_slice(&m.projects[offset + parent].references);
+            parents.extend(&upstream[parent]);
         }
+        let mut packages = BTreeSet::new();
+        for &parent in &parents {
+            refs.push(paths[parent].clone());
+            packages.extend(links[parent].1.packages.iter().cloned());
+        }
+        upstream[i] = parents;
+        packages.extend(links[i].1.packages.iter().cloned());
+        refs.extend(nuget::resolve(
+            m,
+            &packages.into_iter().collect::<Vec<_>>(),
+            links[i].0.name(),
+        )?);
         let mut seen = BTreeSet::new();
         refs.retain(|p| seen.insert(p.clone()));
         if !distinct(&refs) {

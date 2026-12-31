@@ -5,6 +5,7 @@ mod discovery;
 mod links;
 mod nuget;
 mod sdk;
+mod targets;
 use crate::{graph::hex_digest, private_dir, supervisor};
 use anyhow::{Context, Result, ensure};
 pub(crate) use discovery::{commit_inventory, describe};
@@ -142,6 +143,8 @@ impl Manifest {
 
 #[derive(Default, Serialize, Deserialize)]
 pub(crate) struct Summary {
+    #[serde(default)]
+    inferred_references: usize,
     projects: usize,
     trees: usize,
     errors: usize,
@@ -326,7 +329,7 @@ fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Option<Summ
     let changes = manifest.verify(root, &now)?;
     let cache = home.join("snapshot-cache");
     private_dir(&cache)?;
-    let mut plan = dependencies::Plan::new(&manifest, &changes, &key)?;
+    let mut plan = dependencies::Plan::new(&mut manifest, &changes, &key)?;
     plan.execute(home, &cache, &manifest)?;
     if plan.has_misses() {
         ensure!(
@@ -381,6 +384,12 @@ impl Summary {
                 file["sha256"].as_str() == Some(expected.as_str()),
                 "Cambió el origen entre motores"
             );
+        }
+        if self.inferred_references > 0 {
+            md.push_str(&format!(
+                "\nReferencias de proyecto reconstruidas: {}.\n",
+                self.inferred_references
+            ));
         }
         if native_only > 0 {
             md.push_str(&format!(

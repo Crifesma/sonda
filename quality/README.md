@@ -216,3 +216,7 @@ pinned. Other configurations still require an updated export.
 [Offline project and package references](compat/csharp14/README.md#offline-reference-binding-m3d16)
 extend that exception to links between new libraries and exact, pinned
 NuGet compile assets. No implicit restore or network access.
+
+[Mixed .NET 8 and 10 references](compat/csharp14/README.md#mixed-net-8-and-10-references-m3d17)
+can recover missing project edges between trusted outputs. New simple
+libraries select the framework and NuGet compile assets per target.

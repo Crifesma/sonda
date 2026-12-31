@@ -8,6 +8,8 @@ import tempfile
 
 from check_snapshot import scan
 
+REFERENCES = "References"
+
 
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -50,7 +52,7 @@ def fixture(root, runtime):
                             *["-reference:" + ref for ref in refs], file], check=True)
         outputs.append(output)
         projects.append({"Name": name, "Folder": str(folder), "Language": "12", "Exe": False,
-                         "Nullable": False, "Defines": [], "NoWarn": [], "References": refs,
+                         "Nullable": False, "Defines": [], "NoWarn": [], REFERENCES: refs,
                          "Sources": [str(file)]})
     files = [p for p in root.parent.rglob("*") if p.is_file()]
     files.append(framework)
@@ -58,12 +60,15 @@ def fixture(root, runtime):
             "projects": projects, "outputs": outputs}
 
 
-def check(root, expected, errors):
+def check(root, expected, errors, inferred=None):
     result = scan(root, 3)
     info = json.loads((result / "result.json").read_bytes())["quality"]["snapshot"]
+    counts = info["counts"]
     assert not info["complete"]
-    assert info["counts"]["rebuilt"] == expected
-    assert info["counts"]["errors"] == errors
+    assert counts["rebuilt"] == expected
+    assert counts["errors"] == errors
+    if inferred is not None:
+        assert counts["inferred_references"] == inferred
     return (result / info["diagnostics"]).read_bytes(), (result / info["graph"]).read_bytes()
 
 
@@ -86,6 +91,35 @@ def exercise(root):
     source.write_bytes(original)
     assert check(root, [], 0) == initial
 
+    return initial
+
+
+def exercise_inferred_dependencies(root, manifest_path, baseline):
+    manifest = json.loads(manifest_path.read_bytes())
+    outputs = set(manifest["outputs"]) - {None}
+    removed = 0
+    for project in manifest["projects"]:
+        references = project[REFERENCES]
+        retained = [reference for reference in references if reference not in outputs]
+        assert retained == [references[0]]
+        removed += len(references) - len(retained)
+        project[REFERENCES] = retained
+    assert removed == 3
+
+    with manifest_path.open("w") as handle:
+        json.dump(manifest, handle)
+    assert check(root, list(range(5)), 0, inferred=3) == baseline
+    (root / "A/A.cs").write_text(
+        "public class A { public static int Value(int x = 1) => x; }")
+    check(root, [0, 1, 2, 3], 0, inferred=3)
+
+    # Repin the producer as net10.0; its net8.0 consumers must not bind it.
+    producer = root / "A/A.csproj"
+    producer.write_text(producer.read_text().replace("net8.0", "net10.0"))
+    manifest["files"][str(producer)] = digest(producer)
+    manifest_path.write_text(json.dumps(manifest))
+    scan(root, 2)
+
 
 def verify():
     home = Path(os.environ["QUALITY_HOME"])
@@ -100,7 +134,8 @@ def verify():
         with path.open("x") as handle:
             json.dump(data, handle)
         try:
-            exercise(root)
+            baseline = exercise(root)
+            exercise_inferred_dependencies(root, path, baseline)
         finally:
             path.unlink()
 

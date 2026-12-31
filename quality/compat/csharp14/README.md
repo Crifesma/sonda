@@ -601,3 +601,27 @@ conditional item or unverified reference requires reviewed inputs.
 New links into the original mixed-target export, edits to that export
 and solution changes are not inferred. Failed metadata emission aborts
 the semantic scan; never substitute a stale cached assembly.
+
+### Mixed .NET 8 and 10 references (M3d.17)
+
+With the graph-enabled export, run `quality scan ROOT` as usual. In
+`SUMMARY.md` and `result.json` check
+`quality.snapshot.counts.inferred_references`: this counts missing project
+output references reconstructed from the original hash-checked XML,
+not all graph relations. The producer output, package and framework inputs
+must still be trusted and hash-pinned. No project, manifest or solution
+is rewritten. Unsupported inferred edges fail closed.
+
+For simple exported projects, a direct unconditional ProjectReference
+may be recovered for net8.0 → net8.0, net10.0 → net10.0 or a net10.0
+consumer → net8.0 producer. A net8.0 consumer cannot use a net10.0
+producer. Conditional or multiple target declarations are not inferred.
+
+New sibling libraries can also use net8.0 with C# 12 and net10.0 with
+C# 14. Pin every DLL in exactly one external Microsoft.NETCore.App.Ref
+8.x reference directory under ref/net8.0 when using .NET 8. Keep the
+matching external restore assets in the manifest for each target. Package
+closures are resolved again for the consumer target rather than copying
+the producer's framework DLLs. Missing evidence requests a refresh.
+The restrictions on new links into the original export, generator
+inputs, implicit usings, structural changes and build equivalence remain.

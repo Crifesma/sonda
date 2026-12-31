@@ -5,6 +5,7 @@ use super::{
     hex_digest,
     links::{self, Links},
     supervisor,
+    targets::Framework,
 };
 use anyhow::{Context, Result, ensure};
 use roxmltree::Node;
@@ -31,13 +32,13 @@ fn parse(xml: &str) -> Option<Properties> {
     for group in root.children().filter(Node::is_element) {
         properties.group(group)?;
     }
-    properties.net10.then_some(properties)
+    properties.framework.map(|_| properties)
 }
 
 #[derive(Default)]
 struct Properties {
     links: Links,
-    net10: bool,
+    framework: Option<Framework>,
     nullable: Option<bool>,
     explicit_usings: bool,
 }
@@ -65,7 +66,9 @@ impl Properties {
             return None;
         }
         match (prop.tag_name().name(), prop.text()?.trim()) {
-            ("TargetFramework", "net10.0") if !self.net10 => self.net10 = true,
+            ("TargetFramework", tfm) if self.framework.is_none() => {
+                self.framework = Some(Framework::parse(tfm)?)
+            }
             ("Nullable", "enable") if self.nullable.is_none() => self.nullable = Some(true),
             ("Nullable", "disable") if self.nullable.is_none() => self.nullable = Some(false),
             ("ImplicitUsings", "disable") if !self.explicit_usings => self.explicit_usings = true,
@@ -75,9 +78,27 @@ impl Properties {
     }
 }
 
-fn references(home: &Path, m: &Manifest) -> Result<Option<Vec<PathBuf>>> {
-    let dir = supervisor::snapshot_reference(home)?;
-    if !dir.ends_with("ref/net10.0") || dir.starts_with(&m.root) {
+fn references(home: &Path, m: &Manifest, framework: Framework) -> Result<Option<Vec<PathBuf>>> {
+    let dir = match framework {
+        Framework::Ten => supervisor::snapshot_reference(home)?,
+        Framework::Eight => {
+            let mut packs = m.files.keys().filter(|p| {
+                p.ends_with("ref/net8.0/System.Runtime.dll")
+                    && p.ancestors()
+                        .nth(4)
+                        .and_then(Path::file_name)
+                        .is_some_and(|n| n.eq_ignore_ascii_case("microsoft.netcore.app.ref"))
+            });
+            let Some(dir) = packs.next().and_then(|p| p.parent()) else {
+                return Ok(None);
+            };
+            if packs.next().is_some() {
+                return Ok(None);
+            }
+            dir.to_path_buf()
+        }
+    };
+    if !dir.ends_with(Path::new("ref").join(framework.name())) || dir.starts_with(&m.root) {
         return Ok(None);
     }
     let mut refs = Vec::new();
@@ -110,8 +131,8 @@ fn append(
     m: &mut Manifest,
     path: &Path,
     digest: &str,
-    refs: &[PathBuf],
-    pending: &mut Vec<Links>,
+    home: &Path,
+    pending: &mut Vec<(Framework, Links)>,
 ) -> Result<bool> {
     let folder = path.parent().context("Proyecto sin carpeta")?;
     let name = path
@@ -130,7 +151,11 @@ fn append(
         return Ok(false);
     };
     let nullable = properties.nullable.unwrap_or(false);
-    pending.push(properties.links);
+    let framework = properties.framework.context("Marco no definido")?;
+    let Some(refs) = references(home, m, framework)? else {
+        return Ok(false);
+    };
+    pending.push((framework, properties.links));
     let defines = [
         "TRACE",
         "DEBUG",
@@ -151,15 +176,25 @@ fn append(
         "NETCOREAPP3_0_OR_GREATER",
         "NETCOREAPP3_1_OR_GREATER",
     ];
+    let mut symbols = defines.map(String::from).to_vec();
+    if framework == Framework::Eight {
+        symbols.retain(|s| !s.starts_with("NET10_") && !s.starts_with("NET9_"));
+        symbols.push("NET8_0".into());
+    }
     m.projects.push(Project {
         name: name.into(),
         folder: folder.into(),
-        language: "14".into(),
+        language: if framework == Framework::Eight {
+            "12"
+        } else {
+            "14"
+        }
+        .into(),
         exe: false,
         nullable,
-        defines: defines.map(String::from).into(),
+        defines: symbols,
         no_warn: vec![],
-        references: refs.to_vec(),
+        references: refs,
         sources: vec![],
         membership: true,
         discovered: true,
@@ -180,12 +215,10 @@ pub(super) fn discover(home: &Path, m: &mut Manifest, before: &Files, now: &File
     if added.peek().is_none() {
         return Ok(true);
     }
-    let Some(refs) = references(home, m)? else {
-        return Ok(false);
-    };
+
     let mut pending = Vec::new();
     for (path, digest) in added {
-        if !append(m, path, digest, &refs, &mut pending)? {
+        if !append(m, path, digest, home, &mut pending)? {
             return Ok(false);
         }
     }
