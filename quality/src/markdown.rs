@@ -375,7 +375,7 @@ fn severity_label(severity: &str) -> &'static str {
 
 /// Escape all Markdown-significant ASCII punctuation and flatten controls so
 /// untrusted values cannot add table rows, links, HTML, or headings.
-fn escape_markdown(value: &str) -> String {
+pub(crate) fn escape_markdown(value: &str) -> String {
     let value = value.replace(['\r', '\n', '\t'], " ");
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
@@ -398,7 +398,7 @@ fn escape_markdown(value: &str) -> String {
     escaped
 }
 
-fn redact(value: &str) -> String {
+pub(crate) fn redact(value: &str) -> String {
     static PATTERNS: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     let patterns = PATTERNS.get_or_init(|| {
         [

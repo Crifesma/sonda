@@ -1,6 +1,8 @@
 mod graph;
+mod hotspots;
 mod markdown;
 mod packs;
+mod protocol;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -207,6 +209,7 @@ fn scan(
         "Versión de informe incompatible"
     );
     report["quality_profile"] = Value::String(label.to_owned());
+    hotspots::scan(&root, &mut report)?;
     let empty = report["files"]
         .as_array()
         .context("Falta inventario")?
@@ -225,6 +228,7 @@ fn scan(
             .iter()
             .any(|c| c["status"] == "no_data");
     let mut md = markdown::render(&report)?;
+    md.push_str(&hotspots::render(&report)?);
     let id = run
         .path()
         .file_name()

@@ -1,0 +1,101 @@
+use crate::{graph, markdown, protocol};
+use anyhow::{Context, Result, ensure};
+use serde_json::{Value, json};
+use std::{fmt::Write, path::Path};
+
+const RULE: &str = "web/cleartext-protocol";
+
+fn inspect(root: &Path, project: &str, file: &Value, found: &mut Vec<Value>) -> Result<()> {
+    let path = file["path"].as_str().context("Falta ruta")?;
+    let extension = path
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if !matches!(
+        extension.as_str(),
+        "js" | "jsx" | "ts" | "tsx" | "mjs" | "cjs" | "mts" | "cts"
+    ) {
+        return Ok(());
+    }
+    let bytes = graph::read_reported_file(root, path)?.context("Archivo no disponible")?;
+    let hash = graph::hex_digest(&bytes);
+    ensure!(file["sha256"] == hash, "Archivo modificado");
+    for (line, column, scheme) in protocol::detect(path, std::str::from_utf8(&bytes)?)? {
+        let identity = json!([project, RULE, path, hash, line, column, scheme]);
+        let id = graph::hex_digest(&serde_json::to_vec(&identity)?);
+        found.push(json!({"id":id, "rule":RULE, "path":path, "line":line,
+            "column":column,"protocol":scheme,"status":"pending"}));
+    }
+    Ok(())
+}
+
+pub fn scan(root: &Path, report: &mut Value) -> Result<()> {
+    let project = graph::hex_digest(root.as_os_str().as_encoded_bytes());
+    let mut found = Vec::new();
+    let mut skipped = 0;
+    for file in report["files"].as_array().context("Falta inventario")? {
+        if inspect(root, &project, file, &mut found).is_err() {
+            skipped += 1;
+        }
+    }
+    if skipped > 0 {
+        report["warnings"]
+            .as_array_mut()
+            .context("Faltan advertencias")?
+            .push(json!(format!(
+                "Revisión de protocolos incompleta: {skipped} archivos no verificables"
+            )));
+    }
+    report["hotspot_project"] = json!(project);
+    report["hotspots"] = Value::Array(found);
+    Ok(())
+}
+
+pub fn render(report: &Value) -> Result<String> {
+    let items = report["hotspots"].as_array().context("Faltan hotspots")?;
+    let mut text = format!(
+        "\n## Hotspots de seguridad ({})\n\nHTTP/FTP en literales JS/TS. Revisión separada del gate del motor.\n\n",
+        items.len()
+    );
+    for h in items {
+        let path =
+            markdown::escape_markdown(&markdown::redact(h["path"].as_str().context("Falta ruta")?));
+        writeln!(
+            text,
+            "- {}:{}:{} · {} · pendiente · `{}`",
+            path,
+            h["line"],
+            h["column"],
+            h["protocol"].as_str().context("Falta protocolo")?,
+            h["id"].as_str().context("Falta ID")?
+        )?;
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn scoped_evidence_is_stable_private_and_fails_closed() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let source = "const x=['ftp://example/secret','http://example/secret'];";
+        let path = root.path().join("a.ts");
+        std::fs::write(&path, source)?;
+        let mut report = json!({"files":[{"path":"a.ts","sha256":graph::hex_digest(source.as_bytes())},{"path":"other.rs"}],"warnings":[]});
+        scan(&root.path().canonicalize()?, &mut report)?;
+        let hits = report["hotspots"].clone();
+        assert_eq!(hits.as_array().unwrap().len(), 2);
+        assert_ne!(hits[0]["id"], hits[1]["id"]);
+        assert!(!render(&report)?.contains("secret"));
+        assert!(!hits.to_string().contains("secret"));
+        scan(&root.path().canonicalize()?, &mut report)?;
+        assert_eq!(report["hotspots"], hits);
+        std::fs::write(path, "changed")?;
+        scan(&root.path().canonicalize()?, &mut report)?;
+        assert_eq!(report["hotspots"], json!([]));
+        assert_eq!(report["warnings"].as_array().unwrap().len(), 1);
+        Ok(())
+    }
+}

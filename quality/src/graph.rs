@@ -1066,7 +1066,7 @@ fn resolve_module(source: &str, module: &str, analyzed: &HashSet<String>) -> Opt
     }
 }
 
-fn read_reported_file(root: &Path, path_text: &str) -> Result<Option<Vec<u8>>> {
+pub(crate) fn read_reported_file(root: &Path, path_text: &str) -> Result<Option<Vec<u8>>> {
     if path_text.is_empty() || path_text.contains('\\') || path_text.contains('\0') {
         return Ok(None);
     }
@@ -1303,7 +1303,7 @@ fn markdown_escape(value: &str) -> String {
         .collect()
 }
 
-fn hex_digest(bytes: &[u8]) -> String {
+pub(crate) fn hex_digest(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut result = String::with_capacity(digest.len() * 2);
     for byte in digest {
