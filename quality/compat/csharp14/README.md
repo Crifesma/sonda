@@ -387,3 +387,38 @@ remain exit 3. Any slower candidate median (cold or edit), peak sampled
 RSS >=256 MiB, missing compiler transition, or mismatched result fails.
 Run on an idle machine, without coverage instrumentation for timings.
 This measures process start through exit, not installation or OS cold disk.
+
+### M3d.9 — classic solutions and mixed workspaces
+
+Use `quality scan ROOT` from the directory containing the solution. The
+Rust coordinator accepts conventional Visual Studio format 12.00 C# project
+declarations (including Windows separators and solution folders) or .slnx
+projects with one virtual folder level. Supported physical paths are
+Name/Name.csproj, src/Name/Name.csproj and tests/Name/Name.csproj. Dotted
+names and cross-folder references are supported. Paths must stay within
+the solution and resolve to declared projects. Graph and compiler evidence
+use the full path from ROOT. Symbol identities remain assembly-based.
+
+The .NET 10 semantic subset still requires simple SDK libraries without
+custom build evaluation. A tests directory does not imply test execution.
+A package declaration is not a resolved assembly. Do not interpret metadata
+as a successful build, dependency audit or full ASP.NET/EF analysis.
+
+If solution loading fails, the default scan keeps native findings, marks
+the run incomplete and writes DOTNET.md and dotnet.json next to SUMMARY.md.
+The inventory describes visible source files, projects, declared targets,
+SDKs, direct package and project reference counts, EF Core declarations,
+custom Compile items, shared props/targets and C# omissions. It does not
+follow symlinks, execute scripts or restore dependencies. Hidden, ignored,
+unreadable, malformed and oversized manifests can limit this inventory.
+Open the warnings for skip reasons. Keep paths and findings private.
+No semantic graph is claimed for this case. Use `--semantic` to require
+the semantic subset explicitly and stop on unsupported inputs. Missing
+or corrupt required tooling and worker failures are not successful runs.
+
+The CLI automatically selects per-file storage for incomplete solution
+layouts. A large packed snapshot may otherwise hit the 16 MiB generation
+limit and cause repeated work. The same verified engine, identities, lock
+and full cross-file passes apply. Expect more private disk space and files;
+the benefit depends on the size and churn of the workspace. Previously
+supported solutions keep their packed cache. No tuning flags are needed.

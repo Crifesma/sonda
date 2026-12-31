@@ -15,7 +15,6 @@ const DIAGNOSTICS: &str = "diagnostics.json";
 const SUMMARY: &str = "SEMANTIC.md";
 
 type FindingKey = (String, u64, u64, String);
-type EdgeKey = (String, String, String, String, u64);
 
 #[derive(Clone)]
 struct Evidence {
@@ -51,7 +50,7 @@ pub(crate) fn publish(
     let compiler_errors = string_array_field(reply, "errors", "respuesta del compilador")?;
     let compiler_diagnostics = array_field(reply, "diagnostics", "respuesta del compilador")?;
 
-    let (edges, edge_keys) = validate_edges(reply, inputs)?;
+    let edges = validate_edges(reply, inputs)?;
     let partial = !compiler_errors.is_empty() || !native_warnings.is_empty();
     let graph = json!({
         "schema": 1,
@@ -78,7 +77,7 @@ pub(crate) fn publish(
          - Errores del compilador: {}\n\
          - Grafo {status}: [{GRAPH}]({GRAPH}) · {} relaciones\n",
         compiler_errors.len(),
-        edge_keys.len()
+        edges.len()
     );
     summary.push_str(&render_diagnostics(&findings)?);
 
@@ -157,10 +156,10 @@ fn validate_native_inventory(native: &Value, inputs: &BTreeMap<String, String>) 
     Ok(())
 }
 
-fn validate_edges(
-    reply: &Value,
+fn validate_edges<'a>(
+    reply: &'a Value,
     inputs: &BTreeMap<String, String>,
-) -> Result<(Vec<Value>, Vec<EdgeKey>)> {
+) -> Result<Vec<&'a Value>> {
     let rows = array_field(reply, "edges", "respuesta del compilador")?;
     let mut checked = Vec::with_capacity(rows.len());
     for (index, row) in rows.iter().enumerate() {
@@ -176,18 +175,10 @@ fn validate_edges(
             inputs.contains_key(file),
             "Relación sin ubicación válida: {file}"
         );
-        let key = (
-            source.to_owned(),
-            target.to_owned(),
-            kind.to_owned(),
-            file.to_owned(),
-            line,
-        );
-        checked.push((key, row.clone()));
+        checked.push(((source, target, kind, file, line), row));
     }
-    checked.sort_by(|left, right| left.0.cmp(&right.0));
-    let (keys, edges): (Vec<_>, Vec<_>) = checked.into_iter().unzip();
-    Ok((edges, keys))
+    checked.sort_by_key(|pair| pair.0);
+    Ok(checked.into_iter().map(|(_, row)| row).collect())
 }
 
 fn mapped_rule(severity: &str, id: &str) -> String {
@@ -229,7 +220,10 @@ fn consolidate(
         let context = format!("respuesta del compilador.diagnostics[{index}]");
         let project = nonempty_string_field(&row, "Project", &context)?;
         let file = string_field(&row, "File", &context)?;
-        let path = format!("{project}/{file}");
+        let path = match row["prefix"].as_str() {
+            Some(prefix) => format!("{prefix}/{project}/{file}"),
+            None => format!("{project}/{file}"),
+        };
         let line = integer_field(&row, "Line", &context)?;
         let column = integer_field(&row, "CharacterColumn", &context)?;
         ensure!(

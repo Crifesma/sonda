@@ -1,4 +1,6 @@
 mod catalog;
+mod classic;
+mod compatibility;
 mod contract;
 mod dispatch;
 #[cfg(test)]
@@ -173,8 +175,9 @@ fn limitations(root: &Path, semantic: bool) -> Vec<String> {
             .as_str()
         {
             "cs" | "csproj" | "sln" | "slnx" if !semantic => {
-                missing
-                    .insert("C# sin análisis semántico; se requiere una solución .slnx compatible");
+                missing.insert(
+                    "C# sin análisis semántico; se requiere una solución .sln o .slnx compatible",
+                );
             }
             "html" | "htm" | "css" | "scss" | "less" => {
                 missing.insert("HTML/CSS");
@@ -206,6 +209,48 @@ fn provision(home: &Path, names: &[String], base: &str) -> Result<Option<Provisi
     Ok(Some((engine, policy, selected)))
 }
 
+type Prepared = (Option<Provision>, Result<Option<supervisor::Analysis>>);
+fn prepare(
+    home: &Path,
+    root: &Path,
+    pack: &[String],
+    base: &str,
+    needs_worker: bool,
+) -> Result<Prepared> {
+    if needs_worker {
+        // Hash the signed native pack while the separately verified, offline
+        // .NET worker starts. No native engine is executed before verification.
+        std::thread::scope(|scope| -> Result<_> {
+            let checking = scope.spawn(|| provision(home, pack, base));
+            let semantic = supervisor::Analysis::run(home, root);
+            let verified = checking
+                .join()
+                .map_err(|_| anyhow::anyhow!("Error verificando el motor"))??;
+            Ok((verified, semantic.map(Some)))
+        })
+    } else {
+        Ok((provision(home, pack, base)?, Ok(None)))
+    }
+}
+
+fn scope_report(
+    root: &Path,
+    semantic: bool,
+    partial_solution: bool,
+) -> (Vec<String>, Option<compatibility::Inventory>) {
+    let mut gaps = limitations(root, semantic);
+    let compatibility = if partial_solution {
+        gaps.push(
+            "Solución no compatible con Roslyn: solo análisis nativo. Consulta DOTNET.md."
+                .to_owned(),
+        );
+        Some(compatibility::inspect(root))
+    } else {
+        None
+    };
+    (gaps, compatibility)
+}
+
 struct ScanOptions<'a> {
     graph: bool,
     cache: &'a Path,
@@ -235,20 +280,7 @@ fn scan(
         "Los informes deben quedar fuera del proyecto"
     );
     let needs_worker = installed && (options.semantic || solution::has_solution(&root)?);
-    let (verified, semantic) = if needs_worker {
-        // Hash the signed native pack while the separately verified, offline
-        // .NET worker starts. No native engine is executed before verification.
-        std::thread::scope(|scope| -> Result<_> {
-            let checking = scope.spawn(|| provision(home, pack, base));
-            let semantic = supervisor::Analysis::run(home, &root);
-            let verified = checking
-                .join()
-                .map_err(|_| anyhow::anyhow!("Error verificando el motor"))??;
-            Ok((verified, semantic.map(Some)))
-        })?
-    } else {
-        (provision(home, pack, base)?, Ok(None))
-    };
+    let (verified, semantic) = prepare(home, &root, pack, base, needs_worker)?;
     let Some((engine, policy, selected)) = verified else {
         println!(
             "# Análisis incompleto\n\nFalta el motor o una política verificada. Informa al usuario y solicita autorización antes de instalar.\n\n`quality packs plan {}`",
@@ -261,7 +293,10 @@ fn scan(
         return Ok(3);
     };
 
-    let semantic = semantic?;
+    let semantic = match semantic {
+        Err(e) if !options.semantic && e.is::<supervisor::Unsupported>() => None,
+        result => result?,
+    };
     private_dir(&home.join("reports"))?;
     let run = tempfile::Builder::new()
         .prefix("run-")
@@ -295,13 +330,16 @@ fn scan(
     }
     // Walk metadata while the isolated engine scans; keep file contents
     // restricted to the hash-verified inventory returned by that engine.
-    let cache_lock = incremental::configure(&mut cmd, options.cache, &root, true)?;
+    // Mixed solutions can exceed a packed generation. Stream file entries
+    // instead of retaining the old and replacement snapshots together.
+    let partial_solution = needs_worker && semantic.is_none();
+    let cache_lock = incremental::configure(&mut cmd, options.cache, &root, !partial_solution)?;
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    let gaps = limitations(&root, semantic.is_some());
+    let (gaps, compatibility) = scope_report(&root, semantic.is_some(), partial_solution);
     let status = child.wait()?;
     drop(cache_lock);
     ensure!(
@@ -330,6 +368,9 @@ fn scan(
         None => (exit, String::new()),
     };
     let mut md = markdown::render(&report)?;
+    if let Some(info) = compatibility {
+        info.publish(run.path(), &mut report, &mut md)?;
+    }
     md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!(
         "\nContrato local v1 · salida: {exit} · vulnerabilidades confirmadas: {}\n",
@@ -342,17 +383,7 @@ fn scan(
             selected.join(", ")
         ));
     }
-    if options.graph {
-        let db = run.path().join("graph.sqlite");
-        match graph::build(&root,&report,&db) {
-            Ok(count)=>md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n")),
-            Err(_)=>md.push_str("\nGrafo no disponible: no se pudo indexar esta instantánea. El resultado del análisis no cambia.\n"),
-        }
-    } else {
-        md.push_str(
-            "\nÍndice SQLite no solicitado. Usa `quality scan . --graph` para generarlo.\n",
-        );
-    }
+    append_graph(&mut md, options.graph, run.path(), &root, &report, &id);
     if !detail.is_empty() {
         md.push_str("\n[Informe semántico](SEMANTIC.md)\n");
     }
@@ -364,6 +395,27 @@ fn scan(
     eprintln!("Informe: {}", run.keep().join("SUMMARY.md").display());
     print!("{md}{detail}");
     Ok(exit)
+}
+
+fn append_graph(
+    md: &mut String,
+    requested: bool,
+    dir: &Path,
+    root: &Path,
+    report: &Value,
+    id: &str,
+) {
+    if requested {
+        let db = dir.join("graph.sqlite");
+        match graph::build(root,report,&db) {
+            Ok(count)=>md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n")),
+            Err(_)=>md.push_str("\nGrafo no disponible: no se pudo indexar esta instantánea. El resultado del análisis no cambia.\n"),
+        }
+    } else {
+        md.push_str(
+            "\nÍndice SQLite no solicitado. Usa `quality scan . --graph` para generarlo.\n",
+        );
+    }
 }
 
 fn execute() -> Result<u8> {

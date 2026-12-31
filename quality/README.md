@@ -145,10 +145,10 @@ This preview pins the [local catalog](catalog/local-v1.json) to revision 1. The 
 ## Standard optimized analysis (M3d.7)
 
 Use `quality scan ROOT` for a trusted project. Two isolated native workers,
-packed cache and automatic Rust supervision of Roslyn for root .slnx solutions
+automatic cache selection and Rust supervision of Roslyn for root .sln and .slnx solutions
 are standard. No performance flags needed. No download, reduced rule set or
 sampling. See [worker setup and limits](compat/csharp14/README.md#m3d7a--rust-supervisor).
-Invalid solutions, a missing worker or protocol errors stop the scan (2).
+See [mixed workspace behavior](compat/csharp14/README.md#m3d9--classic-solutions-and-mixed-workspaces). Missing required workers and protocol errors stop the scan (2).
 C# without a supported solution is diagnosed natively but marked incomplete
 (3, or 1 for confirmed vulnerabilities). A compiler error cannot yield a pass.
 Supply coverage separately; no data is not a pass. The separate semantic graph

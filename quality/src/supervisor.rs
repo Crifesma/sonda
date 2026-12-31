@@ -93,7 +93,54 @@ fn exchange(input: ChildStdin, output: ChildStdout, request: &Value) -> Result<V
     Ok(serde_json::from_slice(&data)?)
 }
 
-fn invoke(mut cmd: Command, root: &Path) -> Result<Analysis> {
+#[derive(Debug)]
+pub(crate) struct Unsupported;
+impl std::fmt::Display for Unsupported {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Solución fuera del subconjunto semántico compatible")
+    }
+}
+
+// The worker reports project-relative evidence. Rebase only the paths,
+// not symbol or assembly identities, to the native scan root.
+fn rebase(reply: &mut Value, root: &Path, request: &Value) -> Result<()> {
+    let mut prefixes = BTreeMap::new();
+    for item in request.as_array().context("Faltan proyectos")? {
+        let folder = Path::new(item["Folder"].as_str().context("Falta carpeta")?);
+        let parent = folder.parent().context("Carpeta sin padre")?;
+        if parent != root {
+            prefixes.insert(
+                item["Name"].as_str().context("Falta proyecto")?,
+                parent
+                    .strip_prefix(root)?
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+        }
+    }
+    if prefixes.is_empty() {
+        return Ok(());
+    }
+    for edge in reply["edges"].as_array_mut().context("Faltan relaciones")? {
+        let file = edge["file"].as_str().context("Falta origen")?;
+        let (name, _) = file.split_once('/').context("Origen no válido")?;
+        if let Some(prefix) = prefixes.get(name) {
+            edge["file"] = json!(format!("{prefix}/{file}"));
+        }
+    }
+    for row in reply["diagnostics"]
+        .as_array_mut()
+        .context("Faltan diagnósticos")?
+    {
+        if let Some(prefix) = prefixes.get(row["Project"].as_str().context("Falta proyecto")?) {
+            row["prefix"] = json!(prefix);
+        }
+    }
+    Ok(())
+}
+
+type Request = (Value, BTreeMap<String, String>);
+fn invoke(mut cmd: Command, root: &Path, prepared: Option<Request>) -> Result<Analysis> {
     let mut child = cmd.spawn().context("No se pudo iniciar Roslyn")?;
     let input = child.stdin.take().context("Falta entrada")?;
     let output = child.stdout.take().context("Falta salida")?;
@@ -101,11 +148,15 @@ fn invoke(mut cmd: Command, root: &Path) -> Result<Analysis> {
         let (tx, rx) = mpsc::sync_channel(1);
         scope.spawn(move || {
             // Prepare verified inputs while the isolated worker warms up.
-            let result = solution::load(root).and_then(|(request, inputs)| {
-                let reply = exchange(input, output, &request)?;
-                validate(&request, &reply)?;
-                Ok(Analysis { inputs, reply })
-            });
+            let result = prepared
+                .map_or_else(|| solution::load(root), Ok)
+                .context(Unsupported)
+                .and_then(|(request, inputs)| {
+                    let mut reply = exchange(input, output, &request)?;
+                    validate(&request, &reply)?;
+                    rebase(&mut reply, root, &request)?;
+                    Ok(Analysis { inputs, reply })
+                });
             let _ = tx.send(result);
         });
         let result = rx
@@ -174,7 +225,14 @@ pub(crate) struct Analysis {
 
 impl Analysis {
     pub(crate) fn run(home: &Path, root: &Path) -> Result<Self> {
-        invoke(command(home)?, root)
+        // Classic solutions commonly mix SDKs. Reject unsupported layouts
+        // before starting .NET, and reuse the exact request if compatible.
+        let prepared = if crate::solution::has_classic(root)? {
+            Some(solution::load(root).context(Unsupported)?)
+        } else {
+            None
+        };
+        invoke(command(home)?, root, prepared)
     }
 
     pub(crate) fn publish(

@@ -268,3 +268,25 @@ and sampled tree RSS cannot establish a universal SLA or a hard memory cap.
 First iterations missed cold medians; retain both speed and quality guards.
 Next: sustained larger applications and SDK input fidelity. Keep M3 web
 and M4/M5 acceptance separate; no corporate checkout or rollout implied.
+
+### HU-SONDA-004 / M3d.9 — [real solution compatibility](compat/csharp14/README.md#m3d9--classic-solutions-and-mixed-workspaces)
+
+Standard scan now recognizes classic Visual Studio solutions and virtual
+XML folders, dotted names, src/tests project layouts and cross-folder
+references. The synthetic classic and XML variants produced the same 22
+edges. A breaking edit mapped to the correct solution-relative file.
+Traversal, duplicate entries and ambiguous projects cannot enter Roslyn.
+
+Unsupported solution layouts keep the native scan and explicitly report
+incomplete semantics with a separate private inventory. The strict request
+still errors. No restore, build, project scripts or publication. Per-file
+cache for partial layouts avoids retaining two packed generations; a
+synthetic edit and repair restored the original findings and gate. More
+disk entries are a deliberate trade-off, not a different rule profile.
+
+Real-workspace validation is recorded outside the fork. No source, local
+paths, private project identifiers or findings belong in this repository.
+Open: resolve target-specific reference packs and approved offline dependency
+assets, model shared build inputs, and validate complete ASP.NET/EF and
+test-project semantics. Do not count native-only results as semantic parity
+or a guaranteed memory ceiling. M3 web and M4/M5 remain separate.
