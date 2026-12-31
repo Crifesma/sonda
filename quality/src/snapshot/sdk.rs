@@ -21,35 +21,41 @@ fn nullable(xml: &str) -> Option<bool> {
     {
         return None;
     }
-    let mut target = None;
-    let mut nullable = None;
-    let mut implicit = None;
+    let mut properties = Properties::default();
     for group in root.children().filter(Node::is_element) {
         if !plain(group) || !group.has_tag_name("PropertyGroup") {
             return None;
         }
         for prop in group.children().filter(Node::is_element) {
-            if !plain(prop) || prop.children().count() != 1 {
-                return None;
-            }
-            let value = prop.text()?.trim();
-            match prop.tag_name().name() {
-                "TargetFramework" if target.is_none() => target = Some(value),
-                "Nullable" if nullable.is_none() => {
-                    nullable = Some(match value {
-                        "enable" => true,
-                        "disable" => false,
-                        _ => return None,
-                    })
-                }
-                "ImplicitUsings" if implicit.is_none() && value == "disable" => {
-                    implicit = Some(false)
-                }
-                _ => return None,
-            }
+            properties.accept(prop)?;
         }
     }
-    (target == Some("net10.0")).then_some(nullable.unwrap_or(false))
+    properties
+        .net10
+        .then_some(properties.nullable.unwrap_or(false))
+}
+
+#[derive(Default)]
+struct Properties {
+    net10: bool,
+    nullable: Option<bool>,
+    explicit_usings: bool,
+}
+
+impl Properties {
+    fn accept(&mut self, prop: Node<'_, '_>) -> Option<()> {
+        if !plain(prop) || prop.children().count() != 1 {
+            return None;
+        }
+        match (prop.tag_name().name(), prop.text()?.trim()) {
+            ("TargetFramework", "net10.0") if !self.net10 => self.net10 = true,
+            ("Nullable", "enable") if self.nullable.is_none() => self.nullable = Some(true),
+            ("Nullable", "disable") if self.nullable.is_none() => self.nullable = Some(false),
+            ("ImplicitUsings", "disable") if !self.explicit_usings => self.explicit_usings = true,
+            _ => return None,
+        }
+        Some(())
+    }
 }
 
 fn references(home: &Path, m: &Manifest) -> Result<Option<Vec<PathBuf>>> {
