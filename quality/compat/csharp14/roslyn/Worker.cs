@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.Text;
 
 namespace Compatibility;
 
@@ -31,8 +32,9 @@ internal static class Worker
             throw new ArgumentException("Expected REF_DIR [ASP_REF_DIR [--graph]]");
         }
         string[] libraries = args.Length >= 2 ? ["System.Runtime.dll", "System.ComponentModel.dll"] : ["System.Runtime.dll"];
-        var runtime = libraries.Select(name => MetadataReference.CreateFromFile(Path.Combine(args[0], name))).ToArray();
-        var injection = args.Length >= 2 ? MetadataReference.CreateFromFile(
+        using var inputs = new ResidentInputs();
+        var runtime = libraries.Select(name => inputs.Open(Path.Combine(args[0], name))).ToArray();
+        var injection = args.Length >= 2 ? inputs.Open(
             Path.Combine(args[1], "Microsoft.Extensions.DependencyInjection.Abstractions.dll")) : null;
         using var process = Process.GetCurrentProcess();
         var options = new Options(runtime, injection, graph);
@@ -123,7 +125,10 @@ internal static class Worker
                 trees.Add(path, previous.Trees[path]);
                 continue;
             }
-            trees.Add(path, CSharpSyntaxTree.ParseText(File.ReadAllText(path), Syntax, path));
+            var text = File.ReadAllText(path);
+            trees.Add(path, project.Files.Length >= 512
+                ? ResidentInputs.Parse(SourceText.From(text), Syntax, path)
+                : CSharpSyntaxTree.ParseText(text, Syntax, path));
             parsed++;
         }
         return trees;

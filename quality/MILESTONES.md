@@ -318,3 +318,19 @@ package cache: 11,877/217 ms median, 248.41/156.30 MiB maximum sampled
 process-tree RSS. All six retained native parity and explicitly reported
 incomplete analysis. These are local observations, not hard limits;
 dependency preparation and separate compiler experiments are excluded.
+
+### HU-SONDA-004 / M3d.11 — Roslyn residency (partial)
+
+Stream trusted PE metadata, release redundant large-project source text
+and share graph collection at tree granularity. No rule or diagnostic
+category was disabled. See [regression instructions](compat/csharp14/README.md#resident-compiler-inputs-m3d11).
+A separate offline experiment visited every source in a mixed-target
+fixture using reconstructed inputs, metadata-only dependency outputs and
+bounded batches. This is not build equivalence: evaluated source sets,
+generators, assembly-level findings, graph edges across metadata and
+end-to-end RSS/time remain acceptance checks. The 256-case synthetic
+edit median increased from 685.47 to 691.63 ms despite full artifact
+parity. Do not close M3d.9 or promote the experiment to default.
+At 512 cases cold rose from 1358.55 to 1372.44 ms; edits measured
+822.64 vs 822.44 ms. Peak sampled candidate RSS was 174.56 MiB.
+Both sizes passed parity but missed one strict timing check each.

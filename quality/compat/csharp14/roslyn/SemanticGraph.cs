@@ -24,11 +24,15 @@ internal sealed class SemanticGraph(string projectFolder)
         }
         foreach (var tree in compilation.SyntaxTrees)
         {
-            var model = compilation.GetSemanticModel(tree);
-            foreach (var node in tree.GetRoot().DescendantNodes())
-            {
-                CollectNode(model, node);
-            }
+            CollectTree(compilation.GetSemanticModel(tree));
+        }
+    }
+
+    internal void CollectTree(SemanticModel model)
+    {
+        foreach (var node in model.SyntaxTree.GetRoot().DescendantNodes())
+        {
+            CollectNode(model, node);
         }
     }
 

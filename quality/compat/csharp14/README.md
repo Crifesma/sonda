@@ -422,3 +422,20 @@ limit and cause repeated work. The same verified engine, identities, lock
 and full cross-file passes apply. Expect more private disk space and files;
 the benefit depends on the size and churn of the workspace. Previously
 supported solutions keep their packed cache. No tuning flags are needed.
+
+### Resident compiler inputs (M3d.11)
+
+The preview holds trusted framework reference streams for one worker
+session. Do not replace installed references while it runs. Projects
+with at least 512 files reconstruct source text from the immutable syntax
+root rather than retaining both forms. This changes neither the set of
+files nor the diagnostics requested. There is no additional scan flag.
+
+Run the existing paired macOS regression with both
+`QUOTES=256` and `QUOTES=512` using separately provisioned baseline and
+candidate homes. Compare complete artifacts, including diagnostics after
+an edit and its repair, graph and inventory. A timing miss is a failed
+performance check even when parity holds. The private experiment with
+resolved external assemblies and per-tree graph collection is **not**
+a supported project loader. The normal scanner must still report
+unsupported inputs as incomplete.
