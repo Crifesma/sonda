@@ -204,6 +204,16 @@ def null_config(root):
     nested = child / config.name
     nested.write_text("{}")
     review(0)
+    base = root / "base.json"
+    base.write_text('{"compilerOptions":{"strictNullChecks":false}}')
+    nested.write_text('{"extends":"../base.json","compilerOptions":{"strict":true}}')
+    assert review(2) == 1
+    base.write_text('{"compilerOptions":{"strictNullChecks":true}}')
+    review(0)
+    base.write_text('{"extends":"./base.json","compilerOptions":{"strict":false}}')
+    review(0)
+    nested.write_text('{"compilerOptions":{"strict":false}}')
+    review(2)
     nested.unlink()
     config.write_text('{"compilerOptions":{"strictNullChecks":true}}')
     review(0)

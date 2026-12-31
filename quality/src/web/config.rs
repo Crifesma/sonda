@@ -1,4 +1,4 @@
-//! Bounded, fail-closed JSONC reader for an explicit root TypeScript setting.
+//! Bounded, fail-closed JSONC reader for an effective local TypeScript setting.
 use serde::de::{MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
@@ -8,34 +8,95 @@ use std::path::Path;
 
 const MAX_CONFIG_BYTES: usize = 64 * 1024;
 
-pub(super) fn loose_root(root: &Path) -> bool {
-    if !root
-        .join("tsconfig.json")
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= MAX_CONFIG_BYTES as u64)
-    {
-        return false;
+#[derive(Default)]
+pub(super) struct Settings {
+    dirs: std::collections::HashMap<std::path::PathBuf, bool>,
+}
+
+impl Settings {
+    pub(super) fn loose(&mut self, root: &Path, file: &str) -> bool {
+        let dir = Path::new(file).parent().unwrap_or(Path::new(""));
+        *self.dirs.entry(dir.to_owned()).or_insert_with(|| {
+            for parent in dir.ancestors() {
+                let config = parent.join("tsconfig.json");
+                match root.join(&config).symlink_metadata() {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    _ => return effective(root, &config) == Some(false),
+                }
+            }
+            false
+        })
     }
-    let Some(bytes) = crate::graph::read_reported_file(root, "tsconfig.json")
-        .ok()
-        .flatten()
-        .filter(|bytes| bytes.len() <= MAX_CONFIG_BYTES)
-    else {
-        return false;
-    };
-    let Some(clean) = normalize_jsonc(&bytes) else {
-        return false;
-    };
-    if serde_json::from_slice::<UniqueValue>(&clean).is_err() {
-        return false;
+}
+
+fn effective(root: &Path, config: &Path) -> Option<bool> {
+    let mut path = config.to_owned();
+    let mut nulls = None;
+    let mut strict = None;
+    let mut seen = HashSet::new();
+    for _ in 0..8 {
+        if !seen.insert(path.clone()) {
+            return None;
+        }
+        let config = read_config(root, &path)?;
+        if let Some(opts) = config.get("compilerOptions") {
+            let opts = opts.as_object()?;
+            if let Some(v) = opts.get("strictNullChecks") {
+                nulls.get_or_insert(v.as_bool()?);
+            }
+            if let Some(v) = opts.get("strict") {
+                strict.get_or_insert(v.as_bool()?);
+            }
+        }
+        let Some(base) = config.get("extends") else {
+            return nulls.or(strict);
+        };
+        path = relative_base(path.parent()?, base.as_str()?)?;
     }
-    let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(&clean) else {
-        return false;
-    };
-    object.len() == 1
-        && object
-            .get("compilerOptions")
-            .is_some_and(|options| options["strictNullChecks"] == Value::Bool(false))
+    None
+}
+
+fn relative_base(parent: &Path, raw: &str) -> Option<std::path::PathBuf> {
+    if !raw.starts_with("./") && !raw.starts_with("../") {
+        return None;
+    }
+    let mut path = parent.to_owned();
+    for part in raw.split('/') {
+        match part {
+            "." => (),
+            ".." => {
+                path = path.parent()?.to_owned();
+            }
+            "" => return None,
+            name if !name.contains([':', '\\']) => path.push(name),
+            _ => return None,
+        }
+    }
+    raw.ends_with(".json").then_some(path)
+}
+
+fn read_config(root: &Path, path: &Path) -> Option<Value> {
+    let meta = root.join(path).symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > MAX_CONFIG_BYTES as u64 {
+        return None;
+    }
+    let bytes = crate::graph::read_reported_file(root, path.to_str()?).ok()??;
+    if bytes.len() > MAX_CONFIG_BYTES {
+        return None;
+    }
+    let clean = normalize_jsonc(&bytes)?;
+    serde_json::from_slice::<UniqueValue>(&clean).ok()?;
+    let config: Value = serde_json::from_slice(&clean).ok()?;
+    config
+        .as_object()?
+        .keys()
+        .all(|k| matches!(k.as_str(), "compilerOptions" | "extends"))
+        .then_some(config)
+}
+
+#[cfg(test)]
+fn loose_root(root: &Path) -> bool {
+    Settings::default().loose(root, "index.ts")
 }
 
 // Preserve offsets and token boundaries; comment text must not join tokens.

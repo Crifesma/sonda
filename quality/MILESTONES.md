@@ -943,3 +943,12 @@ M3k.1 median ms: cold 4929.45 → 4939.95, unchanged 520.2 → 527.3,
 edit 843.25 → 828.90, full edit 5230.4 → 5239.5, restore 840.95 → 831.70.
 Peak sampled across both versions with harness 151.28 MiB. Small mixed
 differences, not proof of zero overhead. No .NET timing claim.
+
+### M3k.2 — Resolve effective TypeScript null settings
+
+Use nearest tsconfig.json, explicit strictNullChecks before strict,
+and up to eight local JSONC configs via relative .json extends. Recompute
+per directory per scan, not per file. Reject unresolved, cyclic, scoped,
+symlinked and package configurations. No implicit loose default. Warm
+checks change inherited settings without re-parsing the source. Pinned
+replay unchanged: 845 matched / 340 extra / 686 missed.

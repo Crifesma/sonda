@@ -78,11 +78,10 @@ type Check = fn(&str, &str, &mut Vec<Finding>) -> symbols::Facts;
 impl Review {
     fn resolve_types(&mut self, root: &Path, report: &Value) -> Result<()> {
         if !self.facts.is_empty() {
-            if config::loose_root(root) {
-                for (path, facts) in &mut self.facts {
-                    if !facts.pending.is_empty() && no_nested_config(root, path) {
-                        facts.apply_loose(path, &mut self.findings);
-                    }
+            let mut settings = config::Settings::default();
+            for (path, facts) in &mut self.facts {
+                if !facts.pending.is_empty() && settings.loose(root, path) {
+                    facts.apply_loose(path, &mut self.findings);
                 }
             }
             let inventory: Vec<_> = report["files"]
@@ -228,11 +227,6 @@ impl Review {
         }
         Ok(())
     }
-}
-
-fn no_nested_config(root: &Path, path: &str) -> bool {
-    Path::new(path).ancestors().skip(1).take_while(|a|!a.as_os_str().is_empty())
-        .all(|dir|matches!(root.join(dir).join("tsconfig.json").symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound))
 }
 
 pub(super) fn publish(
