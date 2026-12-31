@@ -37,9 +37,18 @@ def baseline(root):
             assert (f"good.{suffix}", rule) not in native
     review = report["quality"]["web"]
     assert [f["path"] for f in review["findings"]] == ["bad.css", invalid_image.name, "bad.scss"]
-    assert len(review["files"]) == 6
+    assert len(review["files"]) == 10
     assert "web/img-alt" in (folder / "SUMMARY.md").read_text()
     assert "web" not in scan(root)[1]["quality"]
+
+
+def typescript(root):
+    (root / "View.tsx").write_text('const n: number = "x"; function View(props) { props.x = n; return <b/>; }')
+    for pack in ("web", "react", "web"):
+        results = scan(root, pack)[1]["quality"]["web"]["findings"]
+        rules = {item["rule"] for item in results}
+        assert "typescript/primitive-initializer" in rules
+        assert ("react/props-mutation" in rules) == (pack == "react")
 
 
 def react(root):
@@ -110,6 +119,6 @@ def incremental(root):
 
 
 if __name__ == "__main__":
-    for test in (baseline, react, vue, api_graph, incremental):
+    for test in (baseline, typescript, react, vue, api_graph, incremental):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))

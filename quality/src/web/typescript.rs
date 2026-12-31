@@ -1,0 +1,123 @@
+use super::{Finding, react::node_text};
+use tree_sitter::Node;
+
+pub(super) fn check(path: &str, source: &str, nodes: &[Node<'_>], out: &mut Vec<Finding>) {
+    for node in nodes.iter().filter(|n| n.kind() == "variable_declarator") {
+        check_declaration(path, source, *node, out);
+    }
+}
+
+fn check_declaration(path: &str, source: &str, declaration: Node<'_>, findings: &mut Vec<Finding>) {
+    let Some(name) = declaration.child_by_field_name("name") else {
+        return;
+    };
+    if name.kind() != "identifier" {
+        return;
+    }
+    let Some(annotation) = declaration.child_by_field_name("type") else {
+        return;
+    };
+    let Some(type_node) = annotation.named_child(0) else {
+        return;
+    };
+    let Some(declared) = primitive_type(type_node, source) else {
+        return;
+    };
+    let Some(initializer) = declaration.child_by_field_name("value") else {
+        return;
+    };
+    let Some(actual) = literal_type(initializer, source) else {
+        return;
+    };
+    if declared != actual {
+        findings.push(Finding::new(
+            path,
+            "typescript/primitive-initializer",
+            declaration.start_position().row + 1,
+            "El inicializador literal no coincide con el tipo primitivo declarado.",
+        ));
+    }
+}
+
+fn primitive_type(node: Node<'_>, source: &str) -> Option<&'static str> {
+    let text = node_text(node, source);
+    match (node.kind(), text) {
+        ("predefined_type", "string") => Some("string"),
+        ("predefined_type", "number") => Some("number"),
+        ("predefined_type", "boolean") => Some("boolean"),
+        // The TypeScript grammar currently exposes `bigint` as a type identifier.
+        ("type_identifier", "bigint") => Some("bigint"),
+        _ => None,
+    }
+}
+
+fn literal_type(node: Node<'_>, source: &str) -> Option<&'static str> {
+    match node.kind() {
+        "string" | "template_string" => Some("string"),
+        "true" | "false" => Some("boolean"),
+        "number" if node_text(node, source).ends_with('n') => Some("bigint"),
+        "number" => Some("number"),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn findings(source: &str, path: &str) -> Vec<Finding> {
+        let mut findings = Vec::new();
+        super::super::react::types_only(path, source, &mut findings);
+        findings
+    }
+
+    #[test]
+    fn reports_primitive_literal_mismatches_in_ts_and_tsx() {
+        let ts = r#"
+const count: number = "many";
+let label: string = 42;
+const enabled: boolean = 0;
+const total: bigint = 1;
+const id: number = 2n;
+"#;
+        let tsx = r#"
+const enabled: boolean = "yes";
+const label: string = false;
+const View = () => <span>{label}</span>;
+"#;
+
+        for (source, path, expected_count) in [(ts, "src/example.ts", 5), (tsx, "src/view.tsx", 2)]
+        {
+            let result = findings(source, path);
+            assert_eq!(result.len(), expected_count, "{path}: {result:?}");
+            assert!(result.iter().all(|item| {
+                item.rule == "typescript/primitive-initializer" && item.path == path
+            }));
+        }
+    }
+
+    #[test]
+    fn accepts_matching_literals_and_skips_non_literal_or_non_primitive_declarations() {
+        let source = r#"
+const count: number = 3;
+let label: string = "ready";
+const template: string = `ready`;
+const enabled: boolean = true;
+const total: bigint = 3n;
+const union: string | number = "ready";
+const inferred = "ready";
+const asserted: number = 4 as number;
+const pair: [number] = [4];
+function render(text: string): string { return text; }
+"#;
+
+        assert!(findings(source, "src/example.ts").is_empty());
+    }
+
+    #[test]
+    fn ignores_unsupported_extensions_and_invalid_syntax() {
+        assert!(findings("const count: number = 'x';", "src/example.vue").is_empty());
+        assert!(findings("const count: number = 'x';", "src/example.js").is_empty());
+        assert!(findings("const count: number = ;", "src/example.ts").is_empty());
+    }
+}

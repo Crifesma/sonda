@@ -3,6 +3,14 @@ use std::{collections::HashSet, path::Path};
 use tree_sitter::{Language, Node, Parser};
 
 pub(super) fn scan(path: &str, source: &str, findings: &mut Vec<Finding>) {
+    visit(path, source, findings, true);
+}
+
+pub(super) fn types_only(path: &str, source: &str, findings: &mut Vec<Finding>) {
+    visit(path, source, findings, false);
+}
+
+fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) {
     let Some(language) = language(path) else {
         return;
     };
@@ -18,7 +26,13 @@ pub(super) fn scan(path: &str, source: &str, findings: &mut Vec<Finding>) {
         return;
     }
     let nodes = descendants(root);
-    if !is_react_source(&nodes, source) {
+    if matches!(
+        super::extension(path).as_str(),
+        "ts" | "tsx" | "mts" | "cts"
+    ) {
+        super::typescript::check(path, source, &nodes, findings);
+    }
+    if !react || !is_react_source(&nodes, source) {
         return;
     }
     for node in nodes {
@@ -97,7 +111,7 @@ fn own_scope_nodes<'tree>(root: Node<'tree>) -> Vec<Node<'tree>> {
     result
 }
 
-fn node_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
+pub(super) fn node_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
     source
         .get(node.start_byte()..node.end_byte())
         .unwrap_or_default()

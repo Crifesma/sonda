@@ -2,6 +2,7 @@
 mod cache;
 mod markup;
 mod react;
+mod typescript;
 mod vue;
 use crate::{graph, markdown};
 use anyhow::{Context, Result, ensure};
@@ -36,6 +37,8 @@ struct Review {
     reused: usize,
     #[serde(skip)]
     cache: Option<cache::Cache>,
+    #[serde(skip)]
+    react: bool,
 }
 
 fn include(entry: &ignore::DirEntry) -> bool {
@@ -117,7 +120,7 @@ impl Review {
         let Some(cache) = self.cache.as_ref() else {
             return check(path, text, &mut self.findings);
         };
-        let key = cache.key(path, hash);
+        let key = cache.key(path, hash, self.react);
         if let Some(previous) = cache.get(&key) {
             self.reused += 1;
             self.findings.extend(previous);
@@ -167,16 +170,24 @@ pub(super) fn publish(
         return Ok(());
     }
     let mut review = Review {
+        react: packs.iter().any(|p| p == "react"),
         cache: cache::Cache::open(home, root).ok(),
         ..Review::default()
     };
     review.markup(root)?;
-    if packs.iter().any(|p| p == "react") {
+    if review.react {
         review.native(
             root,
             report,
             &["js", "jsx", "tsx", "ts", "mjs", "cjs", "mts", "cts"],
             react::scan,
+        )?;
+    } else {
+        review.native(
+            root,
+            report,
+            &["ts", "tsx", "mts", "cts"],
+            react::types_only,
         )?;
     }
     if packs.iter().any(|p| p == "vue") {

@@ -28,6 +28,7 @@ impl Cache {
                 include_str!("markup.rs"),
                 include_str!("react.rs"),
                 include_str!("vue.rs"),
+                include_str!("typescript.rs"),
                 include_str!("../../Cargo.lock")
             )
             .as_bytes(),
@@ -39,8 +40,8 @@ impl Cache {
         })
     }
 
-    pub(super) fn key(&self, path: &str, hash: &str) -> String {
-        hex_digest(format!("{}:{hash}:{path}", self.revision).as_bytes())
+    pub(super) fn key(&self, path: &str, hash: &str, react: bool) -> String {
+        hex_digest(format!("{}:{react}:{hash}:{path}", self.revision).as_bytes())
     }
 
     pub(super) fn get(&self, key: &str) -> Option<Vec<Finding>> {
@@ -90,10 +91,10 @@ mod tests {
     fn mismatched_content_or_corrupt_rows_require_a_rescan() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let cache = Cache::open(tmp.path(), tmp.path())?;
-        let key = cache.key("App.vue", "old");
+        let key = cache.key("App.vue", "old", false);
         cache.put(&key, &[])?;
         assert_eq!(cache.get(&key), Some(vec![]));
-        assert!(cache.get(&cache.key("App.vue", "new")).is_none());
+        assert!(cache.get(&cache.key("App.vue", "new", false)).is_none());
         cache
             .db
             .execute("UPDATE observations SET digest = 'invalid'", [])?;

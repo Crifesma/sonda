@@ -599,3 +599,8 @@ framework semantics; preserve M3d.9 and distribution as separate work.
 Group major React inline-handler smells in Markdown, retaining all locations,
 IDs, raw issues and native gate. Do not treat a style warning as a proven bug.
 Exclude longer Vue pseudo-identifiers from the legacy selector match.
+
+### M3f.2 — local TypeScript semantics
+Web checks explicit primitive declarations against literal initializers.
+React and TS share one parse; cache identities distinguish pack selection.
+Not a project type checker: no inference, aliases, unions or imports.
