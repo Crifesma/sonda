@@ -204,3 +204,11 @@ may double-count shared pages or miss brief peaks. Serial isolation trades
 parallel speed for memory. Unbounded parallel remains outside the target.
 Do not enable by default. Next: cold sandbox startup, more representative
 source sizes and longer sustained measurements before rollout.
+
+### HU-SONDA-004 / M3d.7a — [Rust supervisor](compat/csharp14/README.md#m3d7a--rust-supervisor)
+
+Port the trusted solution scan and bounded graph queries into the native
+CLI. Keep the M3d.6 worker, compiler diagnostics, exact reconciliation keys,
+source checks, native hotspots, gate and immutable reports. Rust replaces
+Python for execution, not the .NET runtime or the test oracle. Compare
+Unicode, API breaks, visibility, invalid DI and stale graphs before promotion.

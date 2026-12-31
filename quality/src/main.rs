@@ -10,8 +10,12 @@ mod markdown;
 mod matcher;
 mod packs;
 mod protocol;
+mod relations;
 mod review;
 mod rules;
+mod semantic_report;
+mod solution;
+mod supervisor;
 mod syntax;
 
 use anyhow::{Context, Result, ensure};
@@ -85,10 +89,15 @@ enum Action {
         /// Reutiliza resultados por archivo en una caché privada local
         #[arg(long)]
         incremental: bool,
+        /// Exige el análisis semántico local para soluciones .NET 10 compatibles
+        #[arg(long)]
+        semantic: bool,
         /// Limita a dos procesos de análisis aislados
         #[arg(long)]
         bounded: bool,
     },
+    /// Consulta un grafo semántico inmutable
+    Relations(relations::Query),
     /// Repite análisis con caché temporal hasta recibir EOF
     Session {
         root: PathBuf,
@@ -197,6 +206,7 @@ struct ScanOptions<'a> {
     graph: bool,
     bounded: bool,
     cache: Option<&'a Path>,
+    semantic: bool,
 }
 
 fn scan(
@@ -232,6 +242,10 @@ fn scan(
         !home.canonicalize()?.starts_with(&root),
         "Los informes deben quedar fuera del proyecto"
     );
+    let semantic = options
+        .semantic
+        .then(|| supervisor::Analysis::run(home, &root))
+        .transpose()?;
     private_dir(&home.join("reports"))?;
     let run = tempfile::Builder::new()
         .prefix("run-")
@@ -308,6 +322,10 @@ fn scan(
     review::register(home, &id, &mut report)?;
     let exit = contract::finish(&mut report, &id, &policy, gaps)?;
     report["quality"]["packs"] = serde_json::json!({"engine":catalog::ENGINE,"catalog":catalog::fingerprint(),"revision":1,"policies":selected});
+    let (exit, detail) = match semantic {
+        Some(analysis) => analysis.publish(&root, run.path(), &mut report, exit)?,
+        None => (exit, String::new()),
+    };
     let mut md = markdown::render(&report)?;
     md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!(
@@ -330,13 +348,16 @@ fn scan(
     } else {
         md.push_str("\nGrafo no solicitado. Usa `quality scan . --graph` para generarlo.\n");
     }
+    if !detail.is_empty() {
+        md.push_str("\n[Informe semántico](SEMANTIC.md)\n");
+    }
     fs::write(run.path().join("SUMMARY.md"), &md)?;
     let mut output = std::io::BufWriter::new(fs::File::create(run.path().join("result.json"))?);
     serde_json::to_writer(&mut output, &report)?;
     output.into_inner()?;
     fs::remove_file(json)?;
     eprintln!("Informe: {}", run.keep().join("SUMMARY.md").display());
-    print!("{md}");
+    print!("{md}{detail}");
     Ok(exit)
 }
 
@@ -358,11 +379,16 @@ fn execute() -> Result<u8> {
             Ok(0)
         }
         Action::Session { root, bounded } => incremental::session(&home, &root, bounded),
+        Action::Relations(query) => {
+            relations::run(query)?;
+            Ok(0)
+        }
         Action::Scan {
             root,
             coverage,
             graph,
             incremental,
+            semantic,
             bounded,
             profile,
             rules,
@@ -373,7 +399,8 @@ fn execute() -> Result<u8> {
             &coverage,
             ScanOptions {
                 graph,
-                bounded,
+                bounded: bounded || semantic,
+                semantic,
                 cache: incremental.then_some(home.as_path()),
             },
             profile,

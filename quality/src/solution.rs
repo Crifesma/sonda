@@ -1,0 +1,593 @@
+//! Strict, read-only loading of the small trusted .NET solution subset used by M3d.
+//! This module parses manifests as data only; it never invokes MSBuild or executes code.
+use anyhow::{Context, Result, anyhow, ensure};
+use roxmltree::{Document, Node};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Load the trusted solution subset and return projects in graphlib-compatible order,
+/// together with a source-bound inventory of the relevant files.
+pub(crate) fn load(root: &Path) -> Result<(serde_json::Value, BTreeMap<String, String>)> {
+    let root = trusted_root(root)?;
+    let manifests = matching_files(&root, "slnx", false)?;
+    ensure!(
+        !manifests.is_empty(),
+        "No se encontró un manifiesto .slnx compatible"
+    );
+    ensure!(
+        manifests.len() == 1,
+        "La solución contiene manifiestos .slnx duplicados"
+    );
+
+    let solution_path = &manifests[0];
+    let xml = read_xml(solution_path)?;
+    let document = parse_xml(&xml)?;
+    let solution = document.root_element();
+    require_tag(solution, "Solution")?;
+    ensure!(
+        solution.attributes().len() == 0,
+        "Manifiesto de solución no compatible"
+    );
+
+    let mut names = Vec::new();
+    let mut unique_names = HashSet::new();
+    for item in element_children(solution) {
+        let path = leaf(item, "Project", "Path")?;
+        let name = path.split('/').next().unwrap_or_default();
+        ensure!(
+            name.is_ascii()
+                && !name.is_empty()
+                && name.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                && path == format!("{name}/{name}.csproj"),
+            "Ruta de proyecto no compatible en la solución"
+        );
+        ensure!(
+            unique_names.insert(name.to_owned()),
+            "Proyecto duplicado en la solución"
+        );
+        names.push(name.to_owned());
+    }
+    ensure!(!names.is_empty(), "La solución no contiene proyectos");
+
+    let directories = direct_directories(&root)?;
+    let directory_names = directories
+        .iter()
+        .map(|path| file_name(path))
+        .collect::<Result<HashSet<_>>>()?;
+    ensure!(
+        directory_names == unique_names,
+        "Los directorios de proyecto no coinciden con el manifiesto de solución"
+    );
+    ensure!(
+        matching_files(&root, "cs", false)?.is_empty(),
+        "La solución no admite archivos C# en su raíz"
+    );
+
+    let mut projects = HashMap::new();
+    let mut source_hashes = BTreeMap::new();
+    for name in &names {
+        let folder = root.join(name);
+        let project = read_project(&folder, &names)?;
+        source_hashes.extend(
+            project
+                .source_hashes
+                .iter()
+                .map(|(path, hash)| (path.clone(), hash.clone())),
+        );
+        projects.insert(name.clone(), project);
+    }
+
+    let order = topological_order(&names, &projects)?;
+    let ordered = order
+        .into_iter()
+        .map(|name| {
+            projects
+                .get(&name)
+                .expect("ordered project exists")
+                .json
+                .clone()
+        })
+        .collect::<Vec<_>>();
+    Ok((
+        serde_json::Value::Array(ordered),
+        inventory_at(&root, true, &source_hashes)?,
+    ))
+}
+
+/// Recompute the exact inventory used by the semantic experiment.
+pub(crate) fn inventory(root: &Path) -> Result<BTreeMap<String, String>> {
+    let root = trusted_root(root)?;
+    let has_solution = !matching_files(&root, "slnx", false)?.is_empty();
+    if has_solution {
+        return load(&root).map(|(_, snapshot)| snapshot);
+    }
+    inventory_at(&root, false, &BTreeMap::new())
+}
+
+struct Project {
+    references: Vec<String>,
+    json: serde_json::Value,
+    source_hashes: BTreeMap<String, String>,
+}
+
+fn trusted_root(root: &Path) -> Result<PathBuf> {
+    let metadata =
+        fs::symlink_metadata(root).context("No se pudo inspeccionar la raíz del proyecto")?;
+    ensure!(
+        metadata.is_dir() && !metadata.file_type().is_symlink(),
+        "La raíz del proyecto debe ser un directorio real"
+    );
+    root.canonicalize()
+        .context("No se pudo resolver la raíz del proyecto")
+}
+
+fn read_project(folder: &Path, names: &[String]) -> Result<Project> {
+    let metadata = fs::symlink_metadata(folder).context("No se pudo inspeccionar el proyecto")?;
+    ensure!(
+        metadata.is_dir() && !metadata.file_type().is_symlink(),
+        "Directorio de proyecto no válido"
+    );
+
+    let entries = fs::read_dir(folder)
+        .context("No se pudo enumerar el directorio del proyecto")?
+        .collect::<std::io::Result<Vec<_>>>()
+        .context("No se pudo enumerar el directorio del proyecto")?;
+    for entry in &entries {
+        let metadata = fs::symlink_metadata(entry.path())
+            .context("No se pudo inspeccionar una entrada del proyecto")?;
+        ensure!(
+            !metadata.file_type().is_symlink() && metadata.is_file(),
+            "El proyecto contiene una entrada no compatible o insegura"
+        );
+    }
+
+    let expected_name = file_name(folder)?;
+    let expected_manifest = folder.join(format!("{expected_name}.csproj"));
+    let project_manifests = entries
+        .iter()
+        .filter(|entry| {
+            entry
+                .path()
+                .extension()
+                .is_some_and(|extension| extension == "csproj")
+        })
+        .collect::<Vec<_>>();
+    ensure!(
+        project_manifests.len() == 1 && project_manifests[0].path() == expected_manifest,
+        "El proyecto debe contener exactamente su manifiesto .csproj esperado"
+    );
+
+    let source_paths = entries
+        .iter()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "cs"))
+        .collect::<Vec<_>>();
+    ensure!(
+        !source_paths.is_empty(),
+        "El proyecto no contiene archivos C#"
+    );
+
+    let xml = read_xml(&expected_manifest)?;
+    let document = parse_xml(&xml)?;
+    let project = document.root_element();
+    require_tag(project, "Project")?;
+    ensure!(
+        project.attributes().len() == 1 && project.attribute("Sdk") == Some("Microsoft.NET.Sdk"),
+        "Manifiesto de proyecto no compatible"
+    );
+
+    let groups = element_children(project);
+    ensure!(
+        groups
+            .iter()
+            .filter(|node| node.tag_name().name() == "PropertyGroup"
+                && node.tag_name().namespace().is_none())
+            .count()
+            == 1,
+        "El proyecto debe declarar exactamente un PropertyGroup"
+    );
+
+    let (references, framework) = dependencies(project, names)?;
+    let mut file_hashes = source_paths
+        .into_iter()
+        .map(|path| {
+            let bytes = fs::read(&path).context("No se pudo leer un archivo C# del proyecto")?;
+            Ok((
+                path.to_string_lossy().into_owned(),
+                crate::graph::hex_digest(&bytes),
+            ))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    file_hashes.sort_by(|left, right| left.0.cmp(&right.0));
+    let files = file_hashes
+        .iter()
+        .map(|(path, _)| path.clone())
+        .collect::<Vec<_>>();
+    let hashes = file_hashes
+        .iter()
+        .map(|(_, hash)| hash.clone())
+        .collect::<Vec<_>>();
+    let source_hashes = file_hashes
+        .iter()
+        .map(|(path, hash)| {
+            let relative = Path::new(path)
+                .strip_prefix(folder.parent().expect("project folder has a parent"))
+                .expect("source is within project root");
+            (relative_to_slash(relative), hash.clone())
+        })
+        .collect::<BTreeMap<_, _>>();
+
+    let json = serde_json::json!({
+        "Name": expected_name,
+        "Files": files,
+        "References": references.clone(),
+        "Framework": framework,
+        "Hashes": hashes,
+    });
+    Ok(Project {
+        references,
+        json,
+        source_hashes,
+    })
+}
+
+fn dependencies(project: Node<'_, '_>, names: &[String]) -> Result<(Vec<String>, bool)> {
+    let mut references = Vec::new();
+    let mut framework = false;
+    for group in element_children(project) {
+        ensure!(
+            group.attributes().len() == 0,
+            "Grupo de proyecto no compatible"
+        );
+        if tag_is(group, "PropertyGroup") {
+            let items = element_children(group);
+            ensure!(
+                items.len() == 1
+                    && tag_is(items[0], "TargetFramework")
+                    && items[0].attributes().len() == 0
+                    && element_children(items[0]).is_empty()
+                    && items[0].text() == Some("net10.0"),
+                "El proyecto debe apuntar únicamente a net10.0"
+            );
+        } else {
+            ensure!(
+                tag_is(group, "ItemGroup"),
+                "Grupo de proyecto no compatible"
+            );
+            for item in element_children(group) {
+                if tag_is(item, "FrameworkReference") {
+                    ensure!(
+                        !framework
+                            && leaf(item, "FrameworkReference", "Include")?
+                                == "Microsoft.AspNetCore.App",
+                        "FrameworkReference no compatible o duplicada"
+                    );
+                    framework = true;
+                } else {
+                    let path = leaf(item, "ProjectReference", "Include")?;
+                    let name = path
+                        .strip_prefix("../")
+                        .and_then(|suffix| suffix.split('/').next())
+                        .unwrap_or_default();
+                    ensure!(
+                        names.iter().any(|candidate| candidate == name)
+                            && path == format!("../{name}/{name}.csproj")
+                            && !references.iter().any(|reference| reference == name),
+                        "ProjectReference no compatible, insegura o duplicada"
+                    );
+                    references.push(name.to_owned());
+                }
+            }
+        }
+    }
+    Ok((references, framework))
+}
+
+fn topological_order(names: &[String], projects: &HashMap<String, Project>) -> Result<Vec<String>> {
+    // graphlib's static_order emits each ready batch in graph insertion order, then
+    // releases dependents in the order their predecessor nodes are completed.
+    let mut remaining = HashMap::<String, usize>::new();
+    let mut successors = HashMap::<String, Vec<String>>::new();
+    for name in names {
+        let references = &projects.get(name).expect("project was loaded").references;
+        remaining.insert(name.clone(), references.len());
+        for reference in references {
+            successors
+                .entry(reference.clone())
+                .or_default()
+                .push(name.clone());
+        }
+    }
+    let mut ready = names
+        .iter()
+        .filter(|name| remaining.get(*name) == Some(&0))
+        .cloned()
+        .collect::<Vec<_>>();
+    let mut result = Vec::with_capacity(names.len());
+    while !ready.is_empty() {
+        let batch = std::mem::take(&mut ready);
+        result.extend(batch.iter().cloned());
+        for dependent in batch
+            .iter()
+            .flat_map(|name| successors.get(name).into_iter().flatten())
+        {
+            let count = remaining
+                .get_mut(dependent)
+                .context("Referencia desconocida")?;
+            *count -= 1;
+            if *count == 0 {
+                ready.push(dependent.clone());
+            }
+        }
+    }
+    ensure!(
+        result.len() == names.len(),
+        "La solución contiene dependencias circulares"
+    );
+    Ok(result)
+}
+
+fn read_xml(path: &Path) -> Result<String> {
+    let bytes = fs::read(path).context("No se pudo leer un manifiesto XML")?;
+    let mut text = String::from_utf8(bytes).context("El manifiesto no está codificado en UTF-8")?;
+    if let Some(without_bom) = text.strip_prefix('\u{feff}') {
+        text = without_bom.to_owned();
+    }
+    ensure!(
+        !text.contains("<!"),
+        "El manifiesto XML contiene construcciones no permitidas"
+    );
+    Ok(text)
+}
+
+fn parse_xml(text: &str) -> Result<Document<'_>> {
+    Document::parse(text).map_err(|_| anyhow!("Manifiesto XML no válido o no compatible"))
+}
+
+fn leaf(node: Node<'_, '_>, expected_tag: &str, attribute: &str) -> Result<String> {
+    ensure!(
+        tag_is(node, expected_tag)
+            && node.attributes().len() == 1
+            && node.attribute(attribute).is_some()
+            && element_children(node).is_empty(),
+        "Elemento de manifiesto no compatible"
+    );
+    Ok(node
+        .attribute(attribute)
+        .expect("validated attribute")
+        .replace('\\', "/"))
+}
+
+fn require_tag(node: Node<'_, '_>, expected: &str) -> Result<()> {
+    ensure!(
+        tag_is(node, expected),
+        "Elemento raíz de manifiesto no compatible"
+    );
+    Ok(())
+}
+
+fn tag_is(node: Node<'_, '_>, expected: &str) -> bool {
+    node.is_element() && node.tag_name().namespace().is_none() && node.tag_name().name() == expected
+}
+
+fn element_children<'a, 'b>(node: Node<'a, 'b>) -> Vec<Node<'a, 'b>> {
+    node.children().filter(Node::is_element).collect()
+}
+
+fn matching_files(
+    folder: &Path,
+    extension: &str,
+    immediate_children: bool,
+) -> Result<Vec<PathBuf>> {
+    let mut matches = Vec::new();
+    for entry in fs::read_dir(folder)
+        .context("No se pudo enumerar el directorio del proyecto")?
+        .collect::<std::io::Result<Vec<_>>>()
+        .context("No se pudo enumerar el directorio del proyecto")?
+    {
+        let path = entry.path();
+        let metadata =
+            fs::symlink_metadata(&path).context("No se pudo inspeccionar una entrada")?;
+        ensure!(
+            !metadata.file_type().is_symlink(),
+            "No se permiten enlaces simbólicos en el proyecto"
+        );
+        if !immediate_children
+            && metadata.is_file()
+            && path.extension().is_some_and(|value| value == extension)
+        {
+            matches.push(path);
+        } else if immediate_children && metadata.is_dir() {
+            for child in fs::read_dir(&path)
+                .context("No se pudo enumerar el directorio de proyecto")?
+                .collect::<std::io::Result<Vec<_>>>()
+                .context("No se pudo enumerar el directorio de proyecto")?
+            {
+                let child_path = child.path();
+                let child_metadata = fs::symlink_metadata(&child_path)
+                    .context("No se pudo inspeccionar una entrada de proyecto")?;
+                ensure!(
+                    !child_metadata.file_type().is_symlink(),
+                    "No se permiten enlaces simbólicos en el proyecto"
+                );
+                if child_metadata.is_file()
+                    && child_path
+                        .extension()
+                        .is_some_and(|value| value == extension)
+                {
+                    matches.push(child_path);
+                }
+            }
+        }
+    }
+    matches.sort();
+    Ok(matches)
+}
+
+fn direct_directories(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut directories = Vec::new();
+    for entry in fs::read_dir(root)
+        .context("No se pudo enumerar el directorio de solución")?
+        .collect::<std::io::Result<Vec<_>>>()
+        .context("No se pudo enumerar el directorio de solución")?
+    {
+        let path = entry.path();
+        let metadata =
+            fs::symlink_metadata(&path).context("No se pudo inspeccionar una entrada")?;
+        ensure!(
+            !metadata.file_type().is_symlink(),
+            "No se permiten enlaces simbólicos en la solución"
+        );
+        if metadata.is_dir() {
+            directories.push(path);
+        }
+    }
+    directories.sort();
+    Ok(directories)
+}
+
+fn inventory_at(
+    root: &Path,
+    has_solution: bool,
+    cached_hashes: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>> {
+    let mut files = if has_solution {
+        matching_files(root, "cs", true)?
+    } else {
+        matching_files(root, "cs", false)?
+    };
+    files.extend(matching_files(root, "slnx", false)?);
+    files.extend(matching_files(root, "csproj", true)?);
+    files.sort();
+    files.dedup();
+
+    let mut inventory = BTreeMap::new();
+    for path in files {
+        let metadata = fs::symlink_metadata(&path).context("No se pudo inspeccionar un archivo")?;
+        ensure!(
+            metadata.is_file() && !metadata.file_type().is_symlink(),
+            "El inventario contiene un archivo no válido"
+        );
+        let relative = path
+            .strip_prefix(root)
+            .context("El archivo del inventario está fuera del proyecto")?;
+        let key = relative_to_slash(relative);
+        let hash = if let Some(cached) = cached_hashes.get(&key) {
+            cached.clone()
+        } else {
+            let bytes = fs::read(&path).context("No se pudo leer un archivo del inventario")?;
+            crate::graph::hex_digest(&bytes)
+        };
+        ensure!(
+            inventory.insert(key, hash).is_none(),
+            "Archivo duplicado en el inventario"
+        );
+    }
+    Ok(inventory)
+}
+
+fn relative_to_slash(path: &Path) -> String {
+    path.components()
+        .map(|component| component.as_os_str().to_string_lossy())
+        .collect::<Vec<_>>()
+        .join("/")
+}
+
+fn file_name(path: &Path) -> Result<String> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+        .ok_or_else(|| anyhow!("Nombre de proyecto no válido"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{inventory, load};
+    use std::fs;
+
+    fn make_project(root: &std::path::Path, name: &str, references: &[&str], source: &str) {
+        let folder = root.join(name);
+        fs::create_dir(&folder).unwrap();
+        let references = references
+            .iter()
+            .map(|reference| {
+                format!("<ProjectReference Include=\"../{reference}/{reference}.csproj\" />")
+            })
+            .collect::<String>();
+        fs::write(
+            folder.join(format!("{name}.csproj")),
+            format!("<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup>{references}</ItemGroup></Project>"),
+        )
+        .unwrap();
+        fs::write(folder.join(format!("{name}.cs")), source).unwrap();
+    }
+
+    #[test]
+    fn loads_projects_in_graphlib_order_and_hashes_all_inputs() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        make_project(root, "B", &["A"], "class B {}\n");
+        make_project(root, "C", &[], "class C {}\n");
+        make_project(root, "A", &[], "class A {}\n");
+        fs::write(
+            root.join("Sample.slnx"),
+            "<Solution><Project Path=\"B/B.csproj\"/><Project Path=\"C/C.csproj\"/><Project Path=\"A/A.csproj\"/></Solution>",
+        )
+        .unwrap();
+
+        let (projects, before) = load(root).unwrap();
+        let names = projects
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|project| project["Name"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(names, ["C", "A", "B"]);
+        assert!(projects[0]["Files"][0].as_str().unwrap().starts_with('/'));
+        assert_eq!(projects[2]["References"][0], "A");
+        assert!(before.contains_key("Sample.slnx"));
+        assert!(before.contains_key("A/A.csproj"));
+        assert!(before.contains_key("B/B.cs"));
+        assert_eq!(inventory(root).unwrap(), before);
+    }
+
+    #[test]
+    fn rejects_duplicate_solution_manifests_and_cycles() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        make_project(root, "A", &["B"], "class A {}\n");
+        make_project(root, "B", &["A"], "class B {}\n");
+        let solution =
+            "<Solution><Project Path=\"A/A.csproj\"/><Project Path=\"B/B.csproj\"/></Solution>";
+        fs::write(root.join("One.slnx"), solution).unwrap();
+        assert!(load(root).is_err());
+        fs::write(root.join("Two.slnx"), solution).unwrap();
+        assert!(load(root).is_err());
+    }
+
+    #[test]
+    fn rejects_manifest_declarations_and_unsupported_project_items() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        make_project(root, "A", &[], "class A {}\n");
+        fs::write(
+            root.join("Sample.slnx"),
+            "<!DOCTYPE Solution><Solution><Project Path=\"A/A.csproj\"/></Solution>",
+        )
+        .unwrap();
+        assert!(load(root).is_err());
+
+        fs::write(
+            root.join("Sample.slnx"),
+            "<Solution><Project Path=\"A/A.csproj\"/></Solution>",
+        )
+        .unwrap();
+        fs::write(
+            root.join("A/A.csproj"),
+            "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup><ItemGroup><PackageReference Include=\"x\" /></ItemGroup></Project>",
+        )
+        .unwrap();
+        assert!(load(root).is_err());
+    }
+}

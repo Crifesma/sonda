@@ -66,6 +66,7 @@ pub(crate) fn session(home: &Path, root: &Path, bounded: bool) -> Result<u8> {
             &[],
             crate::ScanOptions {
                 graph: false,
+                semantic: false,
                 bounded,
                 cache: Some(scope.path()),
             },

@@ -321,3 +321,38 @@ Use the existing interactive mode for low-latency work when aggregate RSS
 is not constrained. The default parallel path is not covered by the 256
 MiB observation. The synthetic matrix uses short paths and small source
 files; do not extrapolate to arbitrary project sizes or platforms.
+
+### M3d.7a — Rust supervisor
+
+The preview CLI now owns manifest validation, inventory, process lifetime,
+graph publication, diagnostic reconciliation and graph queries. No Python
+interpreter is needed for this path. The worker is still .NET 10, not a
+Rust reimplementation of Roslyn. Python remains a test oracle.
+
+Use the matching local M3 build described above and a private absolute
+QUALITY_HOME with the verified core pack installed. From this directory,
+set SDK_DIR, REF_DIR and ASP_REF_DIR to the trusted .NET 10 SDK and the
+matching net10.0 reference directories. With dotnet, jq and shasum on PATH:
+
+```sh
+bash roslyn/install-local.sh
+"$QUALITY_BIN" scan "$ROOT" --semantic
+"$QUALITY_BIN" relations impact PriceCatalog --root "$ROOT" --snapshot "$RUN/semantic-graph.json"
+```
+
+The installer builds only the two reviewed worker source files, never the
+target solution. It requires a fresh roslyn directory and records absolute
+paths and the worker digest under QUALITY_HOME. This is local trust, not
+publisher signing. Keep the SDK, private home and toolchain under the same
+trusted account. No downloads or project scripts are needed during a scan.
+Rust XML parsing uses roxmltree 0.20.0 (MIT OR Apache-2.0).
+
+Use only the existing explicit .slnx subset: sibling SDK libraries, net10.0,
+flat C# files, direct ProjectReference items and optional ASP.NET Core
+FrameworkReference. No general MSBuild evaluation, NuGet restoration or
+dynamic imports. The compiler runs before native parsing, checks the full
+project inventory and cannot silently turn failure into a clean result.
+The immutable run directory holds SUMMARY.md, SEMANTIC.md, result.json,
+semantic-graph.json and diagnostics.json. Native gate and compiler errors
+remain distinct. A missing-coverage gate is incomplete even for clean code.
+Relations supports consumers, dependencies, implementations and impact.
