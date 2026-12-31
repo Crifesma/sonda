@@ -251,11 +251,18 @@ pub(super) fn resolve(files: &HashMap<String, Facts>, paths: &[String], out: &mu
     }
     let inventory = paths.iter().cloned().collect::<HashSet<_>>();
     for (path, facts) in files {
+        // Evidence is valid only for this inventory and this importer.
+        // Cache misses too, but never persist them across edits.
+        let mut linked = HashMap::new();
         for usage in &facts.uses {
             let Some(Some((module, original))) = facts.imports.get(&usage.name) else {
                 continue;
             };
-            let Some(actual) = follow(files, &inventory, path, module, original) else {
+            let Some(actual) = linked
+                .entry((module, original))
+                .or_insert_with(|| follow(files, &inventory, path, module, original))
+                .as_ref()
+            else {
                 continue;
             };
             if usage.call == actual.callable

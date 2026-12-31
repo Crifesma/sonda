@@ -129,3 +129,15 @@ All native findings and 4309 graph edges were unchanged. Of 449 S4325
 labels, two match. Outstanding postfix cases: 103 binding, 95 call and
 64 member/expression. Do not assume DOM queries or callbacks always
 produce non-null values, or infer loose mode from missing configuration.
+
+### M3k.6 installed replay
+
+M3k.1 and M3k.6 both match 845 of 1531 mapped Sonar occurrences across
+the pinned Pinia, Zustand, React Hook Form and Element Plus exports.
+340 extra, 686 missed, 71.31% relative precision and 55.19% relative
+recall. The supplemental coordinate multisets, native fields and 4309
+edges compared equal. S4325 still matches 2/449. In particular, knowing
+a zero-argument function returns a literal does not prove that a DOM
+query, external library call or deferred assignment cannot be null.
+The new controls demonstrate behavior, not increased recall on these
+exports. These are frozen reference labels, not fresh remote analyses.

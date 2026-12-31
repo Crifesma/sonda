@@ -978,3 +978,33 @@ through the graph resolver without requiring graph publication. Reject
 default exports, type-only edges, cycles, stale or ambiguous providers
 and incompatible call shapes. Tests swap function/constant/nullable
 providers behind an alias. No coordinate change on pinned exports.
+
+### M3k.6 — Reuse semantic resolutions within each importer snapshot
+
+Memoize relative symbol resolutions and misses per importer in a single
+publication. Keep disk caching limited to versioned per-file facts; never
+persist a decision about another module. Installed controls cover provider
+edit, removal, restoration, config override, cycle and duplicate prevention.
+[Four-export results](compat/web/scorecard.md#m3k6-installed-replay):
+845 matched, 340 extra, 686 missed. No measured recall gain.
+
+Six alternating installed trials, 593 web files and 624 edges. Median ms:
+
+| Scenario | M3k.1 | M3k.6 |
+|---|---:|---:|
+| Cold | 4920.20 | 4920.55 |
+| Unchanged | 517.15 | 520.70 |
+| Edit | 822.70 | 829.35 |
+| Full edit | 5241.80 | 5250.45 |
+| Restore | 824.70 | 831.60 |
+
+All medians slightly higher (under 0.84%); observed ranges overlap.
+No claim of zero overhead. Peak sampled including harness across both
+versions: 151.98 MiB. Warm/edit/restore reused 593/592/593 entries.
+
+Private offline .NET control, three fresh homes with preinstalled packs
+and dependencies: cold 32.684/32.434/32.391 s, warm 346/341/336 ms,
+peak sampled 252.48 MiB (not a cap). All six matched the native reference
+and ordered semantic results after generated filename normalization
+(16231 edges). Target remains red, 3065 issues and five report warnings;
+the fork gates are separate.

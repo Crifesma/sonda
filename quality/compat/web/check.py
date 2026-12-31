@@ -156,6 +156,41 @@ def incremental(root):
     assert review()["reused"] == 0
 
 
+def linked_cache(root):
+    provider = root / "price.ts"
+    bridge = root / "index.ts"
+    source = "export function price(){return 42;}"
+    provider.write_text(source)
+    bridge.write_text("export {price as rate} from './price';")
+    (root / "consumer.ts").write_text(
+        "import {rate as read} from './index';\n"
+        "const a=read() as number;\nconst b=read()!;\nconst c=read() as string;")
+
+    def verify(reused, *lines):
+        review = scan(root, "web")[1]["quality"]["web"]
+        assert review["reused"] == reused, review["reused"]
+        assert sorted(f["line"] for f in review["findings"]) == sorted(lines), review["findings"]
+
+    verify(0, 2, 3)
+    verify(3, 2, 3)
+    provider.write_text("export function price(){return 'value';}")
+    verify(2, 3, 4)
+    provider.write_text("export function price():number|null{return 42;}")
+    verify(2)
+    config = root / "tsconfig.json"
+    config.write_text('{"compilerOptions":{"strict":false}}')
+    verify(3, 3)
+    provider.write_text(source)
+    verify(3, 2, 3)
+    config.unlink()
+    provider.unlink()
+    verify(2)
+    provider.write_text(source)
+    verify(3, 2, 3)
+    bridge.write_text("export {rate} from './index';")
+    verify(2)
+
+
 def semantic_cache(root):
     component = root / "Widget.tsx"
     model = root / "model.ts"
@@ -222,6 +257,6 @@ def null_config(root):
 
 
 if __name__ == "__main__":
-    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config, semantic_cache):
+    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config, semantic_cache, linked_cache):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))
