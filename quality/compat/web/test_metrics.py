@@ -100,6 +100,15 @@ class CompareIssuesTests(unittest.TestCase):
         self.assertEqual(result["unmapped_reference"], {"typescript:S901": 1})
         self.assertEqual(result["compared"][ASSERTION]["tp"], 1)
 
+    def test_profile_gaps_and_unpaired_locations_remain_visible(self):
+        result = compare_issues(
+            [issue(APP, "js/function-nesting", 5), issue(APP, "js/function-nesting", 6)],
+            [issue(APP, "typescript:S2004", 5), issue(APP, "typescript:S7781", 7)],
+        )
+        self.assertEqual(result["js/function-nesting"]["tp"], 1)
+        self.assertEqual(result["js/function-nesting"]["fp"], 1)
+        self.assertEqual(result["js/replace-all"]["fn"], 1)
+
     def test_malformed_issue_is_rejected(self):
         with self.assertRaises(ValueError):
             compare_issues([{"path": SOURCE, "rule": RULE}], [])

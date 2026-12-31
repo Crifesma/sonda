@@ -741,3 +741,10 @@ Original exports remain at 1/28 S4325 with zero extras. Disposable copies
 with explicit loose semantics match 9/17 Pinia and 4/11 Zustand, with 9+4
 additional locations. This counterfactual is NOT the default score; reference
 settings are unknown. Full type/call resolution and parity remain open.
+
+### M3h.5 — expanded paired scoring
+
+[Per-rule scorecard](compat/web/scorecard.md): 25 additional catalog pairs.
+Holding the expanded mapping constant moves matched locations from 107 to
+130 of 166 (64.46% → 78.31% recall); 140 → 141 additional predictions.
+Do not conflate mapping coverage, agreement and verified accuracy.
