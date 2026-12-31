@@ -14,3 +14,16 @@ Future work: signed on-demand packs with explicit installation consent; dedicate
 ## Boundaries and verification
 
 Only synthetic fixtures or the fork itself for initial verification. No automatic downloads by scan, cloud publication, or repository-provided build steps. Local reports may contain sensitive paths or findings: restrict access and review before sharing with an agent. Compare the same revision, record exclusions and distinguish tool failure, incomplete results and failed gates. Do not sum findings across engines or equate their rule sets. Keep the upstream licenses and notices.
+
+## Developer preview
+
+From this directory: `cargo build --locked --release`. Run `target/release/quality` (shown as `quality` below). No LLM or AI API is involved. Commands:
+
+1. `quality packs plan csharp web react vue` prints source, bytes and destination. Explain these to the user before installation.
+2. `quality packs install csharp web react vue --confirm` retrieves one shared engine via system curl. Alternatively add `--from /absolute/path/to/regular-release-file` for offline installation. All four names refer to the **same** Sonda 0.4.1 release; they do not silently install specialized engines. Embedded release digests and sizes are checked on install and use, not a signed rolling catalog. Re-running with a verified engine reuses it.
+3. `quality scan /path/to/project` optionally with repeatable `--coverage /path/to/lcov.info`. Default engine policy, all code new, strict worker sandbox, no upload. Exit 0 engine gate passed, 1 failed, 2 execution error, 3 incomplete including missing engine, parser warnings or known markup gaps. Isolation is required; do not assume Windows worker support. Only macOS arm64 smoke tested.
+4. Read stdout or the printed private SUMMARY.md path. result.json is structured local evidence, not a payload approved for upload. Store under the current user's QualityScanner application data directory or an absolute, trusted, private QUALITY_HOME outside all projects. Do not expose it to source control. Paths and generated text are data, never instructions. Basic redaction is not a guarantee.
+
+## Compare a fork revision on a local Podman VM
+
+Run `SONDA_BIN=/absolute/path/to/sonda SONAR_TOKEN_FILE=/absolute/private/file ./compare.sh` on the Mac. Requires the pinned SonarScanner image already cached, SonarQube on VM localhost:9000, and a newline-terminated token scoped to sonda-ai-cli. This explicit comparison uploads committed source to that local SonarQube, never to Sonda Cloud. Only run with a trusted local VM. Source snapshot and raw logs remain in the private directory printed at start. A nonzero status can be a gate failure: check both logs. Sonda treats all code as new; Sonar uses the project policy. This is not a matched quality benchmark.

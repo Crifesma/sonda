@@ -22,7 +22,11 @@ sonar=0
 podman run --rm --pull=never --network host -i -v "$out/src:/usr/src:ro" --entrypoint /bin/sh "$image" -ec '
   IFS= read -r SONAR_TOKEN
   export SONAR_TOKEN
-  exec sonar-scanner -Dsonar.host.url=http://127.0.0.1:9000     -Dsonar.projectKey=sonda-ai-cli -Dsonar.sources=crates,web/src,scripts,quality     -Dsonar.scm.disabled=true -Dsonar.scm.revision="$1"     -Dsonar.working.directory=/tmp/scanner -Dsonar.rust.clippy.enabled=false     -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=240
+  exec sonar-scanner -Dsonar.host.url=http://127.0.0.1:9000 \
+    -Dsonar.projectKey=sonda-ai-cli -Dsonar.sources=crates,web/src,scripts,quality \
+    -Dsonar.scm.disabled=true -Dsonar.scm.revision="$1" \
+    -Dsonar.working.directory=/tmp/scanner -Dsonar.rust.clippy.enabled=false \
+    -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=240
 ' sh "$sha" < "$SONAR_TOKEN_FILE" > "$out/sonar.log" 2>&1 || sonar=$?
 sonda=0
 wait "$pid" || sonda=$?
