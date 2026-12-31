@@ -1,5 +1,5 @@
 #!/bin/bash
-# Local Podman machine only. Compare committed sources, never the working tree.
+# Local mixed scanner only. Compare committed sources, never the working tree.
 set -eu
 set -o pipefail
 umask 077
@@ -19,22 +19,32 @@ git archive "$sha" web/tsconfig.json web/tsconfig.app.json web/tsconfig.node.jso
   cd "$out/src/web"
   npm exec --offline --yes --ignore-scripts --package=pnpm@12.16.1 -- pnpm install --offline --frozen-lockfile --ignore-scripts
 ) >"$out/install.log" 2>&1
+cov=${QUALITY_COVERAGE_DIR:?Set a private coverage directory for this revision}
+test "$(cat "$cov/revision")" = "$sha"
+git archive "$sha" web/.oxlintrc.json web/vitest.config.ts web/vite.config.ts web/index.html | tar -x -C "$out/src"
+(
+  cd "$out/src/web"
+  node_modules/.bin/tsc -b
+  node_modules/.bin/oxlint --deny-warnings src
+  node_modules/.bin/vitest run --coverage
+) >"$out/tests.log" 2>&1
+# Keep all generated test outputs separate from the unchanged source export.
+mkdir "$out/inputs"
+mv "$out/src/web/coverage" "$out/inputs/coverage"
+mv "$out/src/web/"{vitest.config.ts,vite.config.ts,.oxlintrc.json,index.html} "$out/inputs/"
+mkdir "$out/src/reports"
+cp "$out/inputs/coverage/lcov.info" "$out/src/reports/web.info"
+for report in rust.info types.info py.info python.xml semantic.xml; do
+    test -s "$cov/$report"
+    cp "$cov/$report" "$out/src/reports/"
+done
+
 # Analyze both engines over the same exported directories without Git credentials.
-# Main scope includes tests. No build scripts, coverage or Rust clippy are run.
-image=docker.io/sonarsource/sonar-scanner-cli@sha256:a429d20d22c8d97b9a10ea5585f1c56d2a54796f0ae3da06c7a1a49eec78e6c2
-"$SONDA_BIN" scan "$out/src" --jobs 3 --sandbox require --new-code none --no-baseline --format json --output "$out/sonda.json" >"$out/sonda.log" 2>&1 &
+# Main scope includes tests. Real coverage imported; no Rust Clippy during scan.
+"$SONDA_BIN" scan "$out/src" --jobs 3 --sandbox require --new-code none --no-baseline --coverage "$out/src/reports/web.info" --coverage "$out/src/reports/types.info" --coverage "$out/src/reports/rust.info" --coverage "$out/src/reports/py.info" --format json --output "$out/sonda.json" >"$out/sonda.log" 2>&1 &
 pid=$!
 sonar=0
-podman run --rm --pull=never --network host -i -v "$out/src:/usr/src:ro" --entrypoint /bin/sh "$image" -ec '
-  IFS= read -r SONAR_TOKEN
-  export SONAR_TOKEN
-  exec sonar-scanner -Dsonar.host.url=http://127.0.0.1:9000 \
-    -Dsonar.projectKey=sonda-ai-cli -Dsonar.sources=crates,web/src,scripts,quality \
-    -Dsonar.typescript.tsconfigPaths=web/tsconfig.app.json -Dsonar.sourceEncoding=UTF-8 \
-    -Dsonar.scm.disabled=true -Dsonar.scm.revision="$1" \
-    -Dsonar.working.directory=/tmp/scanner -Dsonar.rust.clippy.enabled=false \
-    -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=240
-' sh "$sha" < "$SONAR_TOKEN_FILE" > "$out/sonar.log" 2>&1 || sonar=$?
+bash quality/compat/csharp14/roslyn/review-dotnet.sh "$out" > "$out/sonar.log" 2>&1 || sonar=$?
 sonda=0
 wait "$pid" || sonda=$?
 printf 'revision=%s\nsonda_exit=%d\nsonar_exit=%d\n' "$sha" "$sonda" "$sonar" | tee "$out/status"

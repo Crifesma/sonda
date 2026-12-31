@@ -49,7 +49,8 @@ class Parity(unittest.TestCase):
         # A size/mtime cache would miss the valid-to-invalid API edit.
         path = self.root / fixture.EDITS["api"][0]
         before = path.stat()
-        fixture.mutate(self.root, "api")
+        path.write_bytes(path.read_bytes().replace(b"GetPrice", b"GetValue"))
+        self.assertEqual(before.st_size, path.stat().st_size)
         os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns))
         self.assertEqual(len(self.compare("same size and mtime", ["CS1061"])["rebuilt"]), 2)
         retired = self.compare("unchanged invalid", ["CS1061"])

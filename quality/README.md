@@ -28,7 +28,14 @@ From this directory: `cargo build --locked --release`. Run `target/release/quali
 
 ## Compare a fork revision on a local Podman VM
 
-Run `SONDA_BIN=/absolute/path/to/sonda SONAR_TOKEN_FILE=/absolute/private/file ./compare.sh` on the Mac. Requires the pinned SonarScanner image already cached, SonarQube on VM localhost:9000, and a newline-terminated token scoped to sonda-ai-cli. This explicit comparison uploads committed source to that local SonarQube, never to Sonda Cloud. Only run with a trusted local VM. Source snapshot and raw logs remain in the private directory printed at start. A nonzero status can be a gate failure: check both logs. Sonda treats all code as new; Sonar uses the project policy. This is not a matched quality benchmark.
+Run `SONDA_BIN=/absolute/path/to/sonda SONAR_TOKEN_FILE=/absolute/private/file ./compare.sh` on the Mac. Requires [SonarScanner for .NET](compat/csharp14/README.md#m3d5a--local-mixed-sonar-review)
+on PATH, a trusted checkout, offline web dependencies, SonarQube on localhost:9000
+and a private token file scoped to sonda-ai-cli. Export QUALITY_COVERAGE_DIR
+pointing to a private directory with revision (full HEAD hash), rust.info,
+types.info, py.info (combined Python LCOV), python.xml and semantic.xml
+(Cobertura, source /usr/src) from the same sources. The script runs web checks
+and the mixed .NET build. Missing inputs fail rather than silently switching
+back to a scan without C#. This explicit comparison uploads committed source to that local SonarQube, never to Sonda Cloud. Only run with a trusted local VM. Source snapshot and raw logs remain in the private directory printed at start. A nonzero status can be a gate failure: check both logs. Sonda treats all code as new; Sonar uses the project policy. This is not a matched quality benchmark.
 
 ## Optional relationship graph
 
@@ -121,7 +128,7 @@ The private result.json conforms to [result-v1.json](schema/result-v1.json). Use
 | 2 | Invalid invocation or execution error; do not assume a report |
 | 3 | Incomplete, including missing engine (guidance only), warnings or required missing data |
 
-No installation or network fallback during scan. A clean scan after edits is the reference until M3 incremental mode is verified. CLI help and Markdown are Spanish. Tests use a synthetic seven-issue fixture, not customer code.
+No installation or network fallback during scan. A clean scan remains the reference for incremental comparisons. CLI help and Markdown are Spanish. Tests use a synthetic seven-issue fixture, not customer code.
 
 ### M2: local package lifecycle
 
@@ -133,3 +140,21 @@ This preview pins the [local catalog](catalog/local-v1.json) to revision 1. The 
 - `quality packs list` reports installed state. To repair or refresh the pinned artifacts, repeat plan and use `quality packs update NAME --plan PLAN_DIGEST --confirm`. This alias does not contact a rolling registry. `quality packs remove react --confirm` removes only that verified policy. Remove dependent overlays before web. The shared engine is never removed by this command.
 - Writes are atomic per artifact, not one transaction across a set. A partial installation cannot enable an incomplete requested set. Use only a trusted, private QUALITY_HOME outside all source trees. The CLI verifies on every scan; it does not protect against a malicious local account controlling the executable.
 - Reproduce the two-project offline smoke test with absolute QUALITY_BIN and SONDA_BIN paths and `bash compat/packs/check.sh "$(mktemp -d)"` from this directory. It uses a disposable home and no download tools.
+
+
+## Opt-in native incremental analysis
+
+Run `quality scan ROOT --incremental` for a trusted project. First use writes
+file facts, diagnostics and token data below the private QualityScanner data
+directory in incremental-v1, **not** in ROOT. Treat this as sensitive local
+data. Use a private QUALITY_HOME for temporary analyses. A writer lock prevents
+concurrent pruning; contention uses a full scan. Omit the flag to bypass reuse.
+The cache is isolated by canonical project and signed catalog fingerprint;
+the engine also checks path, language, content, template and configuration.
+The latest scan prunes obsolete file entries in its namespace, not old project
+namespaces. Cross-file passes, hotspot review, optional graph and gates are
+recomputed. No trusted cache sharing between users or workspaces.
+
+For the optional .NET session use `quality-semantic session ROOT --incremental`
+with the updated QUALITY_BIN. Type scan and Enter per request. EOF closes
+Roslyn; the native file cache persists. Without the flag only Roslyn reuses work.

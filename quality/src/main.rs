@@ -5,6 +5,7 @@ mod dispatch;
 mod dispatch_bench;
 mod graph;
 mod hotspots;
+mod incremental;
 mod markdown;
 mod matcher;
 mod packs;
@@ -81,6 +82,9 @@ enum Action {
         /// Crea un índice SQLite aparte para esta revisión
         #[arg(long)]
         graph: bool,
+        /// Reutiliza resultados por archivo en una caché privada local
+        #[arg(long)]
+        incremental: bool,
     },
     /// Consulta el índice histórico sin cargar el proyecto
     Graph {
@@ -180,11 +184,16 @@ fn provision(home: &Path, names: &[String], base: &str) -> Result<Option<Provisi
     Ok(Some((engine, policy, selected)))
 }
 
+struct ScanOptions {
+    graph: bool,
+    incremental: bool,
+}
+
 fn scan(
     home: &Path,
     root: &Path,
     coverage: &[PathBuf],
-    with_graph: bool,
+    options: ScanOptions,
     profile: Profile,
     rules: dispatch::Mode,
     pack: &[String],
@@ -252,6 +261,11 @@ fn scan(
     }
     // Walk metadata while the isolated engine scans; keep file contents
     // restricted to the hash-verified inventory returned by that engine.
+    let cache_lock = if options.incremental {
+        incremental::configure(&mut cmd, home, &root)?
+    } else {
+        None
+    };
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -259,6 +273,7 @@ fn scan(
         .spawn()?;
     let gaps = limitations(&root);
     let status = child.wait()?;
+    drop(cache_lock);
     ensure!(
         matches!(status.code(), Some(0 | 1)) && json.is_file(),
         "No se pudo completar la ejecución aislada del motor ({})",
@@ -293,7 +308,7 @@ fn scan(
             selected.join(", ")
         ));
     }
-    if with_graph {
+    if options.graph {
         let db = run.path().join("graph.sqlite");
         match graph::build(&root,&report,&db) {
             Ok(count)=>md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n")),
@@ -331,10 +346,19 @@ fn execute() -> Result<u8> {
             root,
             coverage,
             graph,
+            incremental,
             profile,
             rules,
             pack,
-        } => scan(&home, &root, &coverage, graph, profile, rules, &pack),
+        } => scan(
+            &home,
+            &root,
+            &coverage,
+            ScanOptions { graph, incremental },
+            profile,
+            rules,
+            &pack,
+        ),
         Action::Graph {
             analysis,
             symbol,

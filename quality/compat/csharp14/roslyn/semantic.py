@@ -81,9 +81,9 @@ def semantic_pass(session, root):
     return before, reply, inventory(root)
 
 
-def parallel(pool, session, root):
+def parallel(pool, session, root, incremental=False):
     semantic = pool.submit(semantic_pass, session, root)
-    result = native_scan(root)
+    result = native_scan(root, incremental)
     before, reply, after = semantic.result()
     summary, directory = save(after, before, result, reply)
     return (result[0], fields(result[1])), reply, summary, directory
@@ -97,13 +97,13 @@ def analyze(root, command):
         return result[0] or int(bool(reply["errors"]))
 
 
-def interactive(root):
+def interactive(root, incremental):
     status = 0
     with closing(GraphSession(worker_command())) as session, ThreadPoolExecutor(max_workers=1) as pool:
         for line in sys.stdin:
             if line.strip() != "scan":
                 raise ValueError("Se esperaba scan")
-            result, reply, summary, directory = parallel(pool, session, root)
+            result, reply, summary, directory = parallel(pool, session, root, incremental)
             status = result[0] or int(bool(reply["errors"]))
             print(summary)
             print(f"- Proyectos recompilados: {len(reply['rebuilt'])} · archivos procesados: {reply['parsed']}")
@@ -130,7 +130,9 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     scan = sub.add_parser("scan")
     scan.add_argument("root", type=Path)
-    sub.add_parser("session").add_argument("root", type=Path)
+    session = sub.add_parser("session")
+    session.add_argument("root", type=Path)
+    session.add_argument("--incremental", action="store_true", help="Usar caché privada del motor nativo")
     graph = sub.add_parser("graph")
     graph.add_argument("query", choices=QUERIES)
     graph.add_argument("symbol")
@@ -142,7 +144,7 @@ def main():
     if args.action == "graph":
         return render(args)
     if args.action == "session":
-        return interactive(args.root.resolve(strict=True))
+        return interactive(args.root.resolve(strict=True), args.incremental)
     return analyze(args.root.resolve(strict=True), worker_command())
 
 

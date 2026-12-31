@@ -78,8 +78,11 @@ def controls(process):
             request(process, folder, errors)
 
 
-def native_scan(folder):
-    result = subprocess.run([os.environ["QUALITY_BIN"], "scan", folder],
+def native_scan(folder, incremental=False):
+    command = [os.environ["QUALITY_BIN"], "scan", folder]
+    if incremental:
+        command.append("--incremental")
+    result = subprocess.run(command,
                             capture_output=True, text=True, timeout=120, check=False)
     return read_report(folder, result.returncode, result.stderr)
 

@@ -122,3 +122,32 @@ replaces the language-blind CLI invocation for local dual validation.
 Explicitly include mixed sources and compile the three C# files from HEAD.
 Keep runtime packaging separate. Check the gate and language inventory on
 every revision; analyzer execution does not imply C# test coverage.
+
+### HU-SONDA-004 / M3d.5b — [native file reuse](README.md#opt-in-native-incremental-analysis)
+
+M3d.5a at 1a95932: mixed scan imported Roslyn (310 C# NCLOC across three
+files) alongside Rust, Python and web; S2638 fixed, both gates clean.
+The comparison script now calls the mixed workflow and requires coverage
+inputs. No C# test coverage inferred.
+
+Use the engine's existing file-fact cache, keyed additionally by trusted
+project/catalog, not a second parser cache. Recompute global passes.
+`check_native.py` uses QUALITY_BIN and SONDA_BIN (M3 build), checking
+reuse, mutations, move, deletion and hotspot add/remove. Corrected the older
+same-length semantic test: GetCost was one character shorter than GetPrice.
+
+Mac arm64, synthetic .NET 10, one source edit per pair. Native: after one
+initial pair, alternate order for 20 pairs; all other token entries retained.
+Integrated: 20 pairs including first use, rotate three projects. Times in ms.
+
+| Scope | Full median / p95 | Incremental median / p95 |
+|---|---:|---:|
+| Rust CLI, 4 files | 351.93 / 493.84 | 343.42 / 407.42 |
+| Rust CLI, 200 files | 411.29 / 417.18 | 368.53 / 371.63 |
+| CLI with Roslyn session, 200 files | 417.91 / 422.54 | 368.68 / 374.16 |
+
+No report/gate mismatch in measured pairs. Initial cache population can cost
+more (200 files: 448.79 → 469.96 native, 455.36 → 490.64 integrated).
+Sampled warm session tree RSS reached 166.1 MiB, not a guaranteed ceiling.
+Keep opt-in. Remaining: reduce cold latency and test larger trusted solutions,
+cache lifecycle across projects, and Windows/Linux before default rollout.
