@@ -36,7 +36,7 @@ function collectSources(root) {
     }
   };
   visit(root);
-  return files.sort();
+  return files.sort((a, b) => a.localeCompare(b));
 }
 
 function inputs() {
@@ -87,7 +87,7 @@ function main() {
   };
 
   const host = isolatedHost(ts, options, root, rootFileSet, compilerLibRoot);
-  return inspect(ts, mode, root, rootFiles, host, options);
+  inspect(ts, mode, root, rootFiles, host, options);
 }
 
 function isolatedHost(ts, options, root, rootFileSet, compilerLibRoot) {
@@ -206,5 +206,5 @@ function inspect(ts, mode, root, rootFiles, host, options) {
 try {
   main();
 } catch (error) {
-  fail(error && error.message ? error.message : String(error));
+  fail(error?.message ?? String(error));
 }
