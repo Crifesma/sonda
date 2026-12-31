@@ -290,3 +290,16 @@ Open: resolve target-specific reference packs and approved offline dependency
 assets, model shared build inputs, and validate complete ASP.NET/EF and
 test-project semantics. Do not count native-only results as semantic parity
 or a guaranteed memory ceiling. M3 web and M4/M5 remain separate.
+
+### HU-SONDA-004 / M3d.10a — cold C# member analysis
+
+Profile-driven change: index qualified member uses and property writes
+lazily per class. Retain outer-scope lookup, declaration shadowing,
+overload checks, word boundaries, ordering, the two-worker sandbox and
+the existing cache policy. The index borrows one file only. No shortcut
+for a warm cache, no rule removed. Rebuild both engine and signed local
+catalog with the existing [preview recipe](compat/csharp14/README.md).
+Compare cold and unchanged scans on the same private tree; require
+identical findings, metrics, inventory, native gate and original skip
+warnings. Private results stay outside the fork. This optimization does
+not resolve missing compiler inputs or imply complete .NET semantics.

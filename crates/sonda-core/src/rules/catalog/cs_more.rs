@@ -12,6 +12,10 @@ use super::java_more::is_routable_ipv4;
 use super::java_security::text;
 use super::java_smells::count_word;
 use super::prelude::*;
+use std::{
+    cell::OnceCell,
+    collections::{HashMap, HashSet},
+};
 
 /// Rules that are off unless `rules.enabled` lists them (see
 /// `catalog::OFF_BY_DEFAULT`).
@@ -1401,6 +1405,8 @@ fn unused_private_members<'t>(m: &crate::semantic::Model<'t>, src: &[u8]) -> Vec
 
 fn unused_members_of<'t>(class: Node<'t>, scope: Node<'t>, src: &[u8], found: &mut Vec<Node<'t>>) {
     let ctx = MemberScope {
+        usage: OnceCell::new(),
+        src,
         scope,
         whole: text(scope, src),
         nested_private: class.id() != scope.id()
@@ -1422,7 +1428,7 @@ fn unused_members_of<'t>(class: Node<'t>, scope: Node<'t>, src: &[u8], found: &m
             "method_declaration" if private => {
                 if let Some(name) = member.child_by_field_name("name")
                     && !matches!(text(name, src), b"Main" | b"Deconstruct")
-                    && method_unused(member, class, scope, ctx.whole, src)
+                    && method_unused(member, class, &ctx, src)
                 {
                     found.push(name);
                 }
@@ -1447,6 +1453,8 @@ fn unused_members_of<'t>(class: Node<'t>, scope: Node<'t>, src: &[u8], found: &m
 /// A class whose members `unused_members_of` checks, and where they could
 /// be used.
 struct MemberScope<'t, 's> {
+    usage: OnceCell<Usage<'s>>,
+    src: &'s [u8],
     scope: Node<'t>,
     /// The scope's text.
     whole: &'s [u8],
@@ -1479,9 +1487,7 @@ fn unused_fields<'t>(
     for d in declarators(member) {
         if let Some(name) = d.child_by_field_name("name") {
             let n = text(name, src);
-            if count_word(ctx.whole, n) - qualified_by_other_type(ctx.scope, n, ctx.class_name, src)
-                == 1
-            {
+            if count_word(ctx.whole, n) - ctx.other(n) == 1 {
                 found.push(name);
             }
         }
@@ -1510,7 +1516,7 @@ fn unused_property<'t>(
                     .is_some_and(|k| text(k, src) == b"set")
         })?;
     ((private || cs_has_modifier(setter, "private", src))
-        && !assigned_in(ctx.scope, text(name, src), src))
+        && !ctx.usage().writes.contains(text(name, src)))
     .then_some(setter)
 }
 
@@ -1529,51 +1535,36 @@ fn unused_nested_type<'t>(
     (count_word(ctx.whole, text(name, src)) == 1 + constructors).then_some(name)
 }
 
-/// Whether anything in `scope` assigns to `name`: `name = x`, `x.name = y`,
-/// `name++`, an object initializer's `name = x`, `out name`.
-fn assigned_in(scope: Node, name: &[u8], src: &[u8]) -> bool {
-    let mut stack = vec![scope];
-    while let Some(n) = stack.pop() {
-        if n.kind() == "identifier" && text(n, src) == name {
-            let mut target = n;
-            if let Some(p) = n
-                .parent()
-                .filter(|p| p.kind() == "member_access_expression")
-                && p.child_by_field_name("name") == Some(n)
-            {
-                target = p;
-            }
-            let writes = target.parent().is_some_and(|p| match p.kind() {
-                "assignment_expression" => p.child_by_field_name("left") == Some(target),
-                "postfix_unary_expression" | "prefix_unary_expression" => {
-                    let t = text(p, src);
-                    t.starts_with(b"++")
-                        || t.starts_with(b"--")
-                        || t.ends_with(b"++")
-                        || t.ends_with(b"--")
-                }
-                "argument" => p
-                    .children(&mut p.walk())
-                    .any(|c| matches!(c.kind(), "out" | "ref")),
-                _ => false,
-            });
-            if writes {
-                return true;
-            }
-        }
-        stack.extend(n.named_children(&mut n.walk()));
+/// Assignment, increment or a ref/out argument, including qualified targets.
+fn is_write(n: Node, src: &[u8]) -> bool {
+    let mut target = n;
+    if let Some(p) = n
+        .parent()
+        .filter(|p| p.kind() == "member_access_expression")
+        && p.child_by_field_name("name") == Some(n)
+    {
+        target = p;
     }
-    false
+    target.parent().is_some_and(|p| match p.kind() {
+        "assignment_expression" => p.child_by_field_name("left") == Some(target),
+        "postfix_unary_expression" | "prefix_unary_expression" => {
+            let t = text(p, src);
+            t.starts_with(b"++") || t.starts_with(b"--") || t.ends_with(b"++") || t.ends_with(b"--")
+        }
+        "argument" => p
+            .children(&mut p.walk())
+            .any(|c| matches!(c.kind(), "out" | "ref")),
+        _ => false,
+    })
 }
 
 /// Whether a private method is unused: no mention of its name besides its
 /// declarations, other types' members of that name, and calls whose
 /// argument count fits only another overload (measured on SonarQube 26.7).
-fn method_unused(method: Node, class: Node, scope: Node, whole: &[u8], src: &[u8]) -> bool {
+fn method_unused(method: Node, class: Node, ctx: &MemberScope, src: &[u8]) -> bool {
     let Some(name) = method.child_by_field_name("name").map(|n| text(n, src)) else {
         return false;
     };
-    let class_name = class.child_by_field_name("name").map(|n| text(n, src));
     let overloads: Vec<Node> = members(class)
         .into_iter()
         .filter(|m| {
@@ -1582,12 +1573,12 @@ fn method_unused(method: Node, class: Node, scope: Node, whole: &[u8], src: &[u8
                     .is_some_and(|n| text(n, src) == name)
         })
         .collect();
-    let mut uses = count_word(whole, name)
-        .saturating_sub(qualified_by_other_type(scope, name, class_name, src))
+    let mut uses = count_word(ctx.whole, name)
+        .saturating_sub(ctx.other(name))
         .saturating_sub(overloads.len());
     if overloads.len() > 1 {
         let (min, max) = arity(method, src);
-        let mut stack = vec![scope];
+        let mut stack = vec![ctx.scope];
         while let Some(n) = stack.pop() {
             if n.kind() == "invocation_expression"
                 && n.child_by_field_name("function").is_some_and(|f| {
@@ -1637,43 +1628,64 @@ fn arity(method: Node, src: &[u8]) -> (usize, usize) {
     (required, if variadic { usize::MAX } else { list.len() })
 }
 
-/// Mentions of `name` as another type's member, `Cleaner.ReplaceEntities`:
-/// qualified by a capitalized name that isn't this type's nor a variable's.
-fn qualified_by_other_type(scope: Node, name: &[u8], own: Option<&[u8]>, src: &[u8]) -> usize {
-    let mut qualifiers = Vec::new();
+/// One lazy pass per class, not one tree traversal per candidate. All byte
+/// slices borrow the current source; nothing survives the enclosing scan.
+#[derive(Default)]
+struct Usage<'s> {
+    other: HashMap<&'s [u8], usize>,
+    writes: HashSet<&'s [u8]>,
+}
+
+impl<'s> MemberScope<'_, 's> {
+    fn usage(&self) -> &Usage<'s> {
+        self.usage
+            .get_or_init(|| index_usage(self.scope, self.class_name, self.src))
+    }
+
+    fn other(&self, name: &[u8]) -> usize {
+        self.usage().other.get(name).copied().unwrap_or_default()
+    }
+}
+
+fn qualified_pair<'s>(n: Node, own: Option<&[u8]>, src: &'s [u8]) -> Option<(&'s [u8], &'s [u8])> {
+    let receiver = n.child_by_field_name("expression")?;
+    let q = text(receiver, src);
+    if receiver.kind() != "identifier"
+        || Some(q) == own
+        || !q.first().is_some_and(u8::is_ascii_uppercase)
+    {
+        return None;
+    }
+    Some((q, text(n.child_by_field_name("name")?, src)))
+}
+
+fn index_usage<'s>(scope: Node, own: Option<&[u8]>, src: &'s [u8]) -> Usage<'s> {
+    let mut usage = Usage::default();
+    let mut declared = HashSet::new();
+    let mut pairs = Vec::new();
     let mut stack = vec![scope];
     while let Some(n) = stack.pop() {
-        if n.kind() == "member_access_expression"
-            && n.child_by_field_name("name")
-                .is_some_and(|m| text(m, src) == name)
-            && let Some(q) = n
-                .child_by_field_name("expression")
-                .filter(|q| q.kind() == "identifier")
-        {
-            let q = text(q, src);
-            if q.first().is_some_and(u8::is_ascii_uppercase) && Some(q) != own {
-                qualifiers.push(q);
+        match n.kind() {
+            "member_access_expression" => pairs.extend(qualified_pair(n, own, src)),
+            "variable_declarator" | "parameter" | "property_declaration" => {
+                if let Some(name) = n.child_by_field_name("name") {
+                    declared.insert(text(name, src));
+                }
             }
+            "identifier" if is_write(n, src) => {
+                usage.writes.insert(text(n, src));
+            }
+            _ => (),
         }
         stack.extend(n.named_children(&mut n.walk()));
     }
-    if qualifiers.is_empty() {
-        return 0;
-    }
-    // A capitalized local, parameter, field or property isn't a type.
-    let mut declared = Vec::new();
-    let mut stack = vec![scope];
-    while let Some(n) = stack.pop() {
-        if matches!(
-            n.kind(),
-            "variable_declarator" | "parameter" | "property_declaration"
-        ) && let Some(d) = n.child_by_field_name("name")
-        {
-            declared.push(text(d, src));
+    // Collect declarations first: a capitalized field may be declared later.
+    for (qualifier, name) in pairs {
+        if !declared.contains(qualifier) {
+            *usage.other.entry(name).or_default() += 1;
         }
-        stack.extend(n.named_children(&mut n.walk()));
     }
-    qualifiers.iter().filter(|q| !declared.contains(q)).count()
+    usage
 }
 
 /// Whether `scope` creates a `name`: `new name(...)`, `new name<T>(...)`,
@@ -2269,6 +2281,24 @@ mod tests {
     fn ip_like_versions() {
         let src = "namespace N;\nclass A {\n[GeneratedCode(\"tool\", \"4.0.0.0\")] void G() { }\nstring ip = \"203.0.113.7\";\n}";
         assert_eq!(flagged("cs/hardcoded-ip", src), [4]);
+    }
+
+    #[test]
+    fn member_usage_distinguishes_qualified_calls_and_late_declarations() {
+        let src = r#"class Shop {
+    private void ForeignOnly() {}
+    private void ViaField() {}
+    private int Counter { get; set; }
+    private int ReadOnly { get; set; }
+    public void Run() {
+        Other.ForeignOnly();
+        Service.ViaField();
+        this.Counter++;
+        Log(ReadOnly);
+    }
+    private Client Service;
+}"#;
+        assert_eq!(flagged("cs/unused-private-member", src), [2, 5]);
     }
 
     #[test]
