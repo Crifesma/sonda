@@ -109,3 +109,16 @@ Each additional rule has a unique id, operator, exact case-sensitive target and,
 | data_flow | Bare receiving function | Bare producer called directly as an argument, e.g. renderSummary(readDraft()) |
 
 No alias, variable, symbol resolution or cross-file tracking. These are JS/TS syntax checks, not C#, Vue template or full taint analysis. A source prefilter selects active targets and shares one parse with protocol detection per candidate file. Results report the operator, ID and start of the matching node (one-based byte column), not its text. Editing a syntax definition changes its evidence ID. Existing decisions cannot establish a fix under a different policy.
+
+### M1: local contract v1
+
+The private result.json conforms to [result-v1.json](schema/result-v1.json). Use quality.status and quality.exit_code for the CLI verdict, not gate.passed alone: that field is the engine's verdict. Engine issues retain their fingerprints and categories, distinct from reviewable hotspots. Markdown and JSON share the same occurrences. Schema version 1 permits additive fields; incompatible changes require another version. The analysis ID identifies a snapshot, not an issue. Treat raw JSON as sensitive local evidence, never an approved upload.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Complete, gate passed, no confirmed local risk |
+| 1 | Complete failed gate or confirmed local risk (check quality.complete separately) |
+| 2 | Invalid invocation or execution error; do not assume a report |
+| 3 | Incomplete, including missing engine (guidance only), warnings or required missing data |
+
+No installation or network fallback during scan. A clean scan after edits is the reference until M3 incremental mode is verified. CLI help and Markdown are Spanish. Tests use a synthetic seven-issue fixture, not customer code.

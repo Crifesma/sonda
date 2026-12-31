@@ -1,3 +1,4 @@
+mod contract;
 mod dispatch;
 #[cfg(test)]
 mod dispatch_bench;
@@ -240,32 +241,20 @@ fn scan(
     );
     report["quality_profile"] = Value::String(label.to_owned());
     hotspots::scan(&root, &mut report, &detector)?;
-    let empty = report["files"]
-        .as_array()
-        .context("Falta inventario")?
-        .is_empty();
-    let warnings = report["warnings"]
-        .as_array_mut()
-        .context("Faltan advertencias")?;
-    warnings.extend(gaps.into_iter().map(Value::String));
-    if empty {
-        warnings.push(Value::String("Ningún archivo analizable".into()));
-    }
-    let incomplete = !warnings.is_empty()
-        || report["gate"]["conditions"]
-            .as_array()
-            .context("Faltan condiciones")?
-            .iter()
-            .any(|c| c["status"] == "no_data");
     let id = run
         .path()
         .file_name()
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    let confirmed = review::register(home, &id, &mut report)?;
+    review::register(home, &id, &mut report)?;
+    let exit = contract::finish(&mut report, &id, policy, gaps)?;
     let mut md = markdown::render(&report)?;
     md.push_str(&hotspots::render(&report)?);
+    md.push_str(&format!(
+        "\nContrato local v1 · salida: {exit} · vulnerabilidades confirmadas: {}\n",
+        report["confirmed_vulnerabilities"]
+    ));
     md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Perfil local: `{label}`\n- Motor: Sonda 0.4.1. Alcance: proyecto completo, sin línea base ni publicación.\n"));
     if with_graph {
         let db = run.path().join("graph.sqlite");
@@ -281,15 +270,7 @@ fn scan(
     fs::remove_file(json)?;
     eprintln!("Informe: {}", run.keep().join("SUMMARY.md").display());
     print!("{md}");
-    Ok(if confirmed {
-        1
-    } else if incomplete {
-        3
-    } else if report["gate"]["passed"] == true {
-        0
-    } else {
-        1
-    })
+    Ok(exit)
 }
 
 fn execute() -> Result<u8> {

@@ -1,0 +1,206 @@
+{
+  "tool": "sonda",
+  "version": "0.4.1",
+  "report_version": 1,
+  "measures": {
+    "files": 4.0,
+    "lines": 13.0,
+    "ncloc": 13.0,
+    "functions": 4.0,
+    "complexity": 8.0,
+    "cognitive_complexity": 4.0,
+    "issues": 7.0,
+    "bugs": 2.0,
+    "vulnerabilities": 0.0,
+    "code_smells": 5.0,
+    "blocker_issues": 0.0,
+    "critical_issues": 0.0,
+    "major_issues": 4.0,
+    "debt_minutes": 23.0,
+    "duplicated_lines": 0.0,
+    "duplicated_lines_density": 0.0,
+    "coverage": 50.0,
+    "new_lines": 13.0,
+    "new_issues": 7.0,
+    "new_bugs": 2.0,
+    "new_vulnerabilities": 0.0,
+    "new_code_smells": 5.0,
+    "new_blocker_issues": 0.0,
+    "new_critical_issues": 0.0,
+    "new_major_issues": 4.0,
+    "new_debt_minutes": 23.0,
+    "new_duplicated_lines": 0.0,
+    "new_duplicated_lines_density": 0.0,
+    "new_coverage": 50.0,
+    "vulnerable_dependencies": null,
+    "severe_vulnerable_dependencies": null,
+    "new_vulnerable_dependencies": null,
+    "new_severe_vulnerable_dependencies": null
+  },
+  "gate": {
+    "passed": false,
+    "conditions": [
+      {
+        "metric": "new_bugs",
+        "op": "gt",
+        "threshold": 0.0,
+        "actual": 2.0,
+        "status": "error"
+      },
+      {
+        "metric": "new_vulnerabilities",
+        "op": "gt",
+        "threshold": 0.0,
+        "actual": 0.0,
+        "status": "ok"
+      },
+      {
+        "metric": "new_coverage",
+        "op": "lt",
+        "threshold": 80.0,
+        "actual": 50.0,
+        "status": "ignored",
+        "reason": "fewer than 20 new lines"
+      },
+      {
+        "metric": "new_duplicated_lines_density",
+        "op": "gt",
+        "threshold": 3.0,
+        "actual": 0.0,
+        "status": "ignored",
+        "reason": "fewer than 20 new lines"
+      },
+      {
+        "metric": "new_severe_vulnerable_dependencies",
+        "op": "gt",
+        "threshold": 0.0,
+        "actual": null,
+        "status": "ignored",
+        "reason": "no advisory data"
+      }
+    ]
+  },
+  "warnings": [],
+  "files": [
+    {
+      "path": "Choice.cs",
+      "language": "csharp",
+      "sha256": "129d5579722675325c8ff5519106cc0b48c0afa7a34180016c16238038efde99"
+    },
+    {
+      "path": "choose.js",
+      "language": "javascript",
+      "sha256": "d5d740b4963cdbde111a194f22ae8bc6ed0c2cce8a766dec11fde09e88a4d76e"
+    },
+    {
+      "path": "choose.py",
+      "language": "python",
+      "sha256": "b3749915860b791791f2a414b58e54e4e90d6e6fee6d816a7303ffe73908fd3e"
+    },
+    {
+      "path": "choose.ts",
+      "language": "typescript",
+      "sha256": "8a7d185eb2297e5f337ba2952da3e68eb5f31d935c1ce490f7a9aa73c938a826"
+    }
+  ],
+  "issues": [
+    {
+      "rule": "cs/type-outside-namespace",
+      "severity": "major",
+      "category": "bug",
+      "message": "Move this type into a namespace.",
+      "path": "Choice.cs",
+      "line": 1,
+      "column": 7,
+      "end_line": 1,
+      "end_column": 13,
+      "effort_minutes": 5,
+      "is_new": true,
+      "fingerprint": "c4407f59d63a3c4b59ffb38051cffead"
+    },
+    {
+      "rule": "cs/could-be-static",
+      "severity": "minor",
+      "category": "code_smell",
+      "message": "Make this member static.",
+      "path": "Choice.cs",
+      "line": 1,
+      "column": 28,
+      "end_line": 1,
+      "end_column": 34,
+      "effort_minutes": 2,
+      "is_new": true,
+      "fingerprint": "8fbbe318f3974db03457c98c056aefc1"
+    },
+    {
+      "rule": "cs/identical-operands",
+      "severity": "major",
+      "category": "bug",
+      "message": "Correct one of the identical operands, or simplify the expression.",
+      "path": "Choice.cs",
+      "line": 1,
+      "column": 48,
+      "end_line": 1,
+      "end_column": 54,
+      "effort_minutes": 2,
+      "is_new": true,
+      "fingerprint": "f001d492d07d328fdd23b78e7f8543d8"
+    },
+    {
+      "rule": "js/return-boolean-if",
+      "severity": "minor",
+      "category": "code_smell",
+      "message": "Return the condition itself (or its negation) instead of true/false from each branch.",
+      "path": "choose.js",
+      "line": 2,
+      "column": 3,
+      "end_line": 2,
+      "end_column": 28,
+      "effort_minutes": 2,
+      "is_new": true,
+      "fingerprint": "a108d280ef043d785d28083416bb2f16"
+    },
+    {
+      "rule": "js/self-compare",
+      "severity": "major",
+      "category": "code_smell",
+      "message": "Compare this value to something else, or use Number.isNaN() to test for NaN.",
+      "path": "choose.js",
+      "line": 2,
+      "column": 7,
+      "end_line": 2,
+      "end_column": 14,
+      "effort_minutes": 5,
+      "is_new": true,
+      "fingerprint": "12d9836ce2c3dcb660dc075f4d2450b3"
+    },
+    {
+      "rule": "js/return-boolean-if",
+      "severity": "minor",
+      "category": "code_smell",
+      "message": "Return the condition itself (or its negation) instead of true/false from each branch.",
+      "path": "choose.ts",
+      "line": 2,
+      "column": 3,
+      "end_line": 2,
+      "end_column": 28,
+      "effort_minutes": 2,
+      "is_new": true,
+      "fingerprint": "7626fab41625eee6c027de01c5d1c963"
+    },
+    {
+      "rule": "js/self-compare",
+      "severity": "major",
+      "category": "code_smell",
+      "message": "Compare this value to something else, or use Number.isNaN() to test for NaN.",
+      "path": "choose.ts",
+      "line": 2,
+      "column": 7,
+      "end_line": 2,
+      "end_column": 14,
+      "effort_minutes": 5,
+      "is_new": true,
+      "fingerprint": "83ee81f38cb1539dcb720c7df5b88baa"
+    }
+  ]
+}

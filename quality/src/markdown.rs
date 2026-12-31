@@ -91,16 +91,27 @@ pub fn render(report: &Value) -> Result<String> {
     output.push_str(&issues.len().to_string());
     output.push_str("**\n\n");
 
+    let confirmed = confirmed_count(root.get("confirmed_vulnerabilities"))?;
     write_gate(
         &mut output,
         gate_passed,
         !warnings.is_empty() || has_missing_data,
+        confirmed,
         &parsed_conditions,
     );
     write_metrics(&mut output, measures)?;
     write_warnings(&mut output, &warnings, has_missing_data, &parsed_conditions);
     write_issues(&mut output, issues)?;
     Ok(output)
+}
+
+fn confirmed_count(value: Option<&Value>) -> Result<u64> {
+    match value {
+        None => Ok(0),
+        Some(count) => count
+            .as_u64()
+            .ok_or_else(|| anyhow!("confirmed_vulnerabilities debe ser un entero sin signo")),
+    }
 }
 
 struct Condition<'a> {
@@ -159,16 +170,20 @@ fn write_gate(
     output: &mut String,
     gate_passed: bool,
     incomplete: bool,
+    confirmed: u64,
     parsed_conditions: &[Condition<'_>],
 ) {
     output.push_str("## Quality gate\n\n");
-    output.push_str(if incomplete {
-        "**RESULTADO: INCOMPLETO**\n\n"
-    } else if gate_passed {
-        "**RESULTADO: APROBADO**\n\n"
-    } else {
-        "**RESULTADO: NO APROBADO**\n\n"
+    output.push_str(match (confirmed, incomplete, gate_passed) {
+        (0, true, _) => "**RESULTADO: INCOMPLETO**\n\n",
+        (0, false, true) => "**RESULTADO: APROBADO**\n\n",
+        _ => "**RESULTADO: NO APROBADO**\n\n",
     });
+    if confirmed > 0 {
+        output.push_str(&format!(
+            "Bloqueo local: {confirmed} (vulnerabilidades confirmadas).\n\n"
+        ));
+    }
     output.push_str(
         "| Medida | Condición | Actual | Estado | Nota |\n| --- | --- | ---: | --- | --- |\n",
     );
@@ -293,12 +308,22 @@ fn write_warnings(
     }
 }
 
+fn fingerprint(value: Option<&Value>) -> Result<String> {
+    match value {
+        None => Ok("—".to_owned()),
+        Some(_) => Ok(escape_markdown(&redact(required_string(
+            value,
+            "issue fingerprint",
+        )?))),
+    }
+}
+
 fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
     output.push_str("\n## Hallazgos\n\n");
     if issues.is_empty() {
         output.push_str("No se encontraron hallazgos.\n");
     } else {
-        output.push_str("| Ubicación | Severidad | Categoría | Regla | Mensaje |\n| --- | --- | --- | --- | --- |\n");
+        output.push_str("| Ubicación | Severidad | Categoría | Regla | Mensaje | ID |\n| --- | --- | --- | --- | --- | --- |\n");
         for (index, issue) in issues.iter().enumerate() {
             let issue = issue
                 .as_object()
@@ -326,7 +351,7 @@ fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
                 _ => unreachable!("category was validated"),
             };
             output.push_str(&format!(
-                "| {}:{}:{} | {} | {} | {} | {} |\n",
+                "| {}:{}:{} | {} | {} | {} | {} | {} |\n",
                 escape_markdown(&redact(path)),
                 line,
                 column,
@@ -334,6 +359,7 @@ fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
                 category_label,
                 escape_markdown(&redact(rule)),
                 escape_markdown(&redact(message)),
+                fingerprint(issue.get("fingerprint"))?,
             ));
         }
     }
@@ -379,7 +405,7 @@ pub(crate) fn escape_markdown(value: &str) -> String {
     let value = value.replace(['\r', '\n', '\t'], " ");
     let mut escaped = String::with_capacity(value.len());
     for ch in value.chars() {
-        if ch.is_control() {
+        if ch.is_control() || matches!(ch, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}') {
             escaped.push(' ');
             continue;
         }
@@ -473,6 +499,77 @@ mod tests {
             }],
             "active_rules": ["a/very-large-catalog-is-not-rendered"]
         })
+    }
+
+    #[test]
+    fn preserves_all_seven_reference_findings_once() -> Result<()> {
+        let report: Value = serde_json::from_str(include_str!("../tests/fixtures/seven.json"))?;
+        let rendered = render(&report)?;
+        assert!(rendered.contains("**RESULTADO: NO APROBADO**"));
+        assert!(rendered.contains("- Hallazgos: **7**"));
+        assert!(rendered.contains("| Errores | 2 |"));
+        assert!(rendered.contains("| Problemas de mantenibilidad | 5 |"));
+        let (_, findings) = rendered.split_once("## Hallazgos\n\n").unwrap();
+        assert_eq!(findings.matches(" | Error | ").count(), 2);
+        assert_eq!(findings.matches(" | Mantenibilidad | ").count(), 5);
+        let issues = report["issues"].as_array().unwrap();
+        assert_eq!(issues.len(), 7);
+        for issue in issues {
+            let location = format!(
+                "| {}:{}:{} | ",
+                escape_markdown(issue["path"].as_str().unwrap()),
+                issue["line"],
+                issue["column"]
+            );
+            let detail = format!(
+                " | {} | {} | {} |",
+                escape_markdown(issue["rule"].as_str().unwrap()),
+                escape_markdown(issue["message"].as_str().unwrap()),
+                issue["fingerprint"].as_str().unwrap()
+            );
+            let mut rows = findings.lines().filter(|line| line.starts_with(&location));
+            assert!(rows.next().unwrap().ends_with(&detail));
+            assert!(rows.next().is_none(), "duplicate row for {location}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn confirmed_review_overrides_a_passing_engine_gate() {
+        let mut report = sample();
+        report["gate"]["passed"] = json!(true);
+        report["gate"]["conditions"][0]["status"] = json!("ok");
+        report["gate"]["conditions"][0]["actual"] = json!(0);
+        assert!(render(&report).unwrap().contains("RESULTADO: APROBADO"));
+        report["confirmed_vulnerabilities"] = json!(1);
+        let rendered = render(&report).unwrap();
+        assert!(rendered.contains("RESULTADO: NO APROBADO"));
+        assert!(rendered.contains("Bloqueo local: 1"));
+        assert!(!rendered.contains("RESULTADO: APROBADO"));
+        report["confirmed_vulnerabilities"] = json!(-1);
+        assert!(render(&report).is_err());
+    }
+
+    #[test]
+    fn optional_fingerprints_are_not_trusted_markup() {
+        let mut report = sample();
+        report["issues"][0]["fingerprint"] = json!("id|token=placeholder\n# heading");
+        let rendered = render(&report).unwrap();
+        assert!(rendered.contains("id\\|token=\\[REDACTED\\] \\# heading"));
+        assert!(!rendered.contains("placeholder"));
+        report["issues"][0]["fingerprint"] = json!(1);
+        assert!(render(&report).is_err());
+    }
+
+    #[test]
+    fn preserves_unicode_and_neutralizes_direction_and_line_overrides() {
+        let mut report = sample();
+        report["issues"][0]["path"] = json!("módulo/東京.rs");
+        report["issues"][0]["message"] = json!("Revisar 🧪\u{2028}# falsa\u{202e} | fila");
+        let rendered = render(&report).unwrap();
+        assert!(rendered.contains("módulo/東京\\.rs:7:3"));
+        assert!(rendered.contains("Revisar 🧪 \\# falsa  \\| fila"));
+        assert!(!rendered.contains(['\u{2028}', '\u{202e}']));
     }
 
     #[test]

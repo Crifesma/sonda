@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Quality local report v1",
+  "type": "object",
+  "required": ["quality","quality_profile","tool","version","report_version","files","issues","warnings","gate","hotspots","hotspot_complete","hotspot_mode","confirmed_vulnerabilities"],
+  "properties": {
+    "quality": {
+      "type":"object",
+      "required":["schema_version","analysis_id","status","complete","exit_code","policy_sha256","engine","engine_version","counts"],
+      "properties":{
+        "schema_version":{"const":1},
+        "analysis_id":{"type":"string","pattern":"^run-[A-Za-z0-9_-]+$"},
+        "complete":{"type":"boolean"},
+        "policy_sha256":{"type":"string","pattern":"^[a-f0-9]{64}$"},
+        "engine":{"const":"sonda"},
+        "engine_version":{"type":"string"},
+        "counts":{"type":"object","required":["issues","hotspots","confirmed"],"additionalProperties":{"type":"integer","minimum":0}}
+      },
+      "oneOf":[
+        {"properties":{"status":{"const":"passed"},"complete":{"const":true},"exit_code":{"const":0}}},
+        {"properties":{"status":{"const":"failed"},"exit_code":{"const":1}}},
+        {"properties":{"status":{"const":"incomplete"},"complete":{"const":false},"exit_code":{"const":3}}}
+      ]
+    },
+    "quality_profile":{"type":"string"},
+    "tool":{"const":"sonda"},
+    "version":{"type":"string"},
+    "report_version":{"const":1},
+    "files":{"type":"array","items":{"type":"object","required":["path","language","sha256"]}},
+    "warnings":{"type":"array","items":{"type":"string"}},
+    "gate":{"type":"object","required":["passed","conditions"],"properties":{"passed":{"type":"boolean"},"conditions":{"type":"array"}}},
+    "issues":{"type":"array","items":{
+      "type":"object","required":["path","line","column","rule","category","severity","message","fingerprint"],
+      "properties":{"category":{"enum":["bug","vulnerability","code_smell"]},"fingerprint":{"type":"string","minLength":1},"line":{"type":"integer","minimum":1},"column":{"type":"integer","minimum":1}}
+    }},
+    "hotspot_complete":{"type":"boolean"},
+    "hotspot_mode":{"enum":["native","declarative"]},
+    "confirmed_vulnerabilities":{"type":"integer","minimum":0},
+    "hotspots":{"type":"array","items":{"type":"object","required":["path","line","column","rule","id","status"],"oneOf":[{"required":["protocol"]},{"required":["operator"]}],"properties":{"status":{"enum":["pending","safe","confirmed"]}}}}
+  }
+}
