@@ -470,3 +470,12 @@ two generated sources, zero compiler errors, 1147 ordered warnings and
 39951 ms / 251.20 MiB sampled vs 34771 ms / 253.12 MiB with a prior
 profile. Cold speed, a hard memory ceiling and full evaluated parity
 remain open. This does not close M3d.9 or change the partial gate.
+
+Installed verification at e32e5fa7: 37411 ms / 251.33 MiB cold, 319 ms /
+156.94 MiB unchanged. Seven alternating unchanged pairs: median 309 ms
+with the previous profile vs 317 ms without. Native fields matched. The
+synthetic 256 cold and 512 edit medians regressed by 7.83 and 5.58 ms;
+the other two improved. Both strict speed checks therefore remain open.
+Both self-scanners reported zero issues after refactoring. Next: profile
+restore, generation and reference emission separately; accept only with
+unchanged diagnostics, edges, native results and the same memory budget.
