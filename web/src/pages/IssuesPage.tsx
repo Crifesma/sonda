@@ -72,9 +72,9 @@ function IssuesSkeleton() {
 
 function useWide(min: number) {
   const query = `(min-width: ${min}px)`
-  const [wide, setWide] = useState(() => window.matchMedia(query).matches)
+  const [wide, setWide] = useState(() => globalThis.matchMedia(query).matches)
   useEffect(() => {
-    const mq = window.matchMedia(query)
+    const mq = globalThis.matchMedia(query)
     const onChange = () => setWide(mq.matches)
     mq.addEventListener('change', onChange)
     return () => mq.removeEventListener('change', onChange)
@@ -95,25 +95,25 @@ function useFitToWindow(min: number) {
   useEffect(() => {
     if (!el) return
     const fit = () => {
-      const top = el.getBoundingClientRect().top + window.scrollY
+      const top = el.getBoundingClientRect().top + globalThis.scrollY
       // What stays under the panel, the last thing in its parent: the
       // parent's bottom padding, and whatever follows the parent. Not the
       // gap between the panel and the page's end: the parent stretches to
       // fill a taller window, and that space is the panel's to take.
       const parent = el.parentElement
       const below = parent
-        ? document.documentElement.scrollHeight - (parent.getBoundingClientRect().bottom + window.scrollY) + Number.parseFloat(getComputedStyle(parent).paddingBottom)
+        ? document.documentElement.scrollHeight - (parent.getBoundingClientRect().bottom + globalThis.scrollY) + Number.parseFloat(getComputedStyle(parent).paddingBottom)
         : 0
-      const next = Math.max(min, Math.floor(window.innerHeight - top - Math.max(0, below)))
+      const next = Math.max(min, Math.floor(globalThis.innerHeight - top - Math.max(0, below)))
       setHeight((h) => (h === next ? h : next))
     }
     fit()
-    window.addEventListener('resize', fit)
+    globalThis.addEventListener('resize', fit)
     // What sits above the panel (a drill-down, an error) moves it.
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(fit)
     if (el.parentElement) observer?.observe(el.parentElement)
     return () => {
-      window.removeEventListener('resize', fit)
+      globalThis.removeEventListener('resize', fit)
       observer?.disconnect()
     }
   }, [el, min])
@@ -123,7 +123,9 @@ function useFitToWindow(min: number) {
 /** Triage changes made on this page, laid over the server's list until it reloads. */
 type Overrides = Record<number, Pick<IssueSummary, 'status' | 'assignee'>>
 
-function Issues({ me, project }: Readonly<{ me: string | null; project?: string }>) {
+type IssueScope = Readonly<{ me: string | null; project?: string }>
+
+function useIssueList({ me, project }: IssueScope) {
   const api = useApi()
   const [params, setParams] = useSearchParams()
   const drill = useMemo(() => filterFromParams(params, project), [params, project])
@@ -142,8 +144,6 @@ function Issues({ me, project }: Readonly<{ me: string | null; project?: string 
   const narrow = !useWide(900)
   const [reading, setReading] = useState(false)
   const listHidden = narrow && reading
-  // Where the phone's list was scrolled to, for coming back from an issue.
-  const listScroll = useRef(0)
   const [showFacets, setShowFacets] = useFacets(wide)
   const [panel, panelHeight] = useFitToWindow(420)
 
@@ -164,6 +164,20 @@ function Issues({ me, project }: Readonly<{ me: string | null; project?: string 
     changeFilter({ [key]: current.includes(value) ? current.filter((v) => v !== value) : [...current, value] })
   }
 
+  return {
+    api, me, drill, base, filter, selected, items, loaded, page, changeFilter, toggleIn, setOffset,
+    checked, toggleChecked, setOverrides, detailVersion, setDetailVersion, setSelectedId, toast, setToast,
+    manualPrompt, setManualPrompt, clearToast, wide, narrow, reading, setReading, listHidden,
+    showFacets, setShowFacets, panel, panelHeight,
+  }
+}
+
+function useIssueActions({
+  api, me, items, filter, page, selected, narrow, setReading,
+  setSelectedId, setOverrides, setDetailVersion, setToast, setManualPrompt,
+}: ReturnType<typeof useIssueList>) {
+  // Where the phone's list was scrolled to, for coming back from an issue.
+  const listScroll = useRef(0)
   const remember = (updated: IssueDetail[]) => {
     setOverrides((o) => ({ ...o, ...Object.fromEntries(updated.map((u) => [u.id, { status: u.status, reason: u.reason, assignee: u.assignee }])) }))
     setDetailVersion((v) => v + 1)
@@ -193,13 +207,13 @@ function Issues({ me, project }: Readonly<{ me: string | null; project?: string 
     if (!narrow) return
     // The issue takes the list's place: start it at the top of the page,
     // not where the list was scrolled to.
-    listScroll.current = window.scrollY
+    listScroll.current = globalThis.scrollY
     setReading(true)
-    window.scrollTo(0, 0)
+    globalThis.scrollTo(0, 0)
   }
   const backToList = () => {
     setReading(false)
-    requestAnimationFrame(() => window.scrollTo(0, listScroll.current))
+    requestAnimationFrame(() => globalThis.scrollTo(0, listScroll.current))
   }
   /** The chosen issues (whatever their status), or the first PROMPT_LIMIT matching, as a prompt for an AI assistant (ADR-0025). */
   const copyPrompt = async (ids?: number[]) => {
@@ -225,12 +239,20 @@ function Issues({ me, project }: Readonly<{ me: string | null; project?: string 
     assign: (id) => assignToMe([id]),
     confirm: (id) => setStatus([id], 'confirmed'),
   })
+  return { assignToMe, setStatus, copyPrompt, open, backToList }
+}
 
+function Issues(props: IssueScope) {
+  const model = useIssueList(props)
+  const actions = useIssueActions(model)
+  const { assignToMe, setStatus, copyPrompt, backToList } = actions
+  const { page, loaded, filter, me, selected, detailVersion, narrow, reading, wide, showFacets,
+    setShowFacets, panel, panelHeight, listHidden, base, drill, changeFilter, toggleIn,
+    toast, clearToast, manualPrompt, setManualPrompt } = model
   if (!page) {
     return loaded.state === 'error' ? <p role="alert">Could not load issues: {loaded.error.message}</p> : <IssuesSkeleton />
   }
   const columns = listColumns(narrow, showFacets, wide)
-  const last = Math.min(page.offset + page.limit, page.total)
 
   return (
     <>
@@ -267,32 +289,7 @@ function Issues({ me, project }: Readonly<{ me: string | null; project?: string 
       >
         {showFacets && !listHidden && <Facets page={page} filter={filter} base={base} me={me} toggleIn={toggleIn} changeFilter={changeFilter} />}
 
-        <section hidden={listHidden} aria-label="Issue list" aria-busy={loaded.state === 'loading'} className="flex min-h-0 min-w-0 flex-col bg-panel-2">
-          <ListBar
-            page={page}
-            last={last}
-            checked={checked}
-            me={me}
-            onCopyPrompt={() => void copyPrompt(checked.length > 0 ? checked : undefined)}
-            onAssign={() => assignToMe(checked)}
-            onConfirm={() => setStatus(checked, 'confirmed')}
-          />
-          {items.length === 0 && <NothingMatches onReset={() => changeFilter(base)} />}
-          <ul aria-label="Issues" className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-auto p-0">
-            {items.map((issue) => (
-              <IssueRow
-                key={issue.id}
-                issue={issue}
-                on={issue.id === selected?.id}
-                checked={checked.includes(issue.id)}
-                me={me}
-                onOpen={() => open(issue.id)}
-                onCheck={() => toggleChecked(issue.id)}
-              />
-            ))}
-          </ul>
-          {page.total > page.limit && <Pager page={page} last={last} onOffset={setOffset} />}
-        </section>
+        <IssueList page={page} model={model} actions={actions} />
 
         {selected && (!narrow || reading) && (
           <IssueView
@@ -311,6 +308,44 @@ function Issues({ me, project }: Readonly<{ me: string | null; project?: string 
       <Toast toast={toast} onDone={clearToast} />
       {manualPrompt !== null && <CopyByHand text={manualPrompt} onClose={() => setManualPrompt(null)} />}
     </>
+  )
+}
+
+function IssueList({ page, model, actions }: Readonly<{
+  page: IssuePage
+  model: ReturnType<typeof useIssueList>
+  actions: ReturnType<typeof useIssueActions>
+}>) {
+  const { listHidden, loaded, checked, me, items, changeFilter, base, selected, toggleChecked, setOffset } = model
+  const { copyPrompt, assignToMe, setStatus, open } = actions
+  const last = Math.min(page.offset + page.limit, page.total)
+  return (
+    <section hidden={listHidden} aria-label="Issue list" aria-busy={loaded.state === 'loading'} className="flex min-h-0 min-w-0 flex-col bg-panel-2">
+      <ListBar
+        page={page}
+        last={last}
+        checked={checked}
+        me={me}
+        onCopyPrompt={() => void copyPrompt(checked.length > 0 ? checked : undefined)}
+        onAssign={() => assignToMe(checked)}
+        onConfirm={() => setStatus(checked, 'confirmed')}
+      />
+      {items.length === 0 && <NothingMatches onReset={() => changeFilter(base)} />}
+      <ul aria-label="Issues" className="m-0 flex min-h-0 flex-1 list-none flex-col overflow-auto p-0">
+        {items.map((issue) => (
+          <IssueRow
+            key={issue.id}
+            issue={issue}
+            on={issue.id === selected?.id}
+            checked={checked.includes(issue.id)}
+            me={me}
+            onOpen={() => open(issue.id)}
+            onCheck={() => toggleChecked(issue.id)}
+          />
+        ))}
+      </ul>
+      {page.total > page.limit && <Pager page={page} last={last} onOffset={setOffset} />}
+    </section>
   )
 }
 
@@ -369,8 +404,8 @@ function useTriageKeys(
       }
       keys[e.key]?.()
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    globalThis.addEventListener('keydown', onKey)
+    return () => globalThis.removeEventListener('keydown', onKey)
   })
 }
 
@@ -562,10 +597,6 @@ function Facets({
     { label: 'Language', key: 'language', options: languages },
     { label: 'Component', key: 'component', options: components.map((c) => ({ value: c, label: c === '.' ? '(root)' : c, mono: true })) },
   ]
-  const toggles = [
-    { label: 'Assigned to me', key: 'mine' as const, disabled: !me, title: me ? undefined : 'Sign in with a name to use this' },
-    { label: 'New code only', key: 'isNew' as const, disabled: false, title: undefined },
-  ]
   const saved: [string, Partial<IssueFilter>, boolean][] = [
     ['My open issues', { mine: true }, !me],
     ['Vulnerabilities', { category: ['vulnerability'] }, false],
@@ -573,29 +604,7 @@ function Facets({
   ]
   return (
     <aside aria-label="Filters" className="flex flex-col gap-[18px] overflow-auto bg-panel-2 p-4">
-      <div className="flex flex-col gap-1">
-        {toggles.map((t) => {
-          const on = filter[t.key]
-          return (
-            <button
-              key={t.key}
-              type="button"
-              aria-pressed={on}
-              disabled={t.disabled}
-              title={t.title}
-              onClick={() => changeFilter({ [t.key]: !on })}
-              className="flex h-8 cursor-pointer items-center rounded-[7px] border-0 px-2.5 text-[13px] disabled:cursor-default disabled:opacity-45"
-              style={{
-                background: on ? 'var(--sd-accent-soft)' : 'transparent',
-                color: on ? 'var(--sd-accent)' : 'var(--sd-text)',
-                boxShadow: `inset 0 0 0 1px ${on ? 'var(--sd-accent)' : 'var(--sd-line-2)'}`,
-              }}
-            >
-              {t.label}
-            </button>
-          )
-        })}
-      </div>
+      <QuickFilters me={me} filter={filter} changeFilter={changeFilter} />
       {!filter.project && <ProjectFacet page={page} filter={filter} />}
       {groups.map((g) => (
         <fieldset key={g.key} className="m-0 flex flex-col gap-px border-0 p-0">
@@ -634,6 +643,42 @@ function Facets({
         ))}
       </div>
     </aside>
+  )
+}
+
+function QuickFilters({ me, filter, changeFilter }: Readonly<{
+  me: string | null
+  filter: IssueFilter
+  changeFilter: (patch: Partial<IssueFilter>) => void
+}>) {
+  const toggles = [
+    { label: 'Assigned to me', key: 'mine' as const, disabled: !me, title: me ? undefined : 'Sign in with a name to use this' },
+    { label: 'New code only', key: 'isNew' as const, disabled: false, title: undefined },
+  ]
+  return (
+    <div className="flex flex-col gap-1">
+      {toggles.map((t) => {
+        const on = filter[t.key]
+        return (
+          <button
+            key={t.key}
+            type="button"
+            aria-pressed={on}
+            disabled={t.disabled}
+            title={t.title}
+            onClick={() => changeFilter({ [t.key]: !on })}
+            className="flex h-8 cursor-pointer items-center rounded-[7px] border-0 px-2.5 text-[13px] disabled:cursor-default disabled:opacity-45"
+            style={{
+              background: on ? 'var(--sd-accent-soft)' : 'transparent',
+              color: on ? 'var(--sd-accent)' : 'var(--sd-text)',
+              boxShadow: `inset 0 0 0 1px ${on ? 'var(--sd-accent)' : 'var(--sd-line-2)'}`,
+            }}
+          >
+            {t.label}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 
@@ -762,21 +807,7 @@ function IssueView({
   return (
     <article aria-label="Issue detail" className="flex min-w-0 flex-col overflow-auto bg-panel">
       <div className="flex flex-col gap-3 border-b border-line px-5 py-[18px]">
-        {onBack && (
-          <button type="button" onClick={onBack} className="cursor-pointer self-start border-0 bg-transparent p-0 text-[13px] text-brand">
-            ← All issues
-          </button>
-        )}
-        <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
-          <SeverityPill severity={issue.severity} />
-          <span className="inline-flex h-6 items-center rounded-xl bg-hover px-2.5">{CATEGORY_LABEL[issue.category]}</span>
-          <Mono className="text-[10.5px] text-fg-faint">{issue.key.slice(0, 8)}</Mono>
-          <Link to={`/rules#${encodeURIComponent(issue.rule)}`} className="font-mono text-[10.5px]">
-            {issue.rule}
-          </Link>
-        </div>
-        <h2 className="m-0 text-[21px] leading-[1.25] font-semibold tracking-[-0.02em]">{issue.message}</h2>
-        <IssueFacts issue={issue} />
+        <IssueHeading issue={issue} onBack={onBack} />
         <TriageActions issue={issue} me={me} onAssign={onAssign} onStatus={onStatus} onDecide={(status) => setDeciding({ id, status })} onCopyPrompt={onCopyPrompt} />
         {decision && (
           <ReasonForm
@@ -812,6 +843,28 @@ function IssueView({
         <IssueHistory history={issue.history} />
       </div>
     </article>
+  )
+}
+
+function IssueHeading({ issue, onBack }: Readonly<{ issue: IssueDetail; onBack?: () => void }>) {
+  return (
+    <>
+      {onBack && (
+        <button type="button" onClick={onBack} className="cursor-pointer self-start border-0 bg-transparent p-0 text-[13px] text-brand">
+          ← All issues
+        </button>
+      )}
+      <div className="flex flex-wrap items-center gap-2.5 text-[12.5px]">
+        <SeverityPill severity={issue.severity} />
+        <span className="inline-flex h-6 items-center rounded-xl bg-hover px-2.5">{CATEGORY_LABEL[issue.category]}</span>
+        <Mono className="text-[10.5px] text-fg-faint">{issue.key.slice(0, 8)}</Mono>
+        <Link to={`/rules#${encodeURIComponent(issue.rule)}`} className="font-mono text-[10.5px]">
+          {issue.rule}
+        </Link>
+      </div>
+      <h2 className="m-0 text-[21px] leading-[1.25] font-semibold tracking-[-0.02em]">{issue.message}</h2>
+      <IssueFacts issue={issue} />
+    </>
   )
 }
 

@@ -127,7 +127,6 @@ function ToReview({ s }: Readonly<{ s: Security }>) {
     return true
   }
   const review = loaded.state === 'ready' ? loaded.data : null
-  const categories = s.owasp.find((o) => o.year === 2025)?.categories ?? []
   return (
     <Card
       id="review"
@@ -136,61 +135,7 @@ function ToReview({ s }: Readonly<{ s: Security }>) {
       subtitle="Decide on each vulnerability: confirm it to fix, accept the risk, or mark a false positive. Decided ones leave the counts and the gate."
       aside={review && <Progress label="Reviewed" p={review.progress} newCode={review.newCode} />}
     >
-      <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
-        {/* Five options: on the smallest phones they scroll sideways. */}
-        <div className="max-w-full overflow-x-auto">
-          <Segmented label="Review status" options={REVIEW_STATUS} value={query.status ?? 'open'} onChange={(status) => set({ status })} />
-        </div>
-        <select
-          aria-label="Project"
-          value={query.project ?? ''}
-          onChange={(e) => set({ project: e.target.value || undefined })}
-          className="h-8 rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge"
-        >
-          <option value="">All projects</option>
-          {s.projects.map((p) => (
-            <option key={p.project} value={p.project}>
-              {p.project}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Severity"
-          value={query.severity[0] ?? ''}
-          onChange={(e) => set({ severity: e.target.value ? [e.target.value as Severity] : [] })}
-          className="h-8 rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge"
-        >
-          <option value="">Any severity</option>
-          {(['blocker', 'critical', 'major', 'minor'] as const).map((sev) => (
-            <option key={sev} value={sev}>
-              {SEVERITY[sev].label}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="OWASP Top 10"
-          value={query.owasp ?? ''}
-          onChange={(e) => set({ owasp: e.target.value || undefined })}
-          className="h-8 max-w-[220px] rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge"
-        >
-          <option value="">Any OWASP category</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.id} {c.title}
-            </option>
-          ))}
-        </select>
-        <label className="flex items-center gap-1.5 text-[13px]">
-          <input type="checkbox" checked={query.isNew} onChange={(e) => set({ isNew: e.target.checked })} className="accent-brand" />
-          <span>New code</span>
-        </label>
-        {me && (
-          <label className="flex items-center gap-1.5 text-[13px]">
-            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} className="accent-brand" />
-            <span>Assigned to me</span>
-          </label>
-        )}
-      </div>
+      <ReviewFilters s={s} me={me} query={query} set={set} mine={mine} setMine={setMine} />
       {loaded.state === 'error' && (
         <p role="alert" className="m-0 px-5 pb-4 text-[13px]">
           Could not load the review queue: {loaded.error.message}
@@ -220,6 +165,74 @@ function ToReview({ s }: Readonly<{ s: Security }>) {
       )}
       <Toast toast={toast} onDone={() => setToast(null)} />
     </Card>
+  )
+}
+
+function ReviewFilters({ s, me, query, set, mine, setMine }: Readonly<{
+  s: Security
+  me: string | null
+  query: ReviewQuery
+  set: (patch: Partial<ReviewQuery>) => void
+  mine: boolean
+  setMine: (value: boolean) => void
+}>) {
+  const categories = s.owasp.find((o) => o.year === 2025)?.categories ?? []
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-5 pb-3">
+      {/* Five options: on the smallest phones they scroll sideways. */}
+      <div className="max-w-full overflow-x-auto">
+        <Segmented label="Review status" options={REVIEW_STATUS} value={query.status ?? 'open'} onChange={(status) => set({ status })} />
+      </div>
+      <select
+        aria-label="Project"
+        value={query.project ?? ''}
+        onChange={(e) => set({ project: e.target.value || undefined })}
+        className="h-8 rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge"
+      >
+        <option value="">All projects</option>
+        {s.projects.map((p) => (
+          <option key={p.project} value={p.project}>
+            {p.project}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="Severity"
+        value={query.severity[0] ?? ''}
+        onChange={(e) => set({ severity: e.target.value ? [e.target.value as Severity] : [] })}
+        className="h-8 rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge"
+      >
+        <option value="">Any severity</option>
+        {(['blocker', 'critical', 'major', 'minor'] as const).map((sev) => (
+          <option key={sev} value={sev}>
+            {SEVERITY[sev].label}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="OWASP Top 10"
+        value={query.owasp ?? ''}
+        onChange={(e) => set({ owasp: e.target.value || undefined })}
+        className="h-8 max-w-[220px] rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge"
+      >
+        <option value="">Any OWASP category</option>
+        {categories.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.id} {c.title}
+          </option>
+        ))}
+      </select>
+      <label className="flex items-center gap-1.5 text-[13px]">
+        <input type="checkbox" checked={query.isNew} onChange={(e) => set({ isNew: e.target.checked })} className="accent-brand" />
+        <span>New code</span>
+      </label>
+      {me && (
+        <label className="flex items-center gap-1.5 text-[13px]">
+          <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} className="accent-brand" />
+          <span>Assigned to me</span>
+        </label>
+      )}
+    </div>
   )
 }
 

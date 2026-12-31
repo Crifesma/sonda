@@ -373,34 +373,20 @@ function IssueFlow({ flow, range }: Readonly<{ flow: FlowBucket[]; range: Range 
   const resolved = flow.reduce((a, d) => a + d.resolved, 0)
   const net = introduced - resolved
   const ticks = [0, Math.floor(flow.length / 3), Math.floor((flow.length * 2) / 3), flow.length - 1]
-  const tip = hover != null ? flow[hover] : null
-  const pct = hover != null ? (hover + 0.5) / flow.length : 0
+  const tip = hover == null ? null : flow[hover]
+  const pct = hover == null ? 0 : (hover + 0.5) / flow.length
   return (
     <Card
       id="trend"
       title="Issue flow"
       subtitle={`Introduced vs. resolved per ${range === '90d' ? 'week' : 'day'} · open backlog`}
       aside={
-        <div className="flex flex-wrap gap-7">
-          {[
-            ['Introduced', formatNumber(introduced), 'var(--sd-text)'],
-            ['Resolved', formatNumber(resolved), 'var(--sd-text)'],
-            ['Net', `${net > 0 ? '+' : '−'}${formatNumber(Math.abs(net))}`, net > 0 ? 'var(--sd-crit)' : 'var(--sd-ok)'],
-          ].map(([k, v, c]) => (
-            <span key={k} className="flex flex-col items-end">
-              <span className="text-xs text-fg-faint">{k}</span>
-              <span className="font-mono text-base font-light tracking-[-0.03em]" style={{ color: c }}>
-                {v}
-              </span>
-            </span>
-          ))}
-        </div>
+        <FlowSummary introduced={introduced} resolved={resolved} net={net} />
       }
     >
-      <div
-        role="img"
+      <fieldset
         aria-label={`Issue flow: ${formatNumber(introduced)} introduced and ${formatNumber(resolved)} resolved; ${formatNumber(flow.at(-1)!.open)} open now`}
-        className="relative mt-1 h-[220px]"
+        className="relative m-0 mt-1 h-[220px] min-w-0 border-0 p-0"
         onMouseLeave={() => setHover(null)}
       >
         <div className="pointer-events-none absolute inset-[0_0_22px_38px] flex flex-col justify-between">
@@ -412,15 +398,20 @@ function IssueFlow({ flow, range }: Readonly<{ flow: FlowBucket[]; range: Range 
         </div>
         <div className="absolute inset-[0_0_22px_38px] flex items-end" style={{ gap: flow.length > 20 ? 2 : 8 }}>
           {flow.map((d, i) => (
-            <div
+            <button
+              type="button"
+              aria-label={`${shortDate(d.date)}: ${d.introduced} introduced, ${d.resolved} resolved, ${d.open} open`}
+              onFocus={() => setHover(i)}
+              onBlur={() => setHover(null)}
+              onClick={() => setHover(i)}
               key={d.date}
               onMouseEnter={() => setHover(i)}
-              className="flex h-full flex-1 items-end justify-center gap-[3px] rounded-md"
+              className="flex border-0 p-0 h-full flex-1 items-end justify-center gap-[3px] rounded-md"
               style={{ background: hover === i ? 'var(--sd-hover)' : 'transparent' }}
             >
-              <div className="max-w-2.5 flex-1 rounded-[3px_3px_1px_1px] bg-crit" style={{ height: `${((d.introduced / maxBar) * 62).toFixed(1)}%` }} />
-              <div className="max-w-2.5 flex-1 rounded-[3px_3px_1px_1px] bg-brand" style={{ height: `${((d.resolved / maxBar) * 62).toFixed(1)}%` }} />
-            </div>
+              <span className="max-w-2.5 flex-1 rounded-[3px_3px_1px_1px] bg-crit" style={{ height: `${((d.introduced / maxBar) * 62).toFixed(1)}%` }} />
+              <span className="max-w-2.5 flex-1 rounded-[3px_3px_1px_1px] bg-brand" style={{ height: `${((d.resolved / maxBar) * 62).toFixed(1)}%` }} />
+            </button>
           ))}
         </div>
         <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" className="pointer-events-none absolute top-0 bottom-[22px] left-[38px] h-[calc(100%-22px)] w-[calc(100%-38px)] overflow-visible">
@@ -431,32 +422,55 @@ function IssueFlow({ flow, range }: Readonly<{ flow: FlowBucket[]; range: Range 
             <span key={i}>{shortDate(flow[i].date)}</span>
           ))}
         </div>
-        {tip && (
-          <div
-            role="tooltip"
-            className="pointer-events-none absolute top-0 z-2 flex min-w-[176px] flex-col gap-[5px] rounded-[10px] bg-panel px-3.5 py-3 text-[12.5px]"
-            style={{
-              left: `calc(38px + (100% - 38px) * ${pct.toFixed(3)})`,
-              transform: `translateX(${pct > 0.7 ? 'calc(-100% - 12px)' : '12px'})`,
-              boxShadow: 'var(--sd-shadow), inset 0 0 0 1px var(--sd-line-2)',
-            }}
-          >
-            <span className="font-semibold">{range === '90d' ? `Week of ${shortDate(tip.date)}` : shortDate(tip.date)}</span>
-            <TipRow label="Introduced" value={`+${tip.introduced}`} color="var(--sd-crit)" />
-            <TipRow label="Resolved" value={`−${tip.resolved}`} color="var(--sd-accent)" />
-            <span className="flex justify-between gap-4 border-t border-line pt-[5px]">
-              <span className="text-fg-muted">Open</span>
-              <Mono className="text-[11.5px]">{formatNumber(tip.open)}</Mono>
-            </span>
-          </div>
-        )}
-      </div>
+        {tip && <FlowTip tip={tip} range={range} pct={pct} />}
+      </fieldset>
       <div className="flex items-center gap-4 text-xs text-fg-muted">
         <Legend swatch={<span className="size-2 rounded-[2px] bg-crit" />}>Introduced</Legend>
         <Legend swatch={<span className="size-2 rounded-[2px] bg-brand" />}>Resolved</Legend>
         <Legend swatch={<span className="w-4 border-t-2 border-dotted" style={{ borderColor: 'var(--sd-text)' }} />}>Open backlog</Legend>
       </div>
     </Card>
+  )
+}
+
+function FlowTip({ tip, range, pct }: Readonly<{ tip: FlowBucket; range: Range; pct: number }>) {
+  return (
+    <div
+      role="tooltip"
+      className="pointer-events-none absolute top-0 z-2 flex min-w-[176px] flex-col gap-[5px] rounded-[10px] bg-panel px-3.5 py-3 text-[12.5px]"
+      style={{
+        left: `calc(38px + (100% - 38px) * ${pct.toFixed(3)})`,
+        transform: `translateX(${pct > 0.7 ? 'calc(-100% - 12px)' : '12px'})`,
+        boxShadow: 'var(--sd-shadow), inset 0 0 0 1px var(--sd-line-2)',
+      }}
+    >
+      <span className="font-semibold">{range === '90d' ? `Week of ${shortDate(tip.date)}` : shortDate(tip.date)}</span>
+      <TipRow label="Introduced" value={`+${tip.introduced}`} color="var(--sd-crit)" />
+      <TipRow label="Resolved" value={`−${tip.resolved}`} color="var(--sd-accent)" />
+      <span className="flex justify-between gap-4 border-t border-line pt-[5px]">
+        <span className="text-fg-muted">Open</span>
+        <Mono className="text-[11.5px]">{formatNumber(tip.open)}</Mono>
+      </span>
+    </div>
+  )
+}
+
+function FlowSummary({ introduced, resolved, net }: Readonly<{ introduced: number; resolved: number; net: number }>) {
+  return (
+    <div className="flex flex-wrap gap-7">
+      {[
+        ['Introduced', formatNumber(introduced), 'var(--sd-text)'],
+        ['Resolved', formatNumber(resolved), 'var(--sd-text)'],
+        ['Net', `${net > 0 ? '+' : '−'}${formatNumber(Math.abs(net))}`, net > 0 ? 'var(--sd-crit)' : 'var(--sd-ok)'],
+      ].map(([k, v, c]) => (
+        <span key={k} className="flex flex-col items-end">
+          <span className="text-xs text-fg-faint">{k}</span>
+          <span className="font-mono text-base font-light tracking-[-0.03em]" style={{ color: c }}>
+            {v}
+          </span>
+        </span>
+      ))}
+    </div>
   )
 }
 
@@ -521,70 +535,10 @@ function ProjectTable({ projects, total }: Readonly<{ projects: ProjectHealth[];
     return first ? { [first.name]: true } : {}
   })
   const th = 'border-y border-line px-2 py-2 text-left font-normal'
-  const row = (p: ProjectHealth, child: boolean) => {
-    const score = projectScore([p.reliability, p.security, p.maintainability], p.coverage)
-    const first = p.trend[0]
-    const last = p.trend.at(-1)!
-    const open = !!expanded[p.name]
-    const toggle = () => p.components && setExpanded((e) => ({ ...e, [p.name]: !e[p.name] }))
-    return (
-      <tr
-        key={p.name}
-        onClick={toggle}
-        aria-expanded={p.components ? open : undefined}
-        className={`${p.components ? 'cursor-pointer' : ''} hover:bg-hover`}
-        style={{ background: child ? 'var(--sd-panel)' : undefined }}
-      >
-        <td className="border-b border-line px-5 py-[11px]">
-          <span className="flex items-center gap-2.5" style={{ paddingLeft: child ? 20 : 0 }}>
-            <span aria-hidden="true" className="w-2.5 text-[9px] text-fg-faint">
-              {p.components && (open ? '▾' : '▸')}
-            </span>
-            <span className="flex min-w-0 flex-col leading-[1.3]">
-              <span className="flex items-baseline gap-2">
-                {child ? (
-                  <span className="font-mono text-xs">{p.name}</span>
-                ) : (
-                  <Link to={`/projects/${encodeURIComponent(p.name)}`} onClick={(e) => e.stopPropagation()} className="text-sm font-semibold text-fg">
-                    {p.name}
-                  </Link>
-                )}
-                {!child && p.badge && <span className="rounded-[10px] bg-hover px-[7px] py-px text-[11px] text-fg-muted">{p.badge}</span>}
-              </span>
-              <span className="text-xs text-fg-faint">{p.sub}</span>
-            </span>
-          </span>
-        </td>
-        <td className="border-b border-line px-2 py-[11px]">
-          <GateStatus state={p.gate} />
-        </td>
-        <td className="border-b border-line px-2 py-[11px] font-mono text-[13px]" style={{ color: scoreColor(score) }}>
-          {score}
-        </td>
-        <td className="border-b border-line px-2 py-[11px]">
-          <span className="flex gap-2.5">
-            <PipMeter level={p.reliability} label="Reliability" width={3} />
-            <PipMeter level={p.security} label="Security" width={3} />
-            <PipMeter level={p.maintainability} label="Maintainability" width={3} />
-          </span>
-        </td>
-        <td className="border-b border-line px-2 py-[11px]">
-          {p.coverage == null ? <span className="text-xs text-fg-faint" title="No coverage uploaded">—</span> : <CoverageRing pct={p.coverage} />}
-        </td>
-        <td className="border-b border-line px-2 py-[11px] text-right font-mono text-xs" style={{ color: p.newIssues >= 5 ? 'var(--sd-crit)' : 'var(--sd-muted)' }}>
-          {p.newIssues ? `+${p.newIssues}` : '—'}
-        </td>
-        <td className="border-b border-line py-[11px] pr-5 pl-4">
-          <Sparkline
-            series={p.trend}
-            color={last > first ? 'var(--sd-crit)' : 'var(--sd-ok)'}
-            className="block h-[22px] w-[88px]"
-            label={`Open issues ${last > first ? 'rising' : 'falling'}: ${first} to ${last}`}
-          />
-        </td>
-      </tr>
-    )
-  }
+  const row = (p: ProjectHealth, child: boolean) => (
+    <HealthRow key={p.name} p={p} child={child} open={!!expanded[p.name]}
+      toggle={() => p.components && setExpanded((e) => ({ ...e, [p.name]: !e[p.name] }))} />
+  )
   return (
     <Card
       id="cmp"
@@ -637,6 +591,71 @@ function ProjectTable({ projects, total }: Readonly<{ projects: ProjectHealth[];
         </table>
       </div>
     </Card>
+  )
+}
+
+function HealthRow({ p, child, open, toggle }: Readonly<{
+  p: ProjectHealth; child: boolean; open: boolean; toggle: () => void
+}>) {
+  const score = projectScore([p.reliability, p.security, p.maintainability], p.coverage)
+  const first = p.trend[0]
+  const last = p.trend.at(-1)!
+  return (
+    <tr
+      key={p.name}
+      onClick={toggle}
+      aria-expanded={p.components ? open : undefined}
+      className={`${p.components ? 'cursor-pointer' : ''} hover:bg-hover`}
+      style={{ background: child ? 'var(--sd-panel)' : undefined }}
+    >
+      <td className="border-b border-line px-5 py-[11px]">
+        <span className="flex items-center gap-2.5" style={{ paddingLeft: child ? 20 : 0 }}>
+          <span aria-hidden="true" className="w-2.5 text-[9px] text-fg-faint">
+            {p.components && (open ? '▾' : '▸')}
+          </span>
+          <span className="flex min-w-0 flex-col leading-[1.3]">
+            <span className="flex items-baseline gap-2">
+              {child ? (
+                <span className="font-mono text-xs">{p.name}</span>
+              ) : (
+                <Link to={`/projects/${encodeURIComponent(p.name)}`} onClick={(e) => e.stopPropagation()} className="text-sm font-semibold text-fg">
+                  {p.name}
+                </Link>
+              )}
+              {!child && p.badge && <span className="rounded-[10px] bg-hover px-[7px] py-px text-[11px] text-fg-muted">{p.badge}</span>}
+            </span>
+            <span className="text-xs text-fg-faint">{p.sub}</span>
+          </span>
+        </span>
+      </td>
+      <td className="border-b border-line px-2 py-[11px]">
+        <GateStatus state={p.gate} />
+      </td>
+      <td className="border-b border-line px-2 py-[11px] font-mono text-[13px]" style={{ color: scoreColor(score) }}>
+        {score}
+      </td>
+      <td className="border-b border-line px-2 py-[11px]">
+        <span className="flex gap-2.5">
+          <PipMeter level={p.reliability} label="Reliability" width={3} />
+          <PipMeter level={p.security} label="Security" width={3} />
+          <PipMeter level={p.maintainability} label="Maintainability" width={3} />
+        </span>
+      </td>
+      <td className="border-b border-line px-2 py-[11px]">
+        {p.coverage == null ? <span className="text-xs text-fg-faint" title="No coverage uploaded">—</span> : <CoverageRing pct={p.coverage} />}
+      </td>
+      <td className="border-b border-line px-2 py-[11px] text-right font-mono text-xs" style={{ color: p.newIssues >= 5 ? 'var(--sd-crit)' : 'var(--sd-muted)' }}>
+        {p.newIssues ? `+${p.newIssues}` : '—'}
+      </td>
+      <td className="border-b border-line py-[11px] pr-5 pl-4">
+        <Sparkline
+          series={p.trend}
+          color={last > first ? 'var(--sd-crit)' : 'var(--sd-ok)'}
+          className="block h-[22px] w-[88px]"
+          label={`Open issues ${last > first ? 'rising' : 'falling'}: ${first} to ${last}`}
+        />
+      </td>
+    </tr>
   )
 }
 
@@ -760,10 +779,7 @@ function Drawer({ metric, scope, onClose }: Readonly<{ metric: DrillMetric; scop
   const api = useApi()
   const navigate = useNavigate()
   const drill = useAsync(() => (api.drill ? api.drill(metric, scope) : Promise.reject(new Error('not available'))), [api, metric, scope])
-  const [open, setOpen] = useState(0)
   const d: Drill | null = drill.state === 'ready' ? drill.data : null
-  const color = d ? `var(--sd-${d.tone})` : 'var(--sd-accent)'
-  const max = d ? Math.max(...d.items.map((i) => i.value)) : 1
   // Coverage items are projects, lowest first: the button opens the first's
   // coverage report, and each file its coverage.
   const coverage = metric === 'coverage'
@@ -794,7 +810,19 @@ function Drawer({ metric, scope, onClose }: Readonly<{ metric: DrillMetric; scop
     >
       {drill.state === 'loading' && <div aria-busy="true" className="sd-placeholder m-2 h-40 rounded-[10px] bg-hover" />}
       {drill.state === 'error' && <p role="alert">Could not load: {drill.error.message}</p>}
-      {d?.items.map((it, i) => {
+      {d && <DrillItems d={d} coverage={coverage} />}
+    </DrillDrawer>
+  )
+}
+
+function DrillItems({ d, coverage }: Readonly<{ d: Drill; coverage: boolean }>) {
+  const navigate = useNavigate()
+  const [open, setOpen] = useState(0)
+  const color = d ? `var(--sd-${d.tone})` : 'var(--sd-accent)'
+  const max = d ? Math.max(...d.items.map((i) => i.value)) : 1
+  return (
+    <>
+      {d.items.map((it, i) => {
         const expanded = open === i
         const share = d.invert ? (100 - it.value) / 100 : it.value / max
         return (
@@ -852,6 +880,6 @@ function Drawer({ metric, scope, onClose }: Readonly<{ metric: DrillMetric; scop
           </div>
         )
       })}
-    </DrillDrawer>
+    </>
   )
 }

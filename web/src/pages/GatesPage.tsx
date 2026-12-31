@@ -36,12 +36,12 @@ function Gates({ list, isAdmin, reload }: Readonly<{ list: GateList; isAdmin: bo
   const select = (id: string) => {
     setSelected(id)
     setEditing(null)
-    window.history.replaceState(null, '', `#${id}`)
+    globalThis.history.replaceState(null, '', `#${id}`)
   }
   const saved = (id: number) => {
     setEditing(null)
     setSelected(`server-${id}`)
-    window.history.replaceState(null, '', `#server-${id}`)
+    globalThis.history.replaceState(null, '', `#server-${id}`)
     reload()
   }
   return (
@@ -68,35 +68,7 @@ function Gates({ list, isAdmin, reload }: Readonly<{ list: GateList; isAdmin: bo
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-5 min-[1100px]:grid-cols-[300px_minmax(0,1fr)]">
-          <ul aria-label="Gates" className="m-0 flex list-none flex-col gap-2 self-start p-0">
-            {gates.map((g) => {
-              const on = g.id === gate?.id
-              const failing = g.projects.filter((p) => p.state === 'failed').length
-              return (
-                <li key={g.id}>
-                  <button
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => select(g.id)}
-                    className="flex w-full cursor-pointer flex-col gap-1 rounded-xl border-0 bg-panel-2 px-4 py-3 text-left edge hover:bg-hover"
-                    style={{ boxShadow: on ? 'inset 3px 0 0 var(--sd-accent), 0 0 0 1px var(--sd-line)' : undefined }}
-                  >
-                    <span className="flex items-center gap-2 text-[14px] font-semibold text-fg">
-                      {g.name}
-                      {g.isDefault && <span className="rounded-[10px] bg-hover px-[7px] py-px text-[11px] font-normal text-fg-muted">sonda default</span>}
-                      {g.server && <span className="rounded-[10px] bg-hover px-[7px] py-px text-[11px] font-normal text-fg-muted">server</span>}
-                    </span>
-                    <span className="text-xs text-fg-muted">
-                      {g.conditions.length} {g.conditions.length === 1 ? 'condition' : 'conditions'} · {g.projects.length}{' '}
-                      {g.projects.length === 1 ? 'project' : 'projects'}
-                      {failing > 0 && <span className="text-crit"> · {failing} blocking</span>}
-                    </span>
-                    <span className="font-mono text-[11px] text-fg-faint">{g.passRate == null ? 'no evaluations' : `${g.passRate}% of the last ${g.evaluations.length} passed`}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
+          <GateChoices gates={gates} gate={gate} select={select} />
           {gate && (
             <GateDetail
               gate={gate}
@@ -122,6 +94,42 @@ function Gates({ list, isAdmin, reload }: Readonly<{ list: GateList; isAdmin: bo
         />
       )}
     </>
+  )
+}
+
+function GateChoices({ gates, gate, select }: Readonly<{
+  gates: QualityGate[]; gate?: QualityGate; select: (id: string) => void
+}>) {
+  return (
+    <ul aria-label="Gates" className="m-0 flex list-none flex-col gap-2 self-start p-0">
+      {gates.map((g) => {
+        const on = g.id === gate?.id
+        const failing = g.projects.filter((p) => p.state === 'failed').length
+        return (
+          <li key={g.id}>
+            <button
+              type="button"
+              aria-pressed={on}
+              onClick={() => select(g.id)}
+              className="flex w-full cursor-pointer flex-col gap-1 rounded-xl border-0 bg-panel-2 px-4 py-3 text-left edge hover:bg-hover"
+              style={{ boxShadow: on ? 'inset 3px 0 0 var(--sd-accent), 0 0 0 1px var(--sd-line)' : undefined }}
+            >
+              <span className="flex items-center gap-2 text-[14px] font-semibold text-fg">
+                {g.name}
+                {g.isDefault && <span className="rounded-[10px] bg-hover px-[7px] py-px text-[11px] font-normal text-fg-muted">sonda default</span>}
+                {g.server && <span className="rounded-[10px] bg-hover px-[7px] py-px text-[11px] font-normal text-fg-muted">server</span>}
+              </span>
+              <span className="text-xs text-fg-muted">
+                {g.conditions.length} {g.conditions.length === 1 ? 'condition' : 'conditions'} · {g.projects.length}{' '}
+                {g.projects.length === 1 ? 'project' : 'projects'}
+                {failing > 0 && <span className="text-crit"> · {failing} blocking</span>}
+              </span>
+              <span className="font-mono text-[11px] text-fg-faint">{g.passRate == null ? 'no evaluations' : `${g.passRate}% of the last ${g.evaluations.length} passed`}</span>
+            </button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }
 
@@ -200,67 +208,79 @@ function GateDetail({ gate, isAdmin, onEdit, onDeleted }: Readonly<{ gate: Quali
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 gap-5 min-[900px]:grid-cols-2">
-        <Card id="assigned" title="Assigned to" subtitle={`${total} ${total === 1 ? 'project' : 'projects'}, as of their latest main-branch analysis`}>
-          {total === 0 && (
-            <p className="m-0 text-[13px] text-fg-muted">
-              {gate.server ? 'No project uses it yet: choose it in a project’s Settings.' : 'No project uses it now.'}
-            </p>
-          )}
-          <ul className="m-0 flex list-none flex-col p-0">
-            {gate.projects.map((p) => (
-              <li key={p.project} className="flex items-center justify-between gap-3 border-t border-line py-2 text-[13.5px] first:border-t-0">
-                <Link to={projectUrl(p.project)} className="text-fg">
-                  {p.project}
-                </Link>
-                <span className="flex items-center gap-3">
-                  <GateStatus state={p.state} className="text-[12.5px]" />
-                  <Mono className="w-8 text-right text-[11px] text-fg-faint">{formatAge(p.analyzedAt)}</Mono>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Card>
-        <Card
-          id="evaluations"
-          title={`Last ${gate.evaluations.length} evaluations`}
-          subtitle={gate.passRate == null ? 'No evaluations yet' : `${gate.passRate}% passed`}
-        >
-          <ol aria-label="Evaluations, newest first" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
-            {gate.evaluations.map((e) => (
-              <li key={e.analysis}>
-                <Link
-                  to={`/analyses/${e.analysis}`}
-                  title={`${e.project} · ${shortDate(e.analyzedAt)} · ${GATE[e.state].label}`}
-                  className="grid size-6 place-items-center rounded-md bg-canvas edge hover:bg-hover"
-                >
-                  <GateDot state={e.state} />
-                </Link>
-              </li>
-            ))}
-          </ol>
-          {gate.mostCommonFailure && (
-            <p className="m-0 border-t border-line pt-3 text-[13px] text-fg-muted">
-              Most common failure: <span className="text-fg">{gate.mostCommonFailure}</span>
-            </p>
-          )}
-        </Card>
-      </div>
+      <GateActivity gate={gate} />
+      <GateConfig gate={gate} />
+    </div>
+  )
+}
 
+function GateActivity({ gate }: Readonly<{ gate: QualityGate }>) {
+  const total = gate.projects.length
+  return (
+    <div className="grid grid-cols-1 gap-5 min-[900px]:grid-cols-2">
+      <Card id="assigned" title="Assigned to" subtitle={`${total} ${total === 1 ? 'project' : 'projects'}, as of their latest main-branch analysis`}>
+        {total === 0 && (
+          <p className="m-0 text-[13px] text-fg-muted">
+            {gate.server ? 'No project uses it yet: choose it in a project’s Settings.' : 'No project uses it now.'}
+          </p>
+        )}
+        <ul className="m-0 flex list-none flex-col p-0">
+          {gate.projects.map((p) => (
+            <li key={p.project} className="flex items-center justify-between gap-3 border-t border-line py-2 text-[13.5px] first:border-t-0">
+              <Link to={projectUrl(p.project)} className="text-fg">
+                {p.project}
+              </Link>
+              <span className="flex items-center gap-3">
+                <GateStatus state={p.state} className="text-[12.5px]" />
+                <Mono className="w-8 text-right text-[11px] text-fg-faint">{formatAge(p.analyzedAt)}</Mono>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card>
       <Card
-        id="toml"
-        title="Configure"
-        subtitle={
-          gate.server
-            ? 'A project uses it once its Settings choose it; it then wins over the repository’s sonda.toml'
-            : 'A repository sets its gate in sonda.toml, unless its project’s Settings choose a server gate'
-        }
+        id="evaluations"
+        title={`Last ${gate.evaluations.length} evaluations`}
+        subtitle={gate.passRate == null ? 'No evaluations yet' : `${gate.passRate}% passed`}
       >
-        <pre className="m-0 overflow-auto rounded-lg bg-canvas px-3.5 py-3 font-mono text-[11.5px] leading-[1.8] edge">
-          {gate.conditions.map((c) => `[[gate.conditions]]\nmetric = "${c.metric}"\nop = "${c.op}"\nthreshold = ${c.threshold}\n`).join('\n')}
-        </pre>
+        <ol aria-label="Evaluations, newest first" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+          {gate.evaluations.map((e) => (
+            <li key={e.analysis}>
+              <Link
+                to={`/analyses/${e.analysis}`}
+                title={`${e.project} · ${shortDate(e.analyzedAt)} · ${GATE[e.state].label}`}
+                className="grid size-6 place-items-center rounded-md bg-canvas edge hover:bg-hover"
+              >
+                <GateDot state={e.state} />
+              </Link>
+            </li>
+          ))}
+        </ol>
+        {gate.mostCommonFailure && (
+          <p className="m-0 border-t border-line pt-3 text-[13px] text-fg-muted">
+            Most common failure: <span className="text-fg">{gate.mostCommonFailure}</span>
+          </p>
+        )}
       </Card>
     </div>
+  )
+}
+
+function GateConfig({ gate }: Readonly<{ gate: QualityGate }>) {
+  return (
+    <Card
+      id="toml"
+      title="Configure"
+      subtitle={
+        gate.server
+          ? 'A project uses it once its Settings choose it; it then wins over the repository’s sonda.toml'
+          : 'A repository sets its gate in sonda.toml, unless its project’s Settings choose a server gate'
+      }
+    >
+      <pre className="m-0 overflow-auto rounded-lg bg-canvas px-3.5 py-3 font-mono text-[11.5px] leading-[1.8] edge">
+        {gate.conditions.map((c) => `[[gate.conditions]]\nmetric = "${c.metric}"\nop = "${c.op}"\nthreshold = ${c.threshold}\n`).join('\n')}
+      </pre>
+    </Card>
   )
 }
 
@@ -278,21 +298,16 @@ let conditionKeys = 0
 const conditionRow = (c: GateConditionInput): ConditionRow => ({ ...c, key: conditionKeys++ })
 
 /** Creating a server gate, or editing one (ADR-0017), in a drawer: a name and sonda.toml's conditions. */
-function GateEditor({
-  gate,
-  from,
-  gates,
-  metrics,
-  onSaved,
-  onCancel,
-}: Readonly<{
+type EditorProps = Readonly<{
   gate: QualityGate | null
   from: QualityGate | null
   gates: QualityGate[]
   metrics: GateMetric[]
   onSaved: (id: number) => void
   onCancel: () => void
-}>) {
+}>
+
+function useGateEditor({ gate, from, onSaved }: EditorProps) {
   const api = useApi()
   const formId = useId()
   const conditionsOf = (g: QualityGate | null): ConditionRow[] =>
@@ -316,6 +331,13 @@ function GateEditor({
       setBusy(false)
     }
   }
+  return { formId, conditionsOf, name, setName, conditions, setConditions, busy, error, set, remove, submit }
+}
+
+function GateEditor(props: EditorProps) {
+  const { gate, from, gates, metrics, onCancel } = props
+  const editor = useGateEditor(props)
+  const { formId, conditionsOf, name, setName, setConditions, busy, error, submit } = editor
   const control = 'h-8 rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge'
   return (
     <Drawer
@@ -348,47 +370,7 @@ function GateEditor({
             </label>
           )}
         </div>
-        <ul aria-label="Conditions" className="m-0 flex list-none flex-col p-0">
-          {conditions.map((c, i) => {
-            const metric = metrics.find((m) => m.id === c.metric)
-            return (
-              <li key={c.key} className="flex flex-wrap items-center gap-2 border-t border-line py-2.5 text-[13px] first:border-t-0 first:pt-0">
-                <span className="text-fg-muted">Fails when</span>
-                <select aria-label={`Metric ${i + 1}`} value={c.metric} onChange={(e) => set(i, { metric: e.target.value })} className={`${control} w-[220px] max-w-full`}>
-                  {metrics.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-                <select aria-label={`Operator ${i + 1}`} value={c.op} onChange={(e) => set(i, { op: e.target.value as 'gt' | 'lt' })} className={control}>
-                  <option value="gt">is greater than</option>
-                  <option value="lt">is less than</option>
-                </select>
-                <input
-                  aria-label={`Threshold ${i + 1}`}
-                  type="number"
-                  step="any"
-                  required
-                  value={Number.isNaN(c.threshold) ? '' : c.threshold}
-                  onChange={(e) => set(i, { threshold: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
-                  className={`${control} w-24 font-mono`}
-                />
-                {metric?.percent && <span className="text-fg-muted">%</span>}
-                <button
-                  type="button"
-                  aria-label={`Remove condition ${i + 1}`}
-                  title="Remove"
-                  onClick={() => remove(c.key)}
-                  disabled={conditions.length === 1}
-                  className="grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-fg-muted edge-strong disabled:cursor-default disabled:opacity-45"
-                >
-                  <X size={14} strokeWidth={2} aria-hidden="true" />
-                </button>
-              </li>
-            )
-          })}
-        </ul>
+        <ConditionFields editor={editor} metrics={metrics} />
         <div>
           <Button onClick={() => setConditions((cs) => [...cs, conditionRow(NEW_CONDITION)])}>Add a condition</Button>
         </div>
@@ -399,5 +381,56 @@ function GateEditor({
         )}
       </form>
     </Drawer>
+  )
+}
+
+function ConditionFields({ editor, metrics }: Readonly<{
+  editor: ReturnType<typeof useGateEditor>
+  metrics: GateMetric[]
+}>) {
+  const { conditions, set, remove } = editor
+  const control = 'h-8 rounded-md border-0 bg-canvas px-2 text-[13px] text-fg edge'
+  return (
+    <ul aria-label="Conditions" className="m-0 flex list-none flex-col p-0">
+      {conditions.map((c, i) => {
+        const metric = metrics.find((m) => m.id === c.metric)
+        return (
+          <li key={c.key} className="flex flex-wrap items-center gap-2 border-t border-line py-2.5 text-[13px] first:border-t-0 first:pt-0">
+            <span className="text-fg-muted">Fails when</span>
+            <select aria-label={`Metric ${i + 1}`} value={c.metric} onChange={(e) => set(i, { metric: e.target.value })} className={`${control} w-[220px] max-w-full`}>
+              {metrics.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <select aria-label={`Operator ${i + 1}`} value={c.op} onChange={(e) => set(i, { op: e.target.value as 'gt' | 'lt' })} className={control}>
+              <option value="gt">is greater than</option>
+              <option value="lt">is less than</option>
+            </select>
+            <input
+              aria-label={`Threshold ${i + 1}`}
+              type="number"
+              step="any"
+              required
+              value={Number.isNaN(c.threshold) ? '' : c.threshold}
+              onChange={(e) => set(i, { threshold: e.target.value === '' ? Number.NaN : Number(e.target.value) })}
+              className={`${control} w-24 font-mono`}
+            />
+            {metric?.percent && <span className="text-fg-muted">%</span>}
+            <button
+              type="button"
+              aria-label={`Remove condition ${i + 1}`}
+              title="Remove"
+              onClick={() => remove(c.key)}
+              disabled={conditions.length === 1}
+              className="grid size-8 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-fg-muted edge-strong disabled:cursor-default disabled:opacity-45"
+            >
+              <X size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </li>
+        )
+      })}
+    </ul>
   )
 }

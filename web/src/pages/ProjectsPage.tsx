@@ -42,12 +42,12 @@ function matchesGate(gate: GateState, filter: GateFilter): boolean {
   return filter === 'all' || (filter === 'failed' ? gate === 'failed' : gate !== 'failed')
 }
 
-function Projects({ list, isAdmin }: Readonly<{ list: ProjectList; isAdmin: boolean }>) {
+function useProjectFilters(list: ProjectList) {
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const gate = (params.get('gate') ?? 'all') as GateFilter
   const lang = params.get('lang') ?? ''
-  const sort = (SORTS.find((s) => s.value === params.get('sort'))?.value ?? 'score') as Sort
+  const sort = SORTS.find((s) => s.value === params.get('sort'))?.value ?? 'score'
   const set = (key: string, value: string, fallback: string) =>
     setParams(
       (p) => {
@@ -67,6 +67,12 @@ function Projects({ list, isAdmin }: Readonly<{ list: ProjectList; isAdmin: bool
     return searched.filter((p) => matchesGate(p.gate, gate)).sort((a, b) => compare(a, b) || a.key.localeCompare(b.key))
   }, [searched, gate, sort])
   const count = (g: GateFilter) => searched.filter((p) => matchesGate(p.gate, g)).length
+  return { q, gate, lang, sort, set, count, rows, reset: () => setParams({}, { replace: true }) }
+}
+
+function Projects({ list, isAdmin }: Readonly<{ list: ProjectList; isAdmin: boolean }>) {
+  const filters = useProjectFilters(list)
+  const { q, set, rows, reset } = filters
   const ncloc = list.projects.reduce((sum, p) => sum + p.ncloc, 0)
   const blocking = list.projects.filter((p) => p.gate === 'failed').length
 
@@ -98,42 +104,7 @@ function Projects({ list, isAdmin }: Readonly<{ list: ProjectList; isAdmin: bool
 
       <WaitingProjects waiting={list.waiting} isAdmin={isAdmin} />
 
-      <div className="flex flex-wrap items-center gap-4">
-        <Segmented
-          label="Gate"
-          value={gate}
-          onChange={(v) => set('gate', v, 'all')}
-          options={[
-            { value: 'all', label: `All ${count('all')}` },
-            { value: 'failed', label: `Blocking ${count('failed')}` },
-            { value: 'passed', label: `Passing ${count('passed')}` },
-          ]}
-        />
-        {list.languages.length > 1 && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 micro-label">Language</span>
-            {list.languages.map((l) => (
-              <Chip key={l} on={lang === l} onClick={() => set('lang', lang === l ? '' : l, '')}>
-                {languageLabel(l)}
-              </Chip>
-            ))}
-          </div>
-        )}
-        <label className="ml-auto flex items-center gap-2 text-[13px] text-fg-muted">
-          <span>Sort</span>
-          <select
-            value={sort}
-            onChange={(e) => set('sort', e.target.value, 'score')}
-            className="h-8 rounded-md bg-canvas px-2 text-[13px] text-fg edge"
-          >
-            {SORTS.map((s) => (
-              <option key={s.value} value={s.value}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-        </label>
-      </div>
+      <ProjectFilters list={list} filters={filters} />
 
       {rows.length === 0 ? (
         <div className="flex flex-col items-start gap-2 rounded-xl bg-panel-2 px-5 py-8 edge">
@@ -148,7 +119,7 @@ function Projects({ list, isAdmin }: Readonly<{ list: ProjectList; isAdmin: bool
             )}
           </span>
           {list.projects.length > 0 && (
-            <button type="button" onClick={() => setParams({}, { replace: true })} className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-accent">
+            <button type="button" onClick={reset} className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-accent">
               Clear filters
             </button>
           )}
@@ -160,47 +131,95 @@ function Projects({ list, isAdmin }: Readonly<{ list: ProjectList; isAdmin: bool
   )
 }
 
+function ProjectFilters({ list, filters }: Readonly<{ list: ProjectList; filters: ReturnType<typeof useProjectFilters> }>) {
+  const { gate, lang, sort, count, set } = filters
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <Segmented
+        label="Gate"
+        value={gate}
+        onChange={(v) => set('gate', v, 'all')}
+        options={[
+          { value: 'all', label: `All ${count('all')}` },
+          { value: 'failed', label: `Blocking ${count('failed')}` },
+          { value: 'passed', label: `Passing ${count('passed')}` },
+        ]}
+      />
+      {list.languages.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 micro-label">Language</span>
+          {list.languages.map((l) => (
+            <Chip key={l} on={lang === l} onClick={() => set('lang', lang === l ? '' : l, '')}>
+              {languageLabel(l)}
+            </Chip>
+          ))}
+        </div>
+      )}
+      <label className="ml-auto flex items-center gap-2 text-[13px] text-fg-muted">
+        <span>Sort</span>
+        <select
+          value={sort}
+          onChange={(e) => set('sort', e.target.value, 'score')}
+          className="h-8 rounded-md bg-canvas px-2 text-[13px] text-fg edge"
+        >
+          {SORTS.map((s) => (
+            <option key={s.value} value={s.value}>
+              {s.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  )
+}
+
+function ProjectHead() {
+  const th = 'border-b border-line px-2 py-2 text-left font-normal'
+  return (
+    <thead>
+      <tr className="font-mono text-[9.5px] tracking-[.06em] text-fg-faint uppercase">
+        <th scope="col" className={`${th} px-5`}>
+          Project
+        </th>
+        <th scope="col" className={th}>
+          Gate
+        </th>
+        <th scope="col" className={th}>
+          Score
+        </th>
+        <th scope="col" className={th}>
+          <abbr title="Reliability · Security · Maintainability" className="no-underline">
+            Rel · Sec · Mnt
+          </abbr>
+        </th>
+        <th scope="col" className={th}>
+          Coverage
+        </th>
+        <th scope="col" className={`${th} text-right`}>
+          Dup.
+        </th>
+        <th scope="col" className={`${th} text-right`}>
+          Issues
+        </th>
+        <th scope="col" className={`${th} text-right`}>
+          Size
+        </th>
+        <th scope="col" className={`${th} pr-5 text-right`}>
+          Analyzed
+        </th>
+      </tr>
+    </thead>
+  )
+}
+
 function ProjectTable({ rows, total }: Readonly<{ rows: ProjectRow[]; total: number }>) {
   const navigate = useNavigate()
-  const th = 'border-b border-line px-2 py-2 text-left font-normal'
   const td = 'border-b border-line px-2 py-[11px]'
   return (
     <div className="overflow-hidden rounded-xl bg-panel-2 edge">
       <div className="relative overflow-x-auto">
         <table className="w-full min-w-[900px] border-collapse text-[13.5px]">
-          <thead>
-            <tr className="font-mono text-[9.5px] tracking-[.06em] text-fg-faint uppercase">
-              <th scope="col" className={`${th} px-5`}>
-                Project
-              </th>
-              <th scope="col" className={th}>
-                Gate
-              </th>
-              <th scope="col" className={th}>
-                Score
-              </th>
-              <th scope="col" className={th}>
-                <abbr title="Reliability · Security · Maintainability" className="no-underline">
-                  Rel · Sec · Mnt
-                </abbr>
-              </th>
-              <th scope="col" className={th}>
-                Coverage
-              </th>
-              <th scope="col" className={`${th} text-right`}>
-                Dup.
-              </th>
-              <th scope="col" className={`${th} text-right`}>
-                Issues
-              </th>
-              <th scope="col" className={`${th} text-right`}>
-                Size
-              </th>
-              <th scope="col" className={`${th} pr-5 text-right`}>
-                Analyzed
-              </th>
-            </tr>
-          </thead>
+          <ProjectHead />
           <tbody>
             {rows.map((p) => (
               <tr key={p.key} onClick={() => navigate(`/projects/${encodeURIComponent(p.key)}`)} className="cursor-pointer hover:bg-hover">
