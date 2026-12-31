@@ -8,6 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 from bounded import Session
+from diagnostics import publish
 from evaluate import native_scan, fields
 from relations import GRAPH, QUERIES, inventory, query, snapshot
 
@@ -46,17 +47,22 @@ def save(after, before, native, reply):
                f"- Informe nativo: [SUMMARY.md](SUMMARY.md) · salida {code}\n"
                f"- Errores del compilador: {len(reply['errors'])}\n"
                f"- Grafo {status}: [{GRAPH}]({GRAPH}) · {len(graph['edges'])} relaciones\n")
+    summary += publish(directory, report["issues"], reply["diagnostics"])
     with (directory / "SEMANTIC.md").open("x", encoding="utf8") as output:
         output.write(summary)
     return summary, directory
 
 
-def parallel(pool, session, root):
-    native = pool.submit(native_scan, root)
+def semantic_pass(session, root):
     before = inventory(root)
     reply = session.inspect(root, before)
-    after = inventory(root)
-    result = native.result()
+    return before, reply, inventory(root)
+
+
+def parallel(pool, session, root):
+    semantic = pool.submit(semantic_pass, session, root)
+    result = native_scan(root)
+    before, reply, after = semantic.result()
     summary, directory = save(after, before, result, reply)
     return (result[0], fields(result[1])), reply, summary, directory
 

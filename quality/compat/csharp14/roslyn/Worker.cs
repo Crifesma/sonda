@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -12,7 +13,8 @@ namespace Compatibility;
 internal static class Worker
 {
     private sealed record Project(string Name, string[] Files, string[] References, bool Framework);
-    private sealed record Finding(string Project, string Id, string File, int Line, int Column);
+    private sealed record Finding(string Project, string Id, string File, int Line, int Column,
+        int CharacterColumn, string Severity, string Message);
 
     private static readonly CSharpParseOptions Syntax = new(LanguageVersion.CSharp14);
     private static readonly CSharpCompilationOptions Library = new(OutputKind.DynamicallyLinkedLibrary);
@@ -42,7 +44,7 @@ internal static class Worker
             {
                 files = projects.Sum(p => p.Files.Length),
                 projects = projects.Select(p => p.Name),
-                errors = diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal),
+                errors = diagnostics.Where(d => d.Severity == "Error").Select(d => d.Id).Order(StringComparer.Ordinal),
                 diagnostics,
                 rss_bytes = process.WorkingSet64
             };
@@ -72,13 +74,28 @@ internal static class Worker
             edges?.Collect(compilation, project.Files[0], project.References);
             references.Add(compilation.ToMetadataReference());
             assemblies.Add(project.Name, references);
-            foreach (var error in compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error))
+            foreach (var error in compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error
+                || (edges != null && d.Severity == DiagnosticSeverity.Warning)))
             {
-                var span = error.Location.GetLineSpan();
-                findings.Add(new Finding(project.Name, error.Id, Path.GetFileName(span.Path),
-                    span.StartLinePosition.Line + 1, span.StartLinePosition.Character + 1));
+                findings.Add(Describe(project.Name, error));
             }
         }
         return findings;
+    }
+
+    private static Finding Describe(string project, Diagnostic diagnostic)
+    {
+        var location = diagnostic.Location;
+        var span = location.GetLineSpan();
+        var start = span.StartLinePosition;
+        int characterColumn = 0;
+        if (location.IsInSource)
+        {
+            var line = location.SourceTree.GetText().Lines[start.Line].ToString();
+            characterColumn = line[..start.Character].EnumerateRunes().Count() + 1;
+        }
+        return new Finding(project, diagnostic.Id, Path.GetFileName(span.Path) ?? "",
+            location.IsInSource ? start.Line + 1 : 0, location.IsInSource ? start.Character + 1 : 0,
+            characterColumn, diagnostic.Severity.ToString(), diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
     }
 }

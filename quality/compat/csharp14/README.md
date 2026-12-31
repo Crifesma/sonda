@@ -238,3 +238,19 @@ For timing, repeat M3d.2 reproduce.py commands with --graph **after** the worker
 A GraphSession may reuse its last semantic response **only** for the same root and identical project, solution and C# content hashes within that worker lifetime. A changed input triggers full semantic analysis. This is not incremental compilation or a disk cache. The native scan always runs. Cache hits count toward retirement. The one-shot scan command never reuses a response across invocations. The graph worker is configured for four logical processors. The endurance probe bypasses reuse; the paired test includes it, with four fresh responses and twenty reuses per fixture. No claim of equal speed on changed inputs.
 
 M3d.3a (4/200 files, 24 samples per mode): 13 edges in both cases. Endurance: 1,537 uncached requests, three retirements, 177.33 MiB peak. Native vs adapter medians: 375.20/393.05 ms and 433.83/454.17 ms (+4.76% and +4.69%). The initial graph experiment missed the +3% budget even with reuse. This is not a default-on feature.
+
+## M3d.3b: diagnostic reconciliation
+
+Rebuild the optional worker as for M3d.3a. Run `python3 "$probe/check_diagnostics.py" "${worker[@]}" --graph` to verify the overlap and edits. A semantic scan now writes diagnostics.json and a single consolidated list in SEMANTIC.md, alongside the unmodified native result.json and SUMMARY.md. Compiler warnings are available only in graph mode. The native gate, exit 3 for incomplete results and hotspot lifecycle are independent. Compiler errors change a successful adapter exit to 1; warnings alone do not. Files are private evidence; diagnostics can contain sensitive identifiers. Do not publish raw reports.
+
+| Native rule | Roslyn warning |
+| --- | --- |
+| cs/unused-local-variable | CS0219 |
+| cs/self-assignment | CS1717 |
+| cs/identical-operands | CS1718 |
+
+The allowlist is for co-location, not full rule equivalence. Require an unambiguous one-to-one pair with exact project-relative file, line and start column. Native columns count Unicode scalars; retain Roslyn UTF-16 positions and compute scalar columns from its actual syntax tree. Collapse exact repeats within one engine, but preserve both original records in a match. Keep unmapped, ambiguous or differently located findings separate. Never match on message similarity. Verify with two same-line assignments after an emoji, independent diagnostics, ambiguity and a changed source. Graph and findings share the native run ID.
+
+### Integrated measurements (macOS arm64)
+
+Keep the native process on the calling thread, overlap semantic work in a separate thread and include persistence in the wall clock. Following the M3d.2 paired protocol, 24 observations per mode (four starts and 20 unchanged semantic reuses per fixture) measured 368.81 → 355.82 ms for 4 files and 429.54 → 430.92 ms for 200. The latest session medians fit +3%, but earlier graph-only attempts missed it and the native 4-file series had a 1.19 s outlier. Do not interpret the negative delta as a proven speedup. The four first-request medians were 385.80 and 451.89 ms: startup and changed-input speed remain risks. These are not standalone shell launch timings. With reuse disabled the worker peak was 175.27 MiB over 1,537 requests and three replacements on 200 files. No total-process-tree or large-solution guarantee.
