@@ -1,0 +1,41 @@
+# Product milestones | HU-SONDA-004
+
+Start here after a context switch. This register separates the [original prototype contract](README.md#milestone-contract) from the five approved product workstreams. Status through code revision `85ca355`; not a release declaration. M1–M5 are shorthand for the original backlog order, not new approvals.
+
+## Product boundary
+
+Build a small Rust CLI that developers and Codex can use offline. AI-first means deterministic Spanish Markdown for an external agent, not an embedded model or a mandatory API. Keep structured JSON private and the relationship graph separate. The on-demand pack model supersedes bundling all analyzers into one executable. Never equate file recognition with language support or a passing engine gate with complete analysis.
+
+## First prototype: delivered slices, not full product acceptance
+
+| Original commitment | Evidence | Limit |
+| --- | --- | --- |
+| Preserve history and isolate the fork | c26884e, upstream v0.4.1 | Work on the downstream branch. |
+| Verified local engine, offline Markdown and private reports | 385b138 | Developer preview; see M1 and M2. |
+| Separate relationship graph | 38aee2b | Optional SQLite snapshot and bounded queries, not a complete call graph. |
+| Compare the same revision with Sonda and SonarQube | 226b121, 4012870 | Local authorized comparison; rule semantics and coverage are not interchangeable. |
+
+## Original product backlog: what remains
+
+| ID | Commitment and acceptance | Current evidence and gap |
+| --- | --- | --- |
+| M1 | Stable CLI, canonical JSON, lossless Markdown and distinct exit states. Check missing coverage, hostile text, large reports and no source writes. | Partial: offline scan, reports and gate states work. Freeze schema and verify full acceptance, including the seven-finding fixture. |
+| M2 | Signed on-demand packs shared per OS user. Show source, size, license, destination and reuse before consent. Verify clean installation, tamper rejection, invalidation and offline reuse across two projects. | Partial: one digest-pinned shared engine; language names are not independent signed packs. |
+| M3 | C#/.NET 10 and web base first, then React and Vue. Verify C# 14, JS/TS, JSX/TSX, Vue script/template/style, HTML and CSS/SCSS with positive and negative cases. Compare cold, warm and one-edit runs, including full versus incremental parity. | Partial: web operators and profiles exist. C# regression, framework-specific coverage, markup/styles and end-to-end incremental validation remain open. A compiled rule cache is not an incremental scan cache. |
+| M4 | Distribute per OS and architecture, verify on clean macOS, Windows and Linux hosts, prepare website delivery and Spanish instructions for developers and agents. | Pending beyond local macOS arm64 preview. No live hosting implied. |
+| M5 | Later: preview redacted JSON locally; publish only a selected immutable analysis after explicit authenticated confirmation. Test authorization and rejection with mocks. | Deferred. No background sync, automatic upload, graph upload or cloud deployment. |
+
+**Graph extension (approved alongside M1–M3):** keep only status and a query pointer in Markdown. Preserve cycle-safe exploration in both directions. Verify stale and deleted inputs, ambiguous links, interruption, memory, storage, timing and unchanged findings before considering default indexing. Keep it opt-in meanwhile.
+
+## Supporting work, not substitute milestones
+
+- HU-SONDA-005/006: detector comparison, performance trials, issue remediation and manual security reviews (4012870 through 4ac3383).
+- HU-SONDA-007: local review ledger and evidence-based fix checks (88cadb3, 0200814, ecd855b).
+- HU-SONDA-008/009: hybrid compiled catalogs and web operators (7e79072 through 85ca355). Direct nested calls only for data flow. The expanded example policy is opt-in.
+
+## Resume and close a milestone
+
+1. Read this register and the [CLI guide](README.md). Check the branch, working tree and latest verification before relying on historical results. First unresolved acceptance: M1. For language work, resume M3 at C#/.NET 10 and web gaps. No change of priority is implied by an investigation.
+2. Map each new task to a milestone or label it supporting work. Record what changed, remaining gaps, evidence and the next open criterion here. Do not mark a milestone complete from a single fixture.
+3. For code milestones, run tests, compare both analyzers on the same revision and scope, verify overall issues and review status, and report incomplete coverage separately. Compare medians against the previous release (3% full CLI budget; 5% detector at equivalent scope). Push each tested milestone and verify the remote revision.
+4. Keep credentials, private evidence and source uploads outside the fork. No corporate connections, paid services, deployment or changes to existing services without separate authorization.

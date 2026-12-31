@@ -2,6 +2,8 @@
 
 Experimental downstream CLI on Sonda v0.4.1. The original Rust workspace and server remain independent. This directory is a standalone Cargo workspace: its dependency choices and release cadence must not change the upstream scanner.
 
+[Resume here: product milestones, acceptance gaps and supporting work](MILESTONES.md)
+
 ## Milestone contract
 
 1. Preserve upstream history and prepare an isolated fork branch.
