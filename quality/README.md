@@ -297,3 +297,13 @@ disposable copies of a plain source tree with main.tsx or main.ts.
 It compares cold/warm, an added debugger statement, the same edit in
 a fresh home, and restoration. Do not use Python optimization flags:
 assertions are the checks.
+
+### Replay historical UI labels
+With QUALITY_BIN and an installed React pack, from quality/:
+```sh
+export_dir=$(mktemp -d)
+git -C .. archive ae2bb6cf web/src | tar -xf - -C "$export_dir"
+python3 compat/web/history.py "$export_dir/web/src" compat/web/history/ae2bb6cf.json
+```
+The script checks the complete file inventory against the archived hashes.
+Results compare locations only; see MILESTONES.md for limitations.

@@ -610,3 +610,17 @@ Graph adds uses_service for resolved service-named imports in files with
 a resolved component use, and uses_dto for simple unique local *Dto
 signature types on HTTP actions and literal minimal endpoints. Uses the
 existing parse. No runtime call claims, namespace binding or dynamic URLs.
+
+### M3f.4 — real UI replay
+Frozen Sonar coordinates on three revisions of the same fork UI, not
+three independent applications. Local scan, no re-upload of old revisions.
+
+| Revision | Sonar issues / lines | Default issues / shared lines | React issues / shared lines |
+|---|---:|---:|---:|
+| ae2bb6cf | 114 / 106 | 51 / 9 | 270 / 21 |
+| 9278154a | 38 / 35 | 31 / 3 | 249 / 14 |
+| ffa257c4 | 28 / 25 | 19 / 3 | 238 / 12 |
+
+Shared lines are not rule equivalence. First revision: 56 S4325 findings
+alone; literal type checks do not detect redundant type assertions.
+Pinia remains Sonda-only. A second independent paired application is open.

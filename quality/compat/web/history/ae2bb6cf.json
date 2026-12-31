@@ -1,0 +1,653 @@
+{
+  "files": {
+    "App.tsx": "5d16f05772b9cd923971b246ed5833af1349336e7388760f4d86749228bdea19",
+    "api/ApiProvider.tsx": "bab20a50fcf7ff8d4fdd44dc3814437b2a410e195a0933082b2a62aa91223073",
+    "api/apiContext.ts": "a1056377460699cb36e3e3adb6b5ba8c1a3c7dba561472814cfd6f44fccd9bbd",
+    "api/hooks.test.ts": "6e922e8631d9a021c6bce1841e9018fd5141e5c70409913e1c974167f41b9d5b",
+    "api/hooks.ts": "b1fd29575ce99cf231f08b8cd65b30b450858f5f874b85543be77a012f4b89b3",
+    "api/http.test.ts": "476da91e190bdca0aae8b99cfde85f2921a52cb1468e080409a166b696d71693",
+    "api/http.ts": "f42b4e1eaec0f41d064ba376ed417fc86f24fb14c199fb23868f5d77dafd2310",
+    "api/mock/analyses.ts": "276a0613cccda0ed04be989596f2a0700da5b960ab8116c16d6b035ce65ad5a6",
+    "api/mock/components.ts": "de1ac4fb5f002ac2779b601c636c9e953894c4d05b2a2233bdfef936d512eee9",
+    "api/mock/coverage.ts": "53d2fd8cc5a11e425fb9beb785a04da580a2bcdfd716964d2c4641b8bb53a95a",
+    "api/mock/dependencies.ts": "182293df99746e102edf563424764d230037a1e731a54e37e2fb671989ec69c4",
+    "api/mock/gates.ts": "c26396c41bec718e809e05d74e1b1d2004c6d8273b9302f710b9dd8c9a81e89e",
+    "api/mock/index.ts": "4df028cfdfbea8a99547b5d1df873662bf4baedd9713152ab251a0350346e4b9",
+    "api/mock/issues.json": "51c77183cdf5a81b216b3dd18a992a4b475eecced821917502798e6e9f021d27",
+    "api/mock/overview.ts": "d718e29f8dbbe5ff2d0eebc848e17cc1f9aa8252b5a6926a245f55ed2f0f8d30",
+    "api/mock/projects.ts": "c652f50792fe37dfedf6c4c3da0efc5af89c13402b4e71f456d1fc688cc3b7fa",
+    "api/mock/query.ts": "7040038f09e3259d942dca8480baac3258fd8225a63e2730c9fd1285fe2ee4e6",
+    "api/mock/review.ts": "e5eb7bea1e534d309489ebf8d31db0cc5cf62b97fb4651610832a2aab3d716eb",
+    "api/mock/ruleSettings.ts": "b94948cf37562b23ef763c86c7ad6276073638c710c593cd4369a0b6fe923cc8",
+    "api/mock/rules.json": "9cf220487152e45b4251a4cbc0d653f4e6eb0926702d56c1dff4df5dc9b9efa6",
+    "api/mock/security.ts": "3c29bc7219c40cc9dcc27f17a64ebc45ee973ef18d0ac888e7b0ed543a2a14ee",
+    "api/mock/tokens.ts": "88ef25793b55d3dc8a5d453008e47a30acca0835eae00092a2582059e75351a2",
+    "api/session.ts": "575eef6f6d2ba55c13513123bf38e1401c0a413992728eb4e4047b6cee9d1f4e",
+    "api/types.ts": "7c39399927c5efdb1af74775d9a583f698235621f4050873a7ba4c93adefc244",
+    "app.test.tsx": "313e2d3061fb9edf0158950bed7ef74b610fa7d7b49d2f889208b744a2790b9a",
+    "components/shell/AppShell.tsx": "4442daa20b0be9baa15665dd83f972de3d8ae647d6dd075bad5d09ec34fc80c6",
+    "components/shell/SessionGate.tsx": "2c5be174e5a2c33a8cfabdfc8edc63e0fbdfd91d1292fd6d271d1b9cbc1a42ad",
+    "components/shell/UpdateNotice.tsx": "4cb95eb3b01379ae1645c8ea4d3c978b39a77522fbac552bfe630e49085dcb95",
+    "components/sonda/CodeViewer.tsx": "b2b699533780bd6db53ffcf9a27445ca4a2d54a3b5410753b18af9fbffd3da59",
+    "components/sonda/Drawer.tsx": "457ca01079fd80d290e5d42e2af07f8692b9e64fbb304e06423cc858617e6152",
+    "components/sonda/DrillDrawer.tsx": "1e164515ae15b53def9915e1fd1e795ea3a6b89f374783f38b5903612dd3d940",
+    "components/sonda/RuleBrowser.tsx": "8851b1d4678319a2892abb06f50a453e5ee2a7d3a624b1eab18644ae7c8aea62",
+    "components/sonda/connect.tsx": "1b4c1ebee02adee62c367d1255086660a9e0097367801fd456aa76fb494f2e25",
+    "components/sonda/controls.tsx": "66f7d6eab0521a1b1958845d296a649e804ad6a795a59abe1c19f389150d54e5",
+    "components/sonda/gate.tsx": "efacb39e19d7c13f1fcb2f9a3cee4c2dba09cfb8262228c983abbfa17e236bab",
+    "components/sonda/layout.tsx": "ef2fc22c76f681850bc6c2215e1b0203d55603e5e01c6e5b0c97847ad1793cc9",
+    "components/sonda/meters.tsx": "f5f748b9b56eefbd141dd700a226b823c8f0f63a38d1e623505172c56dd8a59b",
+    "components/sonda/status.tsx": "427ae2f0ca6078893cb890ee8e80586f0d987c282eac14b64f183714733e0104",
+    "components/sonda/tokens.tsx": "e6fc45000c3acdcf415e6a23db8f1f22e36db64477cff0e252c71b34caa8c157",
+    "components/sonda/triage.tsx": "5a61bf8305d0c3f38fe526c29db0465a69408f56f81ae82f4535d90239ee3962",
+    "index.css": "a9af7be9dd5c005e6a77376028f1deb3a12db63b88cad6fc270d5950c302af7e",
+    "lib/charts.ts": "03fed2d6107c06d1e00ab279ee9012cd5d2e1d6ee82184ab116a140bef61d272",
+    "lib/clipboard.ts": "cc660a0b7793bb4ce88ea50b06c988ee794823c7d8abbd0a0a25e622edc02643",
+    "lib/connect.ts": "a9a4c17a149c142c2424a6d47ff4a04c7578d463d8b892e82252253b0d60c5f9",
+    "lib/format.ts": "92bfce15055d8d83931bf6232e6e8f5df73dcaf535a5e30a4eaf85a6c7c0dfc1",
+    "lib/identity.ts": "2abb5ff3d0a0e7889c26c4500e570e894943efa813200234c5e3d31865eb08c1",
+    "lib/issues.ts": "2b2bce7cd8705f15a0d3931527c20c36d4b84303cc9a168fb11432d293982794",
+    "lib/lib.test.ts": "0e643277beeef2da321c28c60ca5f82a19b337e2e614ebf3cd5030f3acbbad35",
+    "lib/links.ts": "66858711c1856bee59a6da328954b93ae021a642fda8bfe71b94521f54273329",
+    "lib/password.ts": "3edbe1d0f47e567fa1b34a49e58cf0a27f0a652bc2c3f14387f76ec8de9373fb",
+    "lib/theme.ts": "5b13d95afb625eed76be8647d98f2ef0e4df9c3f6108f81d135277fc7b131152",
+    "lib/visual.ts": "f53f6878c1a797bc9e5eb977ec62dee05f2fbbdaad2f2edad23c6705a5864986",
+    "main.tsx": "910894a14c9f20fba40e3fb000971d894686da16e9c38555e98ff3b638e50059",
+    "pages/AccountPage.tsx": "2fe67373a376c5d71b0ca87755118fcf5f9f0f6b3c839f229d05209be1abf1c3",
+    "pages/AdminPage.tsx": "99cfaf9c52459042b458094dc9e4176f1d61d12b8f1ecbb6df9693871ba3e22d",
+    "pages/AnalysesPage.tsx": "9695add321e437f00f1377af46e1384e748097e3a4fd4d27e7e978d27bee8116",
+    "pages/AnalysisPage.tsx": "8f3c0b52e0bf45b075c170a1ad10277a8f71517fd041b59a0c8649fbb2fcdf0b",
+    "pages/ComponentPage.tsx": "99afcf26ba6140df17370779e246158b024f2239cb510bfb398f92ccfacd39c3",
+    "pages/ComponentsPage.tsx": "66bc997fe0cbdb11ac36fe555abf2ad0ee7008f5151ac41644c7f4189a27ab6a",
+    "pages/ConnectPage.tsx": "0187ca9aa4370d30ec55b07689d5772ffe9f15b789c7015c519a2d497cedd9bc",
+    "pages/CoveragePage.tsx": "2d9bad0ee358f482f7767360c67e00269b7a346ac11662fd2e4a09e58c6ca765",
+    "pages/DependenciesPage.tsx": "545b3281ff99989c6778ecc448ff17c0f2f480978affeaf440077fc7d29cd3d2",
+    "pages/GatesPage.tsx": "693663762a40ad7fc63cd5245b075f71c52a9d149172805bdb728987aacdd9a7",
+    "pages/GitHubAppCreatedPage.tsx": "3d486213fc663d1c768f62557eb535bdbae5ad6ab0ce3bb470ef0a774f6d3d5d",
+    "pages/IssuesPage.tsx": "ca44a83211629c71ceda43f6ee6a5d955707446996ca33f06c826b8825f71dfc",
+    "pages/NotFoundPage.tsx": "91b3a8f3d13f57307d4fe85d76c4bb683830d145baddbf3b07f57b1fca0c9872",
+    "pages/OverviewPage.tsx": "67eed708f8788e4ecd5e0124222a87eaac03f15853df6a35b970a9785e6a50f4",
+    "pages/ProjectPage.tsx": "ad9a5bcb8f4ae7db96333b8af3c73b23878a7dc3936b1d554293906e2481deaf",
+    "pages/ProjectRulesPage.tsx": "4f6bcbdb7ddc53f84ed0f440c66ae9f0b7c9f26138d3e0d5291c9fc2432bb40b",
+    "pages/ProjectSettingsPage.tsx": "c8ecd7d654242b0f1d5df9f8e3a8b8c23df4f30acce62db57a439f912a785846",
+    "pages/ProjectsPage.tsx": "41953ec9c993d3002ed164d02480993c23c38df7761b5d3ee188172451b8c65e",
+    "pages/QualityProfilesPage.tsx": "03a3f63ed231397d3140d58a69ec31f95a49d3a8ac2c9360f977b4183811dff2",
+    "pages/RulesPage.tsx": "1ad88e4aa0c21366a1a39029f2664820cff4c1966ef4932dfe7f6f63df62f6d3",
+    "pages/SecurityPage.tsx": "9e2864723b2a8fabbf28930238e8b90d888b5365a473bcbbc81d52a7a194fe60",
+    "test/setup.ts": "bd481b91ff30e82ecf55520015758ba22ce00dc1ab330a917a3e5be65f9da550",
+    "vite-env.d.ts": "81fe68c56ad2ab8d0a81cb989c3e64931f3d62d707f932b2752912ca7531692a"
+  },
+  "labels": [
+    [
+      "api/hooks.test.ts",
+      23,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      1161,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      1192,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      1706,
+      "typescript:S4325"
+    ],
+    [
+      "components/sonda/tokens.tsx",
+      68,
+      "typescript:S4325"
+    ],
+    [
+      "pages/AdminPage.tsx",
+      34,
+      "typescript:S4325"
+    ],
+    [
+      "pages/AdminPage.tsx",
+      259,
+      "typescript:S4325"
+    ],
+    [
+      "pages/AnalysisPage.tsx",
+      251,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ComponentPage.tsx",
+      134,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ComponentPage.tsx",
+      153,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ConnectPage.tsx",
+      196,
+      "typescript:S4325"
+    ],
+    [
+      "pages/GatesPage.tsx",
+      156,
+      "typescript:S4325"
+    ],
+    [
+      "pages/GitHubAppCreatedPage.tsx",
+      63,
+      "typescript:S4325"
+    ],
+    [
+      "pages/OverviewPage.tsx",
+      402,
+      "typescript:S4325"
+    ],
+    [
+      "pages/OverviewPage.tsx",
+      527,
+      "typescript:S4325"
+    ],
+    [
+      "pages/OverviewPage.tsx",
+      681,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ProjectPage.tsx",
+      432,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ProjectSettingsPage.tsx",
+      166,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ProjectSettingsPage.tsx",
+      166,
+      "typescript:S4325"
+    ],
+    [
+      "pages/SecurityPage.tsx",
+      374,
+      "typescript:S4325"
+    ],
+    [
+      "pages/SecurityPage.tsx",
+      401,
+      "typescript:S4325"
+    ],
+    [
+      "api/hooks.ts",
+      53,
+      "typescript:S6551"
+    ],
+    [
+      "api/http.test.ts",
+      10,
+      "typescript:S6551"
+    ],
+    [
+      "api/http.test.ts",
+      11,
+      "typescript:S6551"
+    ],
+    [
+      "api/http.test.ts",
+      50,
+      "typescript:S7764"
+    ],
+    [
+      "api/http.test.ts",
+      57,
+      "typescript:S7764"
+    ],
+    [
+      "api/http.test.ts",
+      86,
+      "typescript:S4325"
+    ],
+    [
+      "api/http.test.ts",
+      87,
+      "typescript:S4325"
+    ],
+    [
+      "api/http.test.ts",
+      122,
+      "typescript:S6551"
+    ],
+    [
+      "api/http.ts",
+      34,
+      "typescript:S7764"
+    ],
+    [
+      "api/http.ts",
+      151,
+      "typescript:S7735"
+    ],
+    [
+      "api/mock/analyses.ts",
+      55,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/components.ts",
+      9,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/dependencies.ts",
+      111,
+      "typescript:S7735"
+    ],
+    [
+      "api/mock/index.ts",
+      118,
+      "typescript:S1121"
+    ],
+    [
+      "api/mock/index.ts",
+      257,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      266,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      311,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      327,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      335,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      404,
+      "typescript:S6606"
+    ],
+    [
+      "api/mock/index.ts",
+      419,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      430,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      455,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      532,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      597,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      612,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      624,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/index.ts",
+      632,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/overview.ts",
+      41,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/overview.ts",
+      49,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/overview.ts",
+      59,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/overview.ts",
+      59,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/overview.ts",
+      60,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/overview.ts",
+      60,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/projects.ts",
+      13,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/projects.ts",
+      14,
+      "typescript:S7748"
+    ],
+    [
+      "api/mock/projects.ts",
+      146,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/ruleSettings.ts",
+      70,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/ruleSettings.ts",
+      98,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/ruleSettings.ts",
+      110,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/ruleSettings.ts",
+      123,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/ruleSettings.ts",
+      123,
+      "typescript:S4325"
+    ],
+    [
+      "api/mock/ruleSettings.ts",
+      210,
+      "typescript:S4043"
+    ],
+    [
+      "api/mock/ruleSettings.ts",
+      224,
+      "typescript:S7735"
+    ],
+    [
+      "api/mock/tokens.ts",
+      57,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      97,
+      "typescript:S1874"
+    ],
+    [
+      "app.test.tsx",
+      253,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      253,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      254,
+      "typescript:S7764"
+    ],
+    [
+      "app.test.tsx",
+      257,
+      "typescript:S7764"
+    ],
+    [
+      "app.test.tsx",
+      269,
+      "typescript:S7764"
+    ],
+    [
+      "app.test.tsx",
+      270,
+      "typescript:S7764"
+    ],
+    [
+      "app.test.tsx",
+      270,
+      "typescript:S7764"
+    ],
+    [
+      "app.test.tsx",
+      282,
+      "typescript:S7764"
+    ],
+    [
+      "app.test.tsx",
+      447,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      1740,
+      "typescript:S4325"
+    ],
+    [
+      "app.test.tsx",
+      1740,
+      "typescript:S4325"
+    ],
+    [
+      "components/shell/AppShell.tsx",
+      148,
+      "typescript:S7764"
+    ],
+    [
+      "components/shell/AppShell.tsx",
+      149,
+      "typescript:S7764"
+    ],
+    [
+      "components/shell/SessionGate.tsx",
+      28,
+      "typescript:S7764"
+    ],
+    [
+      "components/shell/SessionGate.tsx",
+      29,
+      "typescript:S7764"
+    ],
+    [
+      "components/shell/UpdateNotice.tsx",
+      32,
+      "typescript:S6819"
+    ],
+    [
+      "components/sonda/RuleBrowser.tsx",
+      108,
+      "typescript:S6819"
+    ],
+    [
+      "components/sonda/meters.tsx",
+      58,
+      "typescript:S6819"
+    ],
+    [
+      "components/sonda/status.tsx",
+      19,
+      "typescript:S6819"
+    ],
+    [
+      "lib/clipboard.ts",
+      18,
+      "typescript:S1874"
+    ],
+    [
+      "lib/clipboard.ts",
+      26,
+      "typescript:S1874"
+    ],
+    [
+      "lib/lib.test.ts",
+      124,
+      "typescript:S4325"
+    ],
+    [
+      "lib/lib.test.ts",
+      128,
+      "typescript:S4325"
+    ],
+    [
+      "lib/lib.test.ts",
+      279,
+      "typescript:S1874"
+    ],
+    [
+      "lib/lib.test.ts",
+      285,
+      "typescript:S1874"
+    ],
+    [
+      "lib/lib.test.ts",
+      316,
+      "typescript:S3735"
+    ],
+    [
+      "pages/AdminPage.tsx",
+      195,
+      "typescript:S7781"
+    ],
+    [
+      "pages/AdminPage.tsx",
+      262,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ConnectPage.tsx",
+      61,
+      "typescript:S7764"
+    ],
+    [
+      "pages/ConnectPage.tsx",
+      62,
+      "typescript:S7764"
+    ],
+    [
+      "pages/ConnectPage.tsx",
+      62,
+      "typescript:S7764"
+    ],
+    [
+      "pages/ConnectPage.tsx",
+      88,
+      "typescript:S7764"
+    ],
+    [
+      "pages/ConnectPage.tsx",
+      322,
+      "typescript:S6819"
+    ],
+    [
+      "pages/ConnectPage.tsx",
+      342,
+      "typescript:S6819"
+    ],
+    [
+      "pages/GatesPage.tsx",
+      39,
+      "typescript:S7764"
+    ],
+    [
+      "pages/GatesPage.tsx",
+      44,
+      "typescript:S7764"
+    ],
+    [
+      "pages/IssuesPage.tsx",
+      75,
+      "typescript:S7764"
+    ],
+    [
+      "pages/IssuesPage.tsx",
+      77,
+      "typescript:S7764"
+    ],
+    [
+      "pages/IssuesPage.tsx",
+      372,
+      "typescript:S7764"
+    ],
+    [
+      "pages/IssuesPage.tsx",
+      373,
+      "typescript:S7764"
+    ],
+    [
+      "pages/OverviewPage.tsx",
+      376,
+      "typescript:S7735"
+    ],
+    [
+      "pages/OverviewPage.tsx",
+      377,
+      "typescript:S7735"
+    ],
+    [
+      "pages/OverviewPage.tsx",
+      415,
+      "typescript:S6848"
+    ],
+    [
+      "pages/ProjectPage.tsx",
+      444,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ProjectsPage.tsx",
+      50,
+      "typescript:S4325"
+    ],
+    [
+      "pages/ProjectsPage.tsx",
+      66,
+      "typescript:S4325"
+    ],
+    [
+      "test/setup.ts",
+      22,
+      "typescript:S7764"
+    ]
+  ],
+  "revision": "ae2bb6cf8a9d84ffeb9a0acd835fe956a1b1e016"
+}
