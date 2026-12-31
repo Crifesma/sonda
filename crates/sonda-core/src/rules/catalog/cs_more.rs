@@ -1536,16 +1536,17 @@ fn unused_nested_type<'t>(
 }
 
 /// Assignment, increment or a ref/out argument, including qualified targets.
-fn is_write(n: Node, src: &[u8]) -> bool {
-    let mut target = n;
-    if let Some(p) = n
-        .parent()
-        .filter(|p| p.kind() == "member_access_expression")
-        && p.child_by_field_name("name") == Some(n)
-    {
-        target = p;
-    }
-    target.parent().is_some_and(|p| match p.kind() {
+fn is_write<'t>(n: Node<'t>, parent: Option<Node<'t>>, src: &[u8]) -> bool {
+    let (target, owner) = match parent {
+        Some(p)
+            if p.kind() == "member_access_expression"
+                && p.child_by_field_name("name") == Some(n) =>
+        {
+            (p, p.parent())
+        }
+        _ => (n, parent),
+    };
+    owner.is_some_and(|p| match p.kind() {
         "assignment_expression" => p.child_by_field_name("left") == Some(target),
         "postfix_unary_expression" | "prefix_unary_expression" => {
             let t = text(p, src);
@@ -1663,8 +1664,8 @@ fn index_usage<'s>(scope: Node, own: Option<&[u8]>, src: &'s [u8]) -> Usage<'s> 
     let mut usage = Usage::default();
     let mut declared = HashSet::new();
     let mut pairs = Vec::new();
-    let mut stack = vec![scope];
-    while let Some(n) = stack.pop() {
+    let mut stack = vec![(scope, scope.parent())];
+    while let Some((n, parent)) = stack.pop() {
         match n.kind() {
             "member_access_expression" => pairs.extend(qualified_pair(n, own, src)),
             "variable_declarator" | "parameter" | "property_declaration" => {
@@ -1672,12 +1673,15 @@ fn index_usage<'s>(scope: Node, own: Option<&[u8]>, src: &'s [u8]) -> Usage<'s> 
                     declared.insert(text(name, src));
                 }
             }
-            "identifier" if is_write(n, src) => {
+            "identifier" if is_write(n, parent, src) => {
                 usage.writes.insert(text(n, src));
             }
             _ => (),
         }
-        stack.extend(n.named_children(&mut n.walk()));
+        stack.extend(
+            n.named_children(&mut n.walk())
+                .map(|child| (child, Some(n))),
+        );
     }
     // Collect declarations first: a capitalized field may be declared later.
     for (qualifier, name) in pairs {

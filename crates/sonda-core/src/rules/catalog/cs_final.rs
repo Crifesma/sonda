@@ -1487,6 +1487,28 @@ fn test_without_assertion<'t>(class: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     })
 }
 
+/// Index possible field operations once per class and rule, retaining
+/// nested declarations, tuple assignments and by-reference arguments.
+fn field_sites(body: Node) -> Vec<Node> {
+    let mut sites = Vec::new();
+    let mut pending = vec![body];
+    while let Some(node) = pending.pop() {
+        if matches!(
+            node.kind(),
+            "assignment_expression"
+                | "argument"
+                | "postfix_unary_expression"
+                | "prefix_unary_expression"
+                | "lock_statement"
+        ) {
+            sites.push(node);
+        }
+        let mut cursor = node.walk();
+        pending.extend(node.named_children(&mut cursor));
+    }
+    sites
+}
+
 fn fields_only_set_at_construction<'t>(class: Node<'t>, src: &[u8]) -> Vec<Node<'t>> {
     let Some(body) = class.child_by_field_name("body") else {
         return Vec::new();
@@ -1496,27 +1518,28 @@ fn fields_only_set_at_construction<'t>(class: Node<'t>, src: &[u8]) -> Vec<Node<
     }
     // Each such field; not a static one, nor one the class locks on, which
     // S2445 reports instead (measured on SonarQube 26.7).
+    let sites = std::cell::OnceCell::new();
+    let sites = || sites.get_or_init(|| field_sites(body));
     plain_private_fields(class, src)
         .into_iter()
         .filter(|(name, field, _)| {
-            !cs_has_modifier(*field, "static", src) && !locked_on(body, name, src)
+            !cs_has_modifier(*field, "static", src) && !locked_on(sites(), name, src)
         })
         .filter_map(|(name, field, declarator)| {
-            only_set_at_construction(body, name, field, declarator, src)
+            only_set_at_construction(sites(), name, field, declarator, src)
         })
         .collect()
 }
 
 /// Whether a `lock` statement in `body` locks on the field `name`.
-fn locked_on(body: Node, name: &[u8], src: &[u8]) -> bool {
-    find_in_scope(body, &[], |n| {
+fn locked_on(sites: &[Node], name: &[u8], src: &[u8]) -> bool {
+    sites.iter().any(|&n| {
         n.kind() == "lock_statement"
             && n.named_child(0).is_some_and(|e| {
                 let t = text(e, src);
                 t == name || t.strip_prefix(b"this.") == Some(name)
             })
     })
-    .is_some()
 }
 
 /// The field's name, when only its initializer or the constructors set it.
@@ -1524,7 +1547,7 @@ fn locked_on(body: Node, name: &[u8], src: &[u8]) -> bool {
 /// copy, which changes behaviour (a lazy value never caches, say): without
 /// types, only types known to be safe count.
 fn only_set_at_construction<'t>(
-    body: Node,
+    sites: &[Node],
     name: &[u8],
     field: Node,
     declarator: Node<'t>,
@@ -1542,14 +1565,12 @@ fn only_set_at_construction<'t>(
         return None;
     }
     let is_static = cs_has_modifier(field, "static", src);
-    let written_elsewhere = find_in_scope(body, &[], |n| {
-        writes_field(n, name, src) && !in_matching_constructor(n, is_static, src)
-    })
-    .is_some();
-    let written_in_constructor = find_in_scope(body, &[], |n| {
-        writes_field(n, name, src) && in_matching_constructor(n, is_static, src)
-    })
-    .is_some();
+    let written_elsewhere = sites
+        .iter()
+        .any(|&n| writes_field(n, name, src) && !in_matching_constructor(n, is_static, src));
+    let written_in_constructor = sites
+        .iter()
+        .any(|&n| writes_field(n, name, src) && in_matching_constructor(n, is_static, src));
     let initialized = declarator.named_child_count() > 1;
     (!written_elsewhere && (written_in_constructor || initialized))
         .then(|| declarator.child_by_field_name("name"))?
@@ -1677,6 +1698,7 @@ fn field_never_assigned<'t>(class: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     }
     let body = class.child_by_field_name("body")?;
     let whole = text(class, src);
+    let sites = std::cell::OnceCell::new();
     plain_private_fields(class, src)
         .into_iter()
         .find_map(|(name, _, declarator)| {
@@ -1684,7 +1706,10 @@ fn field_never_assigned<'t>(class: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
             if initialized {
                 return None;
             }
-            let written = find_in_scope(body, &[], |n| writes_field(n, name, src)).is_some();
+            let written = sites
+                .get_or_init(|| field_sites(body))
+                .iter()
+                .any(|&n| writes_field(n, name, src));
             // Read at least once besides its declaration.
             let read = count_word(whole, name) > 1;
             (!written && read).then(|| declarator.child_by_field_name("name"))?
@@ -1824,6 +1849,7 @@ fn field_never_read<'t>(class: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
     }
     let body = class.child_by_field_name("body")?;
     let whole = text(class, src);
+    let sites = std::cell::OnceCell::new();
     plain_private_fields(class, src)
         .into_iter()
         .find_map(|(name, field, declarator)| {
@@ -1842,8 +1868,7 @@ fn field_never_read<'t>(class: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
             // Every occurrence besides the declaration is a plain assignment target.
             let occurrences = count_word(whole, name);
             let mut writes = 0;
-            let mut stack = vec![body];
-            while let Some(n) = stack.pop() {
+            for &n in sites.get_or_init(|| field_sites(body)) {
                 if n.kind() == "assignment_expression"
                     && operator_text(n, src) == b"="
                     && n.child_by_field_name("left").is_some_and(|l| {
@@ -1853,8 +1878,6 @@ fn field_never_read<'t>(class: Node<'t>, src: &[u8]) -> Option<Node<'t>> {
                 {
                     writes += 1;
                 }
-                let mut c = n.walk();
-                stack.extend(n.named_children(&mut c));
             }
             (writes > 0 && occurrences == writes + 1)
                 .then(|| declarator.child_by_field_name("name"))?

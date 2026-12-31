@@ -703,3 +703,20 @@ Use check_series.py with a disposable QUALITY_HOME and QUALITY_BIN to
 compare fresh enabled and legacy-capability scans across the recycle
 boundary. Cold benchmarks start with empty scanner caches but keep the
 same installed SDK and local NuGet packages, without flushing OS caches.
+
+### Native C# cold scans (M3d.21)
+
+Rebuild the engine and its paired CLI using the local M3a builder above,
+then install the new pack and matching worker in a fresh private home.
+Run the normal `quality scan PATH` command. There is no fast-mode flag.
+The native engine shares immutable syntax and control-flow inputs within
+one file model. A path check, for instance, cannot suppress a different
+rule by sharing its validation result. Candidate field sites are indexed
+within a class. None of these indexes survive into a different analysis.
+The sandbox, worker count, active rules, partial status and separate graph
+are unchanged.
+
+For a cold comparison use a fresh scanner home per run with only installed
+packs and worker, the same source revision, SDK and trusted NuGet cache.
+Time startup through exit and sample the process tree, not only the CLI.
+Compare ordered snapshot streams and native results with the prior build.

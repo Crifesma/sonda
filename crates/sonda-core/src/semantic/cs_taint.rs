@@ -24,7 +24,7 @@ use super::cs_index::TypeRef;
 use super::cs_infer::{Found, Infer, Ty};
 use super::taint::{Callee, Facts, Finding, Key, SinkKind, Step, SummaryFact, TaintResult, cap};
 use super::{DeclId, DeclKind, Model};
-use std::cell::RefCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use tree_sitter::Node;
@@ -478,22 +478,20 @@ pub(crate) fn find<'t>(m: &Model<'t>, src: &[u8], kind: SinkKind) -> TaintResult
     let Some(infer) = Infer::new(m, src) else {
         return TaintResult::default();
     };
-    let by_node = cs_cfg::decls_by_node(m);
+    let inputs = m.cs_inputs.get_or_init(|| Inputs::new(m));
     let file = FileCx {
         m,
         infer: &infer,
         src,
-        by_node: &by_node,
-        functions: m.functions.iter().map(|f| f.node).collect(),
+        by_node: &inputs.by_node,
+        functions: &inputs.functions,
+        inputs,
         kind,
-        cfgs: RefCell::new(HashMap::new()),
         summaries: RefCell::new(HashMap::new()),
         busy: RefCell::new(HashSet::new()),
-        callees: RefCell::new(HashMap::new()),
         sinks: RefCell::new(HashMap::new()),
         reaches: RefCell::new(HashMap::new()),
         checks: RefCell::new(HashMap::new()),
-        external: RefCell::new(HashMap::new()),
         sink_text: might_have_sinks(src, kind),
     };
     let mut found = Vec::new();
@@ -592,6 +590,62 @@ fn returned_to_sink<'t>(
     })
 }
 
+/// Immutable C# inputs shared by the rules of one model. Never share
+/// sink-dependent checks, flow states, recursion guards or summaries.
+pub(crate) struct Inputs<'t> {
+    by_node: HashMap<usize, DeclId>,
+    functions: Vec<Node<'t>>,
+    ids: HashSet<usize>,
+    per_function: Vec<FunctionInputs<'t>>,
+    callees: RefCell<HashMap<usize, Option<usize>>>,
+}
+
+#[derive(Default)]
+struct FunctionInputs<'t> {
+    cfg: OnceCell<Option<Rc<Cfg<'t>>>>,
+    local: OnceCell<Vec<LocalCall<'t>>>,
+    external: OnceCell<Rc<Vec<ExternalCall<'t>>>>,
+    invocations: OnceCell<Vec<Node<'t>>>,
+    returned: OnceCell<Vec<(usize, Path<'t>)>>,
+    analyzable: OnceCell<bool>,
+}
+
+impl<'t> Inputs<'t> {
+    fn new(m: &Model<'t>) -> Self {
+        let functions: Vec<_> = m.functions.iter().map(|f| f.node).collect();
+        Self {
+            by_node: cs_cfg::decls_by_node(m),
+            ids: functions.iter().map(Node::id).collect(),
+            per_function: functions
+                .iter()
+                .map(|_| FunctionInputs::default())
+                .collect(),
+            functions,
+            callees: RefCell::default(),
+        }
+    }
+
+    // Keep the original reverse depth-first order and nested-function boundary.
+    fn invocations(&self, i: usize) -> &[Node<'t>] {
+        self.per_function[i].invocations.get_or_init(|| {
+            let function = self.functions[i];
+            let mut stack = vec![function];
+            let mut out = Vec::new();
+            while let Some(n) = stack.pop() {
+                if n.id() != function.id() && self.ids.contains(&n.id()) {
+                    continue;
+                }
+                if n.kind() == "invocation_expression" {
+                    out.push(n);
+                }
+                let mut cursor = n.walk();
+                stack.extend(n.named_children(&mut cursor));
+            }
+            out
+        })
+    }
+}
+
 /// One file's functions, as T3 sees them (ADR-0027): each function's graph
 /// and summary, computed once, for every call to it.
 struct FileCx<'a, 't> {
@@ -599,15 +653,13 @@ struct FileCx<'a, 't> {
     infer: &'a Infer<'a, 't>,
     src: &'a [u8],
     by_node: &'a HashMap<usize, DeclId>,
-    functions: Vec<Node<'t>>,
+    functions: &'a [Node<'t>],
+    inputs: &'a Inputs<'t>,
     kind: SinkKind,
-    cfgs: RefCell<HashMap<usize, Option<Rc<Cfg<'t>>>>>,
     summaries: RefCell<HashMap<usize, Rc<Summary<'t>>>>,
     /// Functions whose summary is being computed: a call back to one of
     /// them, through recursion, counts as one without a summary.
     busy: RefCell<HashSet<usize>>,
-    /// Each call's function in this file, by the call's node id.
-    callees: RefCell<HashMap<usize, Option<usize>>>,
     /// Each function's own sinks.
     sinks: RefCell<HashMap<usize, Rc<Vec<Sink<'t>>>>>,
     /// Whether a function has a sink, itself or through its calls: only those
@@ -616,8 +668,6 @@ struct FileCx<'a, 't> {
     /// The parameters each function checks (`checked_values`), by position:
     /// a call to it checks the matching arguments.
     checks: RefCell<HashMap<usize, Option<Rc<Vec<usize>>>>>,
-    /// Each function's calls to other files' methods (T4).
-    external: RefCell<HashMap<usize, Rc<Vec<ExternalCall<'t>>>>>,
     /// Whether the file's text names a sink of this kind at all.
     sink_text: bool,
 }
@@ -660,6 +710,12 @@ struct SummaryCx<'c, 'a, 't> {
 impl<'a, 't> FileCx<'a, 't> {
     /// A function with a body, parsed cleanly, without preprocessor branches.
     fn analyzable(&self, i: usize) -> bool {
+        *self.inputs.per_function[i]
+            .analyzable
+            .get_or_init(|| self.can_analyze(i))
+    }
+
+    fn can_analyze(&self, i: usize) -> bool {
         let node = self.functions[i];
         if node.child_by_field_name("body").is_none() || node.has_error() {
             return false;
@@ -671,10 +727,9 @@ impl<'a, 't> FileCx<'a, 't> {
     }
 
     fn cfg(&self, i: usize) -> Option<Rc<Cfg<'t>>> {
-        self.cfgs
-            .borrow_mut()
-            .entry(i)
-            .or_insert_with(|| {
+        self.inputs.per_function[i]
+            .cfg
+            .get_or_init(|| {
                 cs_cfg::build(self.m, self.functions[i], self.src, self.by_node).map(Rc::new)
             })
             .clone()
@@ -694,17 +749,17 @@ impl<'a, 't> FileCx<'a, 't> {
             file: self,
             from_calls: false,
         };
-        a.checked = a.checked_values(node, &self.functions);
+        a.checked = a.checked_values(i);
         a
     }
 
     /// The function of this file a call resolves to, once per call.
     fn callee(&self, call: Node<'t>) -> Option<usize> {
-        if let Some(j) = self.callees.borrow().get(&call.id()) {
+        if let Some(j) = self.inputs.callees.borrow().get(&call.id()) {
             return *j;
         }
         let j = self.resolve_callee(call);
-        self.callees.borrow_mut().insert(call.id(), j);
+        self.inputs.callees.borrow_mut().insert(call.id(), j);
         j
     }
 
@@ -716,7 +771,7 @@ impl<'a, 't> FileCx<'a, 't> {
             self.m,
             self.infer,
             self.functions[i],
-            &self.functions,
+            self.functions,
             self.kind,
             self.src,
         ));
@@ -725,12 +780,18 @@ impl<'a, 't> FileCx<'a, 't> {
     }
 
     /// The calls in function `i`'s own body to functions of this file.
-    fn local_calls(&self, i: usize) -> Vec<LocalCall<'t>> {
+    fn local_calls(&self, i: usize) -> &[LocalCall<'t>] {
+        self.inputs.per_function[i]
+            .local
+            .get_or_init(|| self.resolve_local_calls(i))
+    }
+
+    fn resolve_local_calls(&self, i: usize) -> Vec<LocalCall<'t>> {
         let function = self.functions[i];
         let mut out = Vec::new();
         let mut stack: Vec<Node<'t>> = function.child_by_field_name("body").into_iter().collect();
         while let Some(n) = stack.pop() {
-            if n.id() != function.id() && self.functions.iter().any(|f| f.id() == n.id()) {
+            if n.id() != function.id() && self.inputs.ids.contains(&n.id()) {
                 continue;
             }
             if n.kind() == "invocation_expression"
@@ -853,7 +914,8 @@ impl<'a, 't> FileCx<'a, 't> {
     /// parameters reach a sink.
     fn calls_with_sinks(&self, i: usize) -> Vec<LocalCall<'t>> {
         self.local_calls(i)
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|c| self.reaches_sink(c.callee) && !self.summary(c.callee).sinks.is_empty())
             .collect()
     }
@@ -874,14 +936,18 @@ impl<'a, 't> FileCx<'a, 't> {
 
     /// The calls in function `i`'s own body to other files' methods.
     fn external_calls(&self, i: usize) -> Rc<Vec<ExternalCall<'t>>> {
-        if let Some(e) = self.external.borrow().get(&i) {
-            return e.clone();
-        }
+        self.inputs.per_function[i]
+            .external
+            .get_or_init(|| self.resolve_external_calls(i))
+            .clone()
+    }
+
+    fn resolve_external_calls(&self, i: usize) -> Rc<Vec<ExternalCall<'t>>> {
         let function = self.functions[i];
         let mut out = Vec::new();
         let mut stack: Vec<Node<'t>> = function.child_by_field_name("body").into_iter().collect();
         while let Some(n) = stack.pop() {
-            if n.id() != function.id() && self.functions.iter().any(|f| f.id() == n.id()) {
+            if n.id() != function.id() && self.inputs.ids.contains(&n.id()) {
                 continue;
             }
             if n.kind() == "invocation_expression"
@@ -892,9 +958,7 @@ impl<'a, 't> FileCx<'a, 't> {
             }
             stack.extend(children(n));
         }
-        let out = Rc::new(out);
-        self.external.borrow_mut().insert(i, out.clone());
-        out
+        Rc::new(out)
     }
 
     /// Another file's method a call calls (T4): `orders.Find(id)` with
@@ -1014,7 +1078,7 @@ impl<'a, 't> FileCx<'a, 't> {
         let to_return: Vec<(usize, Path<'t>)> = if sinks_here {
             summary.returns.clone()
         } else {
-            returned
+            returned.to_vec()
         };
         if summary.sinks.is_empty() && summary.calls.is_empty() && to_return.is_empty() {
             return None;
@@ -1048,8 +1112,14 @@ impl<'a, 't> FileCx<'a, 't> {
     /// value, a member of it, or in a concatenation or an interpolation: a
     /// query builder's. Read from the syntax; parameters that can't carry
     /// text don't count.
-    fn returned_params(&self, j: usize) -> Vec<(usize, Path<'t>)> {
-        let returns = return_values(self.functions[j], &self.functions);
+    fn returned_params(&self, j: usize) -> &[(usize, Path<'t>)] {
+        self.inputs.per_function[j]
+            .returned
+            .get_or_init(|| self.syntax_returns(j))
+    }
+
+    fn syntax_returns(&self, j: usize) -> Vec<(usize, Path<'t>)> {
+        let returns = return_values(self.functions[j], self.functions);
         if returns.is_empty() {
             return Vec::new();
         }
@@ -1123,7 +1193,7 @@ impl<'a, 't> FileCx<'a, 't> {
             function.child_by_field_name("body").into_iter().collect()
         };
         while let Some(n) = stack.pop() {
-            if n.id() != function.id() && self.functions.iter().any(|f| f.id() == n.id()) {
+            if n.id() != function.id() && self.inputs.ids.contains(&n.id()) {
                 continue;
             }
             stack.extend(children(n));
@@ -1207,7 +1277,7 @@ impl<'a, 't> FileCx<'a, 't> {
                 .filter(|c| c.callee != j)
                 .collect(),
             external: self.external_calls(j),
-            returns: return_values(function, &self.functions),
+            returns: return_values(function, self.functions),
         };
         // What the function returns of a request's value it reads itself.
         if let Some(inn) =
@@ -2677,19 +2747,12 @@ impl<'t> Analysis<'_, 't> {
     ///
     /// A check anywhere in the function counts, not only one guarding the
     /// sink: precision before recall.
-    fn checked_values(&self, function: Node<'t>, functions: &[Node<'t>]) -> HashSet<String> {
+    fn checked_values(&self, i: usize) -> HashSet<String> {
         let mut out = HashSet::new();
-        let mut stack: Vec<Node<'t>> = vec![function];
-        while let Some(n) = stack.pop() {
-            if n.id() != function.id() && functions.iter().any(|f| f.id() == n.id()) {
-                continue;
+        for &n in self.file.inputs.invocations(i) {
+            if let Some(f) = n.child_by_field_name("function") {
+                out.extend(self.values_a_call_checks(n, f, self.file.functions[i]));
             }
-            if n.kind() == "invocation_expression"
-                && let Some(f) = n.child_by_field_name("function")
-            {
-                out.extend(self.values_a_call_checks(n, f, function));
-            }
-            stack.extend(children(n));
         }
         out
     }
@@ -3427,6 +3490,41 @@ mod tests {
             "",
             "new DirectorySearcher(\"(uid=\" + v + \")\");"
         ));
+    }
+
+    #[test]
+    fn shared_invocations_keep_validation_local_to_one_rule() {
+        let src = format!(
+            r#"{USINGS}using System.IO;
+public class C : Controller {{
+    public object Get(string v) {{
+        if (!v.StartsWith("prefix")) return null;
+        File.ReadAllText(v);
+        return Redirect(v);
+    }}
+}}"#
+        );
+        let cfg = Config::default();
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        let file = analyze(
+            "sample.cs",
+            Lang::CSharp,
+            &src,
+            None,
+            &rules,
+            &cfg,
+            far_deadline(),
+        )
+        .unwrap();
+        assert!(!file.semantic_incomplete);
+        assert!(file.issues.iter().all(|i| i.rule != "cs/path-injection"));
+        assert_eq!(
+            file.issues
+                .iter()
+                .filter(|i| i.rule == "cs/open-redirect")
+                .count(),
+            1
+        );
     }
 
     #[test]

@@ -500,3 +500,17 @@ strict <35 s target is not repeatable. Both self-scanners reported zero
 issues on bb576e65. Do not raise concurrency or trim diagnostics to pass.
 Next: isolate native sandbox and large compilation costs under matched
 conditions and require repeated sub-35 s runs with exact stream parity.
+
+### HU-SONDA-004 / M3d.21 — native C# cold scans
+
+[File-local reuse](compat/csharp14/README.md#native-c-cold-scans-m3d21)
+keeps graph construction, type resolution and syntax walks reusable across
+rules without sharing rule decisions. No reduced scan profile, extra
+workers or preloaded analysis. Native standalone 11.68 -> 9.86 s with
+identical decoded reports. Three consecutive fresh scanner homes: 32.659,
+33.075 and 32.617 s; aggregate sampled peaks 252.06, 251.59 and 251.94 MiB.
+The 32.659 s median compares with 35.867 s in M3d.20. Five warm runs:
+311 ms median. Compared native fields and both ordered evidence streams
+matched in every cold run. This is a local measurement, not a hard memory
+limit or a guarantee for other inputs. The reconstructed graph remains
+partial and M3d.9 is not closed by a performance result.

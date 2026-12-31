@@ -676,7 +676,15 @@ impl<'m, 't> Infer<'m, 't> {
                 Some(Ty::Array(Box::new(element)))
             }
             "identifier" | "generic_name" | "qualified_name" | "alias_qualified_name" => {
-                self.named(ty)
+                if let Some(t) = self.m.cs_written.borrow().get(&ty.id()) {
+                    return t.clone();
+                }
+                let result = self.named(ty);
+                self.m
+                    .cs_written
+                    .borrow_mut()
+                    .insert(ty.id(), result.clone());
+                result
             }
             "tuple_type" => {
                 let elements: Vec<Ty> = ty

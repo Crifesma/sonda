@@ -161,6 +161,8 @@ pub(crate) struct Model<'t> {
     /// The C# expression types `Infer::type_of` found, by node id: rules
     /// that resolve calls type the same arguments again and again.
     pub(crate) cs_types: std::cell::RefCell<std::collections::HashMap<usize, Option<cs_infer::Ty>>>,
+    /// Written type syntax has separate semantics from expression inference.
+    pub(crate) cs_written: std::cell::RefCell<HashMap<usize, Option<cs_infer::Ty>>>,
     /// The supertypes `Infer::supertypes` found, by type.
     pub(crate) cs_supertypes:
         std::cell::RefCell<std::collections::HashMap<cs_infer::Ty, Vec<cs_infer::Ty>>>,
@@ -169,6 +171,7 @@ pub(crate) struct Model<'t> {
     /// rule of the file asks for alike.
     pub(crate) cs_external:
         std::cell::RefCell<std::collections::HashMap<usize, Option<taint::Callee>>>,
+    pub(crate) cs_inputs: std::cell::OnceCell<cs_taint::Inputs<'t>>,
     pub(crate) cs_passed:
         std::cell::RefCell<std::collections::HashMap<usize, std::rc::Rc<Vec<PassedOn<'t>>>>>,
     /// Declarations a Vue component's template names (indices in `decls`):
@@ -195,8 +198,10 @@ impl<'t> Model<'t> {
             ref_index: HashMap::new(),
             cs_context: std::cell::OnceCell::new(),
             cs_types: std::cell::RefCell::default(),
+            cs_written: std::cell::RefCell::default(),
             cs_supertypes: std::cell::RefCell::default(),
             cs_external: std::cell::RefCell::default(),
+            cs_inputs: std::cell::OnceCell::new(),
             cs_passed: std::cell::RefCell::default(),
             template_reads: HashSet::new(),
         }
