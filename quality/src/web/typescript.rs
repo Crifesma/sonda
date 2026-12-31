@@ -57,7 +57,7 @@ fn primitive_type(node: Node<'_>, source: &str) -> Option<&'static str> {
     }
 }
 
-fn literal_type(node: Node<'_>, source: &str) -> Option<&'static str> {
+pub(super) fn literal_type(node: Node<'_>, source: &str) -> Option<&'static str> {
     match node.kind() {
         "string" | "template_string" => Some("string"),
         "true" | "false" => Some("boolean"),

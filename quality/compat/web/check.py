@@ -51,6 +51,21 @@ def typescript(root):
         assert ("react/props-mutation" in rules) == (pack == "react")
 
 
+def imported_constant(root):
+    provider = root / "price.ts"
+    (root / "view.ts").write_text("import { amount as fee } from './price'; const x = fee as number;")
+    provider.write_text("export const amount: number = 42;")
+    def review():
+        return scan(root, "web")[1]["quality"]["web"]
+    assert [f["rule"] for f in review()["findings"]] == ["typescript/redundant-assertion"]
+    assert review()["reused"] == 2
+    provider.write_text("export const amount: string = '42';")
+    changed = review()
+    assert changed["reused"] == 1 and not changed["findings"]
+    provider.unlink()
+    assert not review()["findings"]
+
+
 def react(root):
     component = root / "Widget.tsx"
     component.write_text("import {useState} from 'react';\n"
@@ -119,6 +134,6 @@ def incremental(root):
 
 
 if __name__ == "__main__":
-    for test in (baseline, typescript, react, vue, api_graph, incremental):
+    for test in (baseline, imported_constant, typescript, react, vue, api_graph, incremental):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))

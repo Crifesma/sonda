@@ -3,6 +3,7 @@ mod assertions;
 mod cache;
 mod markup;
 mod react;
+mod symbols;
 mod typescript;
 mod vue;
 use crate::{graph, markdown};
@@ -40,6 +41,8 @@ struct Review {
     cache: Option<cache::Cache>,
     #[serde(skip)]
     react: bool,
+    #[serde(skip)]
+    facts: std::collections::HashMap<String, symbols::Facts>,
 }
 
 fn include(entry: &ignore::DirEntry) -> bool {
@@ -65,7 +68,7 @@ fn extension(path: &str) -> String {
         .map_or(String::new(), |(_, ext)| ext.to_ascii_lowercase())
 }
 
-type Check = fn(&str, &str, &mut Vec<Finding>);
+type Check = fn(&str, &str, &mut Vec<Finding>) -> symbols::Facts;
 
 impl Review {
     fn native(
@@ -118,18 +121,26 @@ impl Review {
     }
 
     fn analyze(&mut self, path: &str, text: &str, hash: &str, check: Check) {
-        let Some(cache) = self.cache.as_ref() else {
-            return check(path, text, &mut self.findings);
-        };
-        let key = cache.key(path, hash, self.react);
-        if let Some(previous) = cache.get(&key) {
+        let entry = self
+            .cache
+            .as_ref()
+            .map(|c| (c, c.key(path, hash, self.react)));
+        let facts = if let Some((previous, facts)) = entry.as_ref().and_then(|(c, key)| c.get(key))
+        {
             self.reused += 1;
             self.findings.extend(previous);
-            return;
+            facts
+        } else {
+            let start = self.findings.len();
+            let facts = check(path, text, &mut self.findings);
+            if let Some((c, key)) = entry {
+                let _ = c.put(&key, &self.findings[start..], &facts);
+            }
+            facts
+        };
+        if facts != symbols::Facts::default() {
+            self.facts.insert(path.into(), facts);
         }
-        let start = self.findings.len();
-        check(path, text, &mut self.findings);
-        let _ = cache.put(&key, &self.findings[start..]);
     }
 
     fn markup(&mut self, root: &Path) -> Result<()> {
@@ -153,7 +164,10 @@ impl Review {
                 .context("Ruta web no válida")?
                 .replace('\\', "/");
             if matches!(extension(&path).as_str(), "html" | "htm" | "css" | "scss") {
-                self.inspect(root, &path, None, markup::scan)?;
+                self.inspect(root, &path, None, |p, s, o| {
+                    markup::scan(p, s, o);
+                    Default::default()
+                })?;
             }
         }
         Ok(())
@@ -192,10 +206,22 @@ pub(super) fn publish(
         )?;
     }
     if packs.iter().any(|p| p == "vue") {
-        review.native(root, report, &["vue"], vue::scan)?;
+        review.native(root, report, &["vue"], |p, s, o| {
+            vue::scan(p, s, o);
+            Default::default()
+        })?;
     }
     if let Some(cache) = review.cache.take() {
         let _ = cache.finish();
+    }
+    if !review.facts.is_empty() {
+        let inventory: Vec<_> = report["files"]
+            .as_array()
+            .context("Inventario web ausente")?
+            .iter()
+            .filter_map(|file| file["path"].as_str().map(String::from))
+            .collect();
+        symbols::resolve(&review.facts, &inventory, &mut review.findings);
     }
     review.files.sort();
     review.findings.sort();

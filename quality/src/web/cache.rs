@@ -1,5 +1,5 @@
 //! Best-effort reuse of supplemental, per-file observations. No source text.
-use super::Finding;
+use super::{Finding, symbols::Facts};
 use crate::graph::hex_digest;
 use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
@@ -30,6 +30,7 @@ impl Cache {
                 include_str!("vue.rs"),
                 include_str!("typescript.rs"),
                 include_str!("assertions.rs"),
+                include_str!("symbols.rs"),
                 include_str!("../../Cargo.lock")
             )
             .as_bytes(),
@@ -45,7 +46,7 @@ impl Cache {
         hex_digest(format!("{}:{react}:{hash}:{path}", self.revision).as_bytes())
     }
 
-    pub(super) fn get(&self, key: &str) -> Option<Vec<Finding>> {
+    pub(super) fn get(&self, key: &str) -> Option<(Vec<Finding>, Facts)> {
         let (body, digest): (Vec<u8>, String) = self
             .db
             .query_row(
@@ -60,8 +61,8 @@ impl Cache {
         serde_json::from_slice(&body).ok()
     }
 
-    pub(super) fn put(&self, key: &str, findings: &[Finding]) -> Result<()> {
-        let body = serde_json::to_vec(findings)?;
+    pub(super) fn put(&self, key: &str, findings: &[Finding], facts: &Facts) -> Result<()> {
+        let body = serde_json::to_vec(&(findings, facts))?;
         if body.len() <= 1_048_576 {
             self.db.execute(
                 "INSERT OR REPLACE INTO observations VALUES (?,?,?)",
@@ -93,8 +94,8 @@ mod tests {
         let tmp = tempfile::tempdir()?;
         let cache = Cache::open(tmp.path(), tmp.path())?;
         let key = cache.key("App.vue", "old", false);
-        cache.put(&key, &[])?;
-        assert_eq!(cache.get(&key), Some(vec![]));
+        cache.put(&key, &[], &Facts::default())?;
+        assert_eq!(cache.get(&key), Some((vec![], Facts::default())));
         assert!(cache.get(&cache.key("App.vue", "new", false)).is_none());
         cache
             .db

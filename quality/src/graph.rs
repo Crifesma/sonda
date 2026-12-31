@@ -1078,7 +1078,11 @@ fn add_component_edges(
     }
 }
 
-fn resolve_module(source: &str, module: &str, analyzed: &HashSet<String>) -> Option<String> {
+pub(crate) fn resolve_module(
+    source: &str,
+    module: &str,
+    analyzed: &HashSet<String>,
+) -> Option<String> {
     if module.contains('\\')
         || module.contains('\0')
         || module.contains('?')

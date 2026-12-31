@@ -27,7 +27,7 @@ fn asserted<'a>(node: Node<'_>, source: &'a str) -> Option<&'a str> {
     primitive(ty, source)
 }
 
-fn primitive<'a>(ty: Node<'_>, source: &'a str) -> Option<&'a str> {
+pub(super) fn primitive<'a>(ty: Node<'_>, source: &'a str) -> Option<&'a str> {
     let text = node_text(ty, source);
     matches!(text, "number" | "string" | "boolean" | "bigint").then_some(text)
 }

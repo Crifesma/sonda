@@ -652,3 +652,10 @@ Web pack: report redundant primitive assertions on direct typed parameter
 returns and repeated primitive casts, not arbitrary non-null operators.
 Do not assume a TypeScript version, compiler defaults or missing strictness.
 The archived 56 S4325 findings are a comparison set, not a pass target.
+
+### M3g.2 — relink typed constants
+Cache per-file syntax facts and re-resolve named relative imports, including
+aliases, against the current native inventory. Handle top-level initializers
+using explicitly typed exported primitive constants with matching literals.
+No package, barrel, path-map or project compiler emulation. Test warm
+reuse, provider edit, deletion and ambiguous modules.

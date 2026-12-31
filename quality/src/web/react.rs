@@ -1,39 +1,41 @@
-use super::Finding;
+use super::{Finding, symbols::Facts};
 use std::{collections::HashSet, path::Path};
 use tree_sitter::{Language, Node, Parser};
 
-pub(super) fn scan(path: &str, source: &str, findings: &mut Vec<Finding>) {
-    visit(path, source, findings, true);
+pub(super) fn scan(path: &str, source: &str, findings: &mut Vec<Finding>) -> Facts {
+    visit(path, source, findings, true)
 }
 
-pub(super) fn types_only(path: &str, source: &str, findings: &mut Vec<Finding>) {
-    visit(path, source, findings, false);
+pub(super) fn types_only(path: &str, source: &str, findings: &mut Vec<Finding>) -> Facts {
+    visit(path, source, findings, false)
 }
 
-fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) {
+fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) -> Facts {
     let Some(language) = language(path) else {
-        return;
+        return Facts::default();
     };
     let mut parser = Parser::new();
     if parser.set_language(&language).is_err() {
-        return;
+        return Facts::default();
     }
     let Some(tree) = parser.parse(source, None) else {
-        return;
+        return Facts::default();
     };
     let root = tree.root_node();
     if root.has_error() {
-        return;
+        return Facts::default();
     }
     let nodes = descendants(root);
+    let mut facts = Facts::default();
     if matches!(
         super::extension(path).as_str(),
         "ts" | "tsx" | "mts" | "cts"
     ) {
+        facts = Facts::collect(root, source);
         super::typescript::check(path, source, &nodes, findings);
     }
     if !react || !is_react_source(&nodes, source) {
-        return;
+        return facts;
     }
     for node in nodes {
         if is_function(&node) && function_has_jsx(node, source) {
@@ -47,8 +49,8 @@ fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) {
             check_map_keys(path, source, node, findings);
         }
     }
+    facts
 }
-
 fn check_component(path: &str, source: &str, node: Node<'_>, findings: &mut Vec<Finding>) {
     if let Some(name) = function_name(node, source)
         && name.starts_with(|c: char| c.is_ascii_lowercase())
