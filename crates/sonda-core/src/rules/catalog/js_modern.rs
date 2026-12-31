@@ -872,7 +872,7 @@ pub(super) static RULES: &[Rule] = &[
     Rule {
         id: "js/replace-all",
         name: "replaceAll() should be used instead of replace() with a global regex",
-        description: "replaceAll says the intent and doesn't need a regex for a fixed string.",
+        description: "Use replaceAll to express global replacement. Preserve nonliteral regex patterns, flags and replacement callbacks.",
         message: "Use replaceAll().",
         category: CodeSmell,
         severity: Minor,
@@ -2913,9 +2913,72 @@ fn in_playwright_action(pair: Node, src: &[u8]) -> bool {
         })
 }
 
-/// `s.replace(/x/g, ...)` where `s` is known to be a string and `/x/g`
-/// matches one fixed string, so `replaceAll('x', ...)` says the same. A
-/// character class or any other pattern is left alone, as SonarQube does.
+/// Preserve the global regex (including captures and flags) when recommending
+/// replaceAll on typed strings. Do not recommend rewriting patterns as literals.
+fn replacement_receiver(mut receiver: Node, src: &[u8]) -> bool {
+    for _ in 0..6 {
+        if receiver.kind() != "call_expression" {
+            break;
+        }
+        let Some(method) = receiver.child_by_field_name("function") else {
+            break;
+        };
+        if !method
+            .child_by_field_name("property")
+            .is_some_and(|p| text(p, src) == b"replace")
+        {
+            break;
+        }
+        let Some(inner) = method.child_by_field_name("object") else {
+            break;
+        };
+        receiver = inner;
+    }
+    is_provably_string(receiver, src, 0) || string_argument(receiver, src)
+}
+
+// Only trust the nearest function's direct, explicitly typed parameter.
+fn string_argument(receiver: Node, src: &[u8]) -> bool {
+    if receiver.kind() != "identifier" {
+        return false;
+    }
+    let mut parent = receiver;
+    for _ in 0..64 {
+        let Some(node) = parent.parent() else {
+            return false;
+        };
+        if node.kind() == "statement_block"
+            && !node
+                .parent()
+                .is_some_and(|owner| kind_in(owner, FUNCTION_KINDS))
+        {
+            return false;
+        }
+        parent = node;
+        if kind_in(parent, FUNCTION_KINDS) {
+            return typed_argument(parent, receiver, src);
+        }
+    }
+    false
+}
+
+fn typed_argument(function: Node, receiver: Node, src: &[u8]) -> bool {
+    let Some(params) = function.child_by_field_name("parameters") else {
+        return false;
+    };
+    let mut cursor = params.walk();
+    params.named_children(&mut cursor).any(|param| {
+        param.kind() == "required_parameter"
+            && param
+                .child_by_field_name("pattern")
+                .is_some_and(|id| text(id, src) == text(receiver, src))
+            && param
+                .child_by_field_name("type")
+                .and_then(|ty| ty.named_child(0))
+                .is_some_and(|ty| text(ty, src) == b"string")
+    })
+}
+
 fn replaces_all_in_a_known_string(call: Node, src: &[u8]) -> bool {
     let function = call.child_by_field_name("function");
     // `s.split('a').join('b')` (measured on SonarQube 26.7).
@@ -2940,12 +3003,12 @@ fn replaces_all_in_a_known_string(call: Node, src: &[u8]) -> bool {
     // TypeScript's types say whether the receiver is a string; in plain
     // JavaScript SonarQube reports any receiver (measured on 26.7).
     let typescript = call.language().id_for_node_kind("type_annotation", true) != 0;
-    fixed
-        && (!typescript
-            || call
-                .child_by_field_name("function")
-                .and_then(|f| f.child_by_field_name("object"))
-                .is_some_and(|o| is_provably_string(o, src, 0)))
+    if !typescript {
+        return fixed;
+    }
+    call.child_by_field_name("function")
+        .and_then(|f| f.child_by_field_name("object"))
+        .is_some_and(|o| replacement_receiver(o, src))
 }
 
 /// Whether a regex pattern matches one fixed string: no metacharacter, and
@@ -3264,6 +3327,20 @@ class G extends A { constructor() { super(...arguments); } }";
         assert_eq!(flagged("js/replace-all", JS, src), [2]);
         let ts = "function f(x: Foo) {\n  return x.replace(/a/g, 'b');\n}";
         assert!(flagged("js/replace-all", Lang::TypeScript, ts).is_empty());
+    }
+
+    #[test]
+    fn global_patterns_on_typed_strings_keep_method_locations() {
+        let src = r#"function normalize(value:string){
+            return value
+                .replace(/[ab]/g, "-")
+                .replace(/(c+)/gi, m=>m)
+                .replace(/x/, "");
+        }
+        function shadow(v:string){if(ok){const v = widget; return v.replace(/[ab]/g,"")}}
+        function unrelated(v:Widget){return v.replace(/[ab]/g,"")}
+        "#;
+        assert_eq!(flagged("js/replace-all", Lang::TypeScript, src), [3, 4]);
     }
 
     /// A call in a chain over several lines is reported on its method's line

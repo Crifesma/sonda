@@ -797,3 +797,13 @@ JSONC reader. Accept comments and trailing commas; preserve quoted strings
 and token boundaries. Require explicit strictNullChecks:false, rejecting
 duplicate keys, inherited or scoped roots and symlinks. Re-evaluate on
 warm scans. This does not load plugins or follow extends/references.
+
+### M3i.4 — global replacement on typed strings
+
+Recognize global regex replacement on known TS strings, including direct
+string parameters and bounded replacement chains. Keep regex and callback
+semantics; no automatic edits or literal substitution. Preserve the JS
+fixed-pattern policy. Unknown receiver, nested shadow and non-global controls.
+Native tests: 1358 passed, one timing test ignored. Matched S7781 0 → 5/5;
+paired 135/9/31 (93.75% precision, 81.33% recall). Remaining misses:
+27 S4325, one each S7787, S7721, S4144 and S6571.
