@@ -318,12 +318,15 @@ fn fingerprint(value: Option<&Value>) -> Result<String> {
     }
 }
 
+const HANDLER: &str = "js/bind-or-arrow-in-jsx-prop";
+
 fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
     output.push_str("\n## Hallazgos\n\n");
     if issues.is_empty() {
         output.push_str("No se encontraron hallazgos.\n");
     } else {
         output.push_str("| Ubicación | Severidad | Categoría | Regla | Mensaje | ID |\n| --- | --- | --- | --- | --- | --- |\n");
+        let mut handlers = Vec::new();
         for (index, issue) in issues.iter().enumerate() {
             let issue = issue
                 .as_object()
@@ -344,6 +347,14 @@ fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
             }
             let line = positive_location(issue.get("line"), "issue line", index)?;
             let column = positive_location(issue.get("column"), "issue column", index)?;
+            if (rule, category, severity) == (HANDLER, "code_smell", "major") {
+                handlers.push(format!(
+                    "{}:{line}:{column} · {}",
+                    escape_markdown(&redact(path)),
+                    fingerprint(issue.get("fingerprint"))?
+                ));
+                continue;
+            }
             let category_label = match category {
                 "bug" => "Error",
                 "vulnerability" => "Vulnerabilidad",
@@ -362,8 +373,23 @@ fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
                 fingerprint(issue.get("fingerprint"))?,
             ));
         }
+        if !handlers.is_empty() {
+            output.push_str(&format!("\n### React · {HANDLER} · {} avisos de mantenibilidad (major)\n\nReferencias nuevas en JSX. Comprueba el coste de renderizado antes de cambiar código. No son errores confirmados. Detalles en result.json.\n\n- {}\n", handlers.len(), handlers.join("\n- ")));
+        }
     }
     Ok(())
+}
+
+#[test]
+fn group_only_advisories() {
+    let mut item = serde_json::json!({"path":"A.tsx","line":1,"column":2,"rule":HANDLER,"message":"details","category":"code_smell","severity":"major"});
+    let first = item.clone();
+    item["category"] = "bug".into();
+    let mut md = String::new();
+    write_issues(&mut md, &[first.clone(), first, item]).unwrap();
+    assert!(md.contains("2 avisos"));
+    assert_eq!(md.matches("tsx:1:2").count(), 3);
+    assert_eq!(md.matches("details").count(), 1);
 }
 
 fn required_string<'a>(value: Option<&'a Value>, field: &str) -> Result<&'a str> {

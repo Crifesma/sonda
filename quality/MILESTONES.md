@@ -594,3 +594,8 @@ local CLI only, not sent to SonarQube: 45 native issues with Vue policy
 plus one missing-key observation confirmed at views/404.vue:5.
 Next: calibrate React handler noise and collect labeled examples for
 framework semantics; preserve M3d.9 and distribution as separate work.
+
+### M3f.1 — advisory calibration
+Group major React inline-handler smells in Markdown, retaining all locations,
+IDs, raw issues and native gate. Do not treat a style warning as a proven bug.
+Exclude longer Vue pseudo-identifiers from the legacy selector match.

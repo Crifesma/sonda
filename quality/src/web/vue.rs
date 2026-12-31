@@ -11,7 +11,7 @@ static ATTR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"\s+([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?"#).unwrap()
 });
 static DEEP: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?s)/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(>>>|/deep/|::v-deep)"#)
+    Regex::new(r#"(?s)/\*.*?(?:\*/|$)|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(>>>|/deep/|::v-deep\b)"#)
         .unwrap()
 });
 
@@ -193,6 +193,12 @@ mod tests {
         );
         assert!(bad.iter().any(|f| f.rule == "vue/options-data-function"));
         assert!(rules("<script setup>const p=defineProps(); const e=defineEmits()</script><script>export default { data() { return {} } }</script>").is_empty());
+    }
+
+    #[test]
+    fn distinguish_deep_identifier() {
+        assert!(rules("<style scoped>.a::v-deeper {}</style>").is_empty());
+        assert_eq!(rules("<style scoped>.a::v-deep .b {}</style>").len(), 1);
     }
 
     #[test]
