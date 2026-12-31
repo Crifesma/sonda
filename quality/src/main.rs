@@ -386,7 +386,7 @@ fn scan(
     if let Some(info) = compatibility {
         info.publish(run.path(), &mut report, &mut md, snapshot.is_some())?;
         if let Some(summary) = snapshot {
-            summary.publish(&mut report, &mut md);
+            summary.publish(&root, &mut report, &mut md)?;
         }
     }
     md.push_str(&hotspots::render(&report)?);

@@ -354,3 +354,26 @@ repeat 350 ms / 155.44 MiB. All native fields under comparison and every
 reconstructed diagnostic and graph record matched the earlier separate
 runs. Sampled RSS, not a hard cap. The prior native-only warm run was
 250 ms; it did not check the extra compiler inputs or produce this graph.
+
+### HU-SONDA-004 / M3d.13 — automatic project graph invalidation (preview)
+
+In a trusted mixed-target snapshot, standard scan accepts edits to
+existing in-root C# items, rebuilds all owners and downstream projects,
+and refreshes reference metadata before rebinding consumers. Reuse is
+content-addressed; revert can reuse the prior verified generation. The
+graph comes from pinned compiler references checked against declared
+project edges, not incomplete invocation edges. A legacy snapshot with
+no output map remains immutable. See [operator instructions](compat/csharp14/README.md#project-graph-invalidation-m3d13).
+
+Isolated warning probes (incremental vs fresh, one pair each): one leaf
+1.836 vs 31.894 s, producer and one consumer 6.753 vs 33.019 s, shared
+producer and nine dependents 21.969 vs 33.824 s. Ordered diagnostics,
+edges and compared native fields matched. Each run stayed below 256 MiB
+sampled process-tree RSS, not a hard cap. A synthetic signature change
+exercised transitive rebinding and a previously valid call becoming
+invalid. Structural edits and generator refresh still require a new
+export. Full evaluated build equivalence and M3d.9 remain open.
+
+An additional method-body probe introduced one unresolved call and three
+graph entries. Incremental 1.452 s / 187.94 MiB matched fresh 32.118 s /
+252.34 MiB record for record, and restoration removed the new findings.

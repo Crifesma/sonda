@@ -196,5 +196,10 @@ trusted local cache **before** scanning. No package download or build is
 performed. Matching is case-folded, not NuGet version normalization or
 resolution. Missing or inaccessible directories, alternate layouts,
 conditions and central versions can make counts incomplete. A match
-proves neither integrity nor compiler compatibility. The result remains
-native-only; strict semantic mode still rejects unsupported projects.
+proves neither integrity nor compiler compatibility. Without trusted compiler inputs
+the result remains native-only. With a provisioned
+[project graph](compat/csharp14/README.md#project-graph-invalidation-m3d13),
+standard scan can reuse unchanged projects, refresh metadata and rebind
+consumers of edited C# sources. Consult SUMMARY.md and the separate local
+diagnostics and graph streams. This preview is still partial; strict
+semantic mode rejects unsupported projects.

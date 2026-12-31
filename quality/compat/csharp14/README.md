@@ -468,7 +468,7 @@ Run that check with an isolated provisioned `QUALITY_HOME` and release
 then rejection after editing a pinned source. A mismatch requires a
 fresh trusted export; move the old manifest outside the catalog for the
 native fallback. Cache entries under `snapshot-cache` contain sensitive
-data and are never shared. Reuse is whole-snapshot, not per edited file.
+data and are never shared. A manifest without an output graph remains pinned.
 
 The scan runs sequentially with native analysis. Each batch binds against
 all project sources and references but only walks its assigned trees.
@@ -477,3 +477,30 @@ not unique issues; metadata-only dependencies do not preserve all source
 edges. This does not certify MSBuild parity, assembly diagnostics, source
 encoding, generator completeness or quality gate success. Exit 3 remains
 incomplete; rejected snapshots return an operational error (2).
+
+### Project graph invalidation (M3d.13)
+
+For a trusted incremental export, add an `outputs` array in project order.
+Each entry is the absolute path of the pinned project reference DLL
+already in `files` and in consumers' `References`, or null for a project
+with no consumers. Every project must have a pinned `Folder/Name.csproj`.
+The scanner checks direct XML references against the supplied graph;
+cycles, unknown targets and incomplete exports are rejected. The normal
+scan command is unchanged. See [synthetic check](roslyn/check_dependencies.py).
+
+The initial source hashes identify the baseline, not a moving lockfile.
+Only existing in-root C# compile inputs may change. All projects owning
+a changed file and all transitive dependents are invalidated. New metadata
+is emitted locally without running the project. A failed metadata emit
+is an error, not permission to silently reuse a stale assembly. Every
+changed project binds all its files: the observed call graph alone cannot
+rule out new overloads or partial-type collisions. Reverting edits may
+reuse previously verified generations. The report lists reuse counts and
+`quality.snapshot.counts.rebuilt` gives zero-based manifest positions.
+
+Changing project structure, generated inputs, build options or dependencies
+requires another trusted export. If a change requires a generator, regenerate
+externally and re-export before relying on those findings. The worker does
+not run generators or infer evaluated build settings. Cache generations
+remain local and may grow with distinct edits. This preview does not turn a
+partial result into a passing quality gate.

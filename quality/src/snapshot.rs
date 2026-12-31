@@ -1,5 +1,6 @@
 //! Trusted, local compiler inputs. Never discover commands in the repository.
 //! This is additional evidence, not an evaluated build or a passing semantic gate.
+mod dependencies;
 use crate::{graph::hex_digest, private_dir, supervisor};
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -24,9 +25,10 @@ struct Manifest {
     root: PathBuf,
     files: BTreeMap<PathBuf, String>,
     projects: Vec<Project>,
+    outputs: Option<Vec<Option<PathBuf>>>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "PascalCase", deny_unknown_fields)]
 struct Project {
     name: String,
@@ -70,7 +72,7 @@ fn inventory(root: &Path, files: &BTreeMap<PathBuf, String>) -> Result<()> {
 }
 
 impl Manifest {
-    fn verify(&self, root: &Path) -> Result<()> {
+    fn verify(&self, root: &Path) -> Result<BTreeMap<PathBuf, String>> {
         ensure!(
             self.root == root && !self.projects.is_empty(),
             "Raíz no válida"
@@ -88,13 +90,27 @@ impl Manifest {
                 ensure!(self.files.contains_key(f), "Falta huella de entrada");
             }
         }
+        let editable = self
+            .projects
+            .iter()
+            .flat_map(|p| &p.sources)
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut changed = BTreeMap::new();
         for (file, expected) in &self.files {
-            ensure!(
-                file.is_absolute() && hash(file)? == *expected,
-                "Entrada modificada"
-            );
+            ensure!(file.is_absolute(), "Ruta relativa no admitida");
+            let actual = hash(file)?;
+            if actual != *expected {
+                ensure!(
+                    self.outputs.is_some()
+                        && file.starts_with(root)
+                        && editable.contains(file)
+                        && file.extension().is_some_and(|e| e == "cs"),
+                    "Entrada fija modificada"
+                );
+                changed.insert(file.clone(), actual);
+            }
         }
-        Ok(())
+        Ok(changed)
     }
 }
 
@@ -106,6 +122,11 @@ pub(crate) struct Summary {
     warnings: usize,
     edges: usize,
     cached: bool,
+    rebuilt: Vec<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    metadata: Option<String>,
+    #[serde(skip)]
+    inputs: BTreeMap<PathBuf, String>,
 }
 
 struct Streams {
@@ -186,6 +207,7 @@ fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Resu
         project: &'a Project,
         start: usize,
         end: usize,
+        metadata: bool,
     }
     let mut file = BufWriter::new(File::create(&input)?);
     serde_json::to_writer(
@@ -194,6 +216,7 @@ fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Resu
             project: p,
             start,
             end,
+            metadata: end == 0,
         },
     )?;
     file.flush()?;
@@ -220,18 +243,18 @@ fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Resu
     }
 }
 
-fn evaluate(home: &Path, dir: &Path, m: &Manifest) -> Result<Summary> {
+fn evaluate(home: &Path, dir: &Path, root: &Path, id: usize, p: &Project) -> Result<Summary> {
     let mut out = Streams {
         diagnostics: BufWriter::new(File::create(dir.join(DIAGNOSTICS))?),
         graph: BufWriter::new(File::create(dir.join(GRAPH))?),
         summary: Summary::default(),
     };
-    for (id, p) in m.projects.iter().enumerate() {
+    {
         let width = if p.sources.len() > 200 { 152 } else { 200 };
         for (part, chunk) in p.sources.chunks(width).enumerate() {
             let start = part * width;
             let reply = batch(home, dir, p, start, start + chunk.len())?;
-            out.collect(&reply, &m.root, id, chunk, start)?;
+            out.collect(&reply, root, id, chunk, start)?;
         }
         out.summary.projects += 1;
     }
@@ -264,32 +287,24 @@ fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Summary> {
     let manifest: Manifest = serde_json::from_slice(&bytes)?;
     let key = supervisor::snapshot_key(home, &hex_digest(&bytes))?;
     drop(bytes);
-    manifest.verify(root)?;
+    let changes = manifest.verify(root)?;
     let cache = home.join("snapshot-cache");
     private_dir(&cache)?;
-    let dir = cache.join(&key);
-    let (summary, expected) = if dir.try_exists()? {
-        cached(&dir)?
-    } else {
-        let temp = tempfile::tempdir_in(&cache)?;
-        let data = evaluate(home, temp.path(), &manifest)?;
-        manifest.verify(root)?;
+    let mut plan = dependencies::Plan::new(&manifest, &changes, &key)?;
+    plan.execute(home, &cache, &manifest)?;
+    if plan.has_misses() {
         ensure!(
-            supervisor::snapshot_key(home, &hash(path)?)? == key,
+            manifest.verify(root)? == changes,
             "Cambio durante el análisis"
         );
-        let hashes = results(temp.path())?;
-        fs::write(
-            temp.path().join("complete"),
-            serde_json::to_vec(&(&data, &hashes))?,
-        )?;
-        fs::rename(temp.path(), &dir)?;
-        (data, hashes)
-    };
-    for name in [DIAGNOSTICS, GRAPH] {
-        fs::copy(dir.join(name), run.join(name))?;
     }
-    ensure!(results(run)? == expected, "Informe incompleto");
+    ensure!(
+        supervisor::snapshot_key(home, &hash(path)?)? == key,
+        "Manifiesto o motor modificado"
+    );
+    let mut summary = plan.publish(run)?;
+    summary.inputs = manifest.files;
+    summary.inputs.extend(changes);
     Ok(summary)
 }
 
@@ -305,10 +320,32 @@ pub(crate) fn run(home: &Path, root: &Path, dir: &Path) -> Result<Option<Summary
 }
 
 impl Summary {
-    pub(crate) fn publish(&self, report: &mut Value, md: &mut String) {
+    pub(crate) fn publish(&self, root: &Path, report: &mut Value, md: &mut String) -> Result<()> {
+        for file in report["files"]
+            .as_array()
+            .context("Inventario nativo ausente")?
+        {
+            let path = file["path"].as_str().context("Ruta de origen ausente")?;
+            if path.ends_with(".cs") {
+                let expected = self
+                    .inputs
+                    .get(&root.join(path))
+                    .context("Origen sin huella")?;
+                ensure!(
+                    file["sha256"].as_str() == Some(expected.as_str()),
+                    "Cambió el origen entre motores"
+                );
+            }
+        }
         report["quality"]["snapshot"] =
             json!({"complete":false,"counts":self,"diagnostics":DIAGNOSTICS,"graph":GRAPH});
         md.push_str(&format!("\n## Roslyn · entradas reconstruidas (parcial)\n\n{} proyectos · {} árboles · {} errores · {} advertencias · {} relaciones. {}\n\n[Diagnósticos]({DIAGNOSTICS}) · [Grafo]({GRAPH}). No sustituye la compilación real ni valida todas las relaciones entre proyectos.\n",self.projects,self.trees,self.errors,self.warnings,self.edges,if self.cached{"Caché verificada."}else{"Análisis por lotes."}));
+        md.push_str(&format!(
+            "\nProyectos recalculados: {} · reutilizados: {}.\n",
+            self.rebuilt.len(),
+            self.projects - self.rebuilt.len()
+        ));
+        Ok(())
     }
 }
 

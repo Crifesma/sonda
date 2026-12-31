@@ -13,12 +13,12 @@ namespace Compatibility;
 internal static class Snapshot
 {
     private sealed record Input(string Name, string Folder, string Language, bool Exe, bool Nullable,
-        string[] Defines, string[] NoWarn, string[] References, string[] Sources, int Start, int End);
+        string[] Defines, string[] NoWarn, string[] References, string[] Sources, int Start, int End, bool Metadata);
 
     internal static void Run()
     {
         var input = ReadInput();
-        if (input.Start < 0 || input.End <= input.Start || input.End > input.Sources.Length)
+        if (!input.Metadata && (input.Start < 0 || input.End <= input.Start || input.End > input.Sources.Length))
         {
             throw new InvalidDataException("Invalid tree range");
         }
@@ -27,6 +27,15 @@ internal static class Snapshot
         var trees = Parse(input);
         var compilation = CSharpCompilation.Create(input.Name, trees, references, Options(input));
         using var output = Console.OpenStandardOutput();
+        if (input.Metadata)
+        {
+            var options = new Microsoft.CodeAnalysis.Emit.EmitOptions(metadataOnly: true, includePrivateMembers: false);
+            if (!compilation.Emit(output, options: options).Success)
+            {
+                throw new InvalidDataException("Cannot refresh the project reference.");
+            }
+            return;
+        }
         for (int i = input.Start; i < input.End; i++)
         {
             var model = compilation.GetSemanticModel(trees[i]);
@@ -47,7 +56,7 @@ internal static class Snapshot
             obj.GetProperty("Language").GetString(), obj.GetProperty("Exe").GetBoolean(),
             obj.GetProperty("Nullable").GetBoolean(), List("Defines"), List("NoWarn"),
             List("References"), List("Sources"), obj.GetProperty("Start").GetInt32(),
-            obj.GetProperty("End").GetInt32());
+            obj.GetProperty("End").GetInt32(), obj.GetProperty("Metadata").GetBoolean());
     }
 
     private static void WriteRow(Stream output, int index, SemanticGraph graph, IEnumerable<Diagnostic> diagnostics)
