@@ -42,11 +42,6 @@ def baseline(root):
     assert "web" not in scan(root)[1]["quality"]
 
 
-if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as work:
-        baseline(Path(work))
-
-
 def react(root):
     component = root / "Widget.tsx"
     component.write_text("import {useState} from 'react';\n"
@@ -57,11 +52,6 @@ def react(root):
         "react/hook-order", "react/props-mutation"}
     component.write_text("export function Widget(props) { return <b>{props.title}</b>; }")
     assert not scan(root, "react")[1]["quality"]["web"]["findings"]
-
-
-if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as work:
-        react(Path(work))
 
 
 def vue(root):
@@ -76,11 +66,6 @@ def vue(root):
     component.write_text('<template><i v-for="a in list" :key="a.id">{{a}}</i></template>\n'
                          '<script>export default {data(){return {list:[]}}}</script>')
     assert not scan(root, "vue")[1]["quality"]["web"]["findings"]
-
-
-if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as work:
-        vue(Path(work))
 
 
 def api_graph(root):
@@ -101,7 +86,30 @@ def api_graph(root):
                            server.name, "--incoming"], check=True, capture_output=True, text=True)
     assert "calls_api" in proc.stdout
 
+def incremental(root):
+    path = root / "Colors.scss"
+    path.write_text("a{color:#12345;}")
+    page = root / "Card.html"
+    page.write_text("<img>")
+    packs = ("react", "vue")
+
+    def review():
+        return scan(root, *packs)[1]["quality"]["web"]
+
+    first = review()
+    assert len(first["findings"]) == 2
+    assert review()["reused"] == 2
+    path.write_text("a{color:#abcdef;}")
+    edited = review()
+    assert edited["reused"] == 1
+    assert [finding["path"] for finding in edited["findings"]] == [page.name]
+    page.unlink()
+    assert not review()["findings"]
+    path.rename(root / "renamed.css")
+    assert review()["reused"] == 0
+
 
 if __name__ == "__main__":
-    with tempfile.TemporaryDirectory() as work:
-        api_graph(Path(work))
+    for test in (baseline, react, vue, api_graph, incremental):
+        with tempfile.TemporaryDirectory() as work:
+            test(Path(work))

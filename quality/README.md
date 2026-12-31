@@ -277,3 +277,23 @@ and verb: root-relative fetch or axios, conventional app/endpoints/routes
 MapVerb calls or simple Route/HttpVerb attributes, including [controller].
 No execution, type binding, route groups, dynamic segments, rewrites or
 proxy resolution. Matching is a candidate link, not runtime proof.
+
+### Incremental web scans (M3e.5)
+
+The standard explicit web, react and vue packs cache supplemental
+observations in the private CLI home (web-cache.sqlite). Native file
+caching remains independent. Paths, content hashes, project identity and
+rule/build inputs key reuse; files are still read and checked. The cache
+contains observation metadata, not source text. It is disposable, bounded,
+and not a trust boundary. Store the CLI home outside the checkout. A busy
+cache or invalid entry triggers analysis rather than lost findings.
+quality.web.reused counts reused files, including clean files. Graphs
+are rebuilt from the current inputs and are never silently reused.
+
+For a repeatable benchmark, set QUALITY_HOME and QUALITY_BIN to the
+installed home and paired executable and run
+`python3 compat/web/benchmark.py ../web/src` from quality. It uses
+disposable copies of a plain source tree with main.tsx or main.ts.
+It compares cold/warm, an added debugger statement, the same edit in
+a fresh home, and restoration. Do not use Python optimization flags:
+assertions are the checks.

@@ -1,4 +1,5 @@
 //! Supplemental checks. Never change native counts or infer a passing gate.
+mod cache;
 mod markup;
 mod react;
 mod vue;
@@ -8,7 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{fmt::Write, path::Path};
 
-#[derive(Serialize, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Serialize, serde::Deserialize, Debug, Eq, PartialEq, Ord, PartialOrd)]
 struct Finding {
     path: String,
     line: usize,
@@ -32,6 +33,9 @@ struct Review {
     files: Vec<String>,
     findings: Vec<Finding>,
     skipped: usize,
+    reused: usize,
+    #[serde(skip)]
+    cache: Option<cache::Cache>,
 }
 
 fn include(entry: &ignore::DirEntry) -> bool {
@@ -95,17 +99,33 @@ impl Review {
             self.skipped += 1;
             return Ok(());
         };
+        let hash = graph::hex_digest(&bytes);
         ensure!(
-            expected.is_none_or(|hash| graph::hex_digest(&bytes) == hash),
+            expected.is_none_or(|expected| hash == expected),
             "Archivo web modificado"
         );
         let Ok(text) = std::str::from_utf8(&bytes) else {
             self.skipped += 1;
             return Ok(());
         };
-        check(path, text, &mut self.findings);
+        self.analyze(path, text, &hash, check);
         self.files.push(path.into());
         Ok(())
+    }
+
+    fn analyze(&mut self, path: &str, text: &str, hash: &str, check: Check) {
+        let Some(cache) = self.cache.as_ref() else {
+            return check(path, text, &mut self.findings);
+        };
+        let key = cache.key(path, hash);
+        if let Some(previous) = cache.get(&key) {
+            self.reused += 1;
+            self.findings.extend(previous);
+            return;
+        }
+        let start = self.findings.len();
+        check(path, text, &mut self.findings);
+        let _ = cache.put(&key, &self.findings[start..]);
     }
 
     fn markup(&mut self, root: &Path) -> Result<()> {
@@ -137,6 +157,7 @@ impl Review {
 }
 
 pub(super) fn publish(
+    home: &Path,
     root: &Path,
     packs: &[String],
     report: &mut Value,
@@ -145,7 +166,10 @@ pub(super) fn publish(
     if !packs.iter().any(|p| p == "web") {
         return Ok(());
     }
-    let mut review = Review::default();
+    let mut review = Review {
+        cache: cache::Cache::open(home, root).ok(),
+        ..Review::default()
+    };
     review.markup(root)?;
     if packs.iter().any(|p| p == "react") {
         review.native(
@@ -157,6 +181,9 @@ pub(super) fn publish(
     }
     if packs.iter().any(|p| p == "vue") {
         review.native(root, report, &["vue"], vue::scan)?;
+    }
+    if let Some(cache) = review.cache.take() {
+        let _ = cache.finish();
     }
     review.files.sort();
     review.findings.sort();

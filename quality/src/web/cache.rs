@@ -1,0 +1,103 @@
+//! Best-effort reuse of supplemental, per-file observations. No source text.
+use super::Finding;
+use crate::graph::hex_digest;
+use anyhow::{Result, ensure};
+use rusqlite::{Connection, params};
+use std::path::Path;
+
+pub(super) struct Cache {
+    db: Connection,
+    revision: String,
+}
+
+impl Cache {
+    pub(super) fn open(home: &Path, root: &Path) -> Result<Self> {
+        let path = home.join("web-cache.sqlite");
+        ensure!(!path.is_symlink(), "Caché web no válida");
+        let db = Connection::open(path)?;
+        db.busy_timeout(std::time::Duration::ZERO)?;
+        db.execute_batch(
+            "PRAGMA max_page_count=16384; CREATE TABLE IF NOT EXISTS observations(
+            key TEXT PRIMARY KEY, body BLOB NOT NULL, digest TEXT NOT NULL
+        ); BEGIN IMMEDIATE",
+        )?;
+        let revision = hex_digest(
+            concat!(
+                "v1:",
+                include_str!("../web.rs"),
+                include_str!("markup.rs"),
+                include_str!("react.rs"),
+                include_str!("vue.rs"),
+                include_str!("../../Cargo.lock")
+            )
+            .as_bytes(),
+        );
+        let project = hex_digest(root.as_os_str().as_encoded_bytes());
+        Ok(Self {
+            db,
+            revision: format!("{revision}:{project}"),
+        })
+    }
+
+    pub(super) fn key(&self, path: &str, hash: &str) -> String {
+        hex_digest(format!("{}:{hash}:{path}", self.revision).as_bytes())
+    }
+
+    pub(super) fn get(&self, key: &str) -> Option<Vec<Finding>> {
+        let (body, digest): (Vec<u8>, String) = self
+            .db
+            .query_row(
+                "SELECT body,digest FROM observations WHERE key=? AND length(body)<=1048576",
+                [key],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok()?;
+        if checksum(key, &body) != digest {
+            return None;
+        }
+        serde_json::from_slice(&body).ok()
+    }
+
+    pub(super) fn put(&self, key: &str, findings: &[Finding]) -> Result<()> {
+        let body = serde_json::to_vec(findings)?;
+        if body.len() <= 1_048_576 {
+            self.db.execute(
+                "INSERT OR REPLACE INTO observations VALUES (?,?,?)",
+                params![key, body, checksum(key, &body)],
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(self) -> Result<()> {
+        self.db.execute_batch(
+            "DELETE FROM observations WHERE rowid IN
+          (SELECT rowid FROM observations ORDER BY rowid DESC LIMIT -1 OFFSET 10000); COMMIT",
+        )?;
+        Ok(())
+    }
+}
+
+fn checksum(key: &str, body: &[u8]) -> String {
+    hex_digest(&[key.as_bytes(), body].concat())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mismatched_content_or_corrupt_rows_require_a_rescan() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let cache = Cache::open(tmp.path(), tmp.path())?;
+        let key = cache.key("App.vue", "old");
+        cache.put(&key, &[])?;
+        assert_eq!(cache.get(&key), Some(vec![]));
+        assert!(cache.get(&cache.key("App.vue", "new")).is_none());
+        cache
+            .db
+            .execute("UPDATE observations SET digest = 'invalid'", [])?;
+        assert!(cache.get(&key).is_none());
+        cache.finish()
+    }
+}

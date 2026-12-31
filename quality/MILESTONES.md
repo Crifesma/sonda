@@ -573,3 +573,24 @@ Options API, templates and scoped styles. Synthetic SFC coverage only.
 [Literal HTTP links](README.md#browser-to-api-edges-m3e4) in the opt-in
 SQLite artifact. Negative controls cover ambiguity, computed methods,
 nonlocal base URLs and route parameters. No automatic upload.
+
+### HU-SONDA-004 / M3e.5 — incremental web and application comparison
+
+[Incremental web controls](README.md#incremental-web-scans-m3e5). Median
+CLI wall times in ms over three fresh source copies, including graph,
+both web overlays enabled. Reused supplemental files after one edit:
+
+| Local source | Cold | Warm | Edit | Full edited | Reuse |
+|---|---:|---:|---:|---:|---:|
+| Fork web/src | 1261.9 | 112.7 | 426.5 | 1643.2 | 73/74 |
+| Pinia playground/src (2c2bb54f) | 342.1 | 37.8 | 313.1 | 713.0 | 31/32 |
+
+Native fields, supplemental results and SQLite edge rows matched.
+Previous fork comparison ab62c679: zero issues for both default native
+Sonda and SonarQube on the mixed export. The explicit React policy
+separately generated 210 JSX handler findings from one rule. They are
+not 210 confirmed bugs or evidence of higher recall. Public Pinia was
+local CLI only, not sent to SonarQube: 45 native issues with Vue policy
+plus one missing-key observation confirmed at views/404.vue:5.
+Next: calibrate React handler noise and collect labeled examples for
+framework semantics; preserve M3d.9 and distribution as separate work.
