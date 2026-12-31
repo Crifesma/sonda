@@ -8,6 +8,22 @@ pub(super) fn check(path: &str, source: &str, node: Node<'_>, out: &mut Vec<Find
     let Some(value) = node.named_child(0) else {
         return;
     };
+    if node.kind() == "as_expression"
+        && value.kind() == "identifier"
+        && node
+            .named_child(1)
+            .is_some_and(|ty| ty.kind() == "type_identifier")
+    {
+        if generic_identity(value, source) == Some(true) {
+            out.push(Finding::new(
+                path,
+                RULE,
+                node.end_position().row + 1,
+                "El parámetro y el retorno ya tienen el mismo tipo genérico.",
+            ));
+        }
+        return;
+    }
     let Some(actual) = proven_type(value, source) else {
         return;
     };
@@ -47,10 +63,31 @@ fn proven_type<'a>(value: Node<'_>, source: &'a str) -> Option<&'a str> {
 // Direct return expressions only: do not walk through nested scopes,
 // assignments or branches where a flow type could differ.
 fn parameter_type<'a>(value: Node<'_>, source: &'a str) -> Option<&'a str> {
+    let (_, ty) = direct_parameter(value, source)?;
+    primitive(ty, source)
+}
+
+fn generic_identity(value: Node<'_>, source: &str) -> Option<bool> {
+    let (function, ty) = direct_parameter(value, source)?;
+    let name = node_text(ty, source);
+    let target = value.parent()?.named_child(1)?;
+    let returned = function
+        .child_by_field_name("return_type")?
+        .named_child(0)?;
+    Some(
+        ty.kind() == "type_identifier"
+            && returned.kind() == "type_identifier"
+            && node_text(target, source) == name
+            && node_text(returned, source) == name
+            && has_type_parameter(function, name, source),
+    )
+}
+
+fn direct_parameter<'t>(value: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
     let expression = value.parent()?;
     let parent = expression.parent()?;
     let function = match parent.kind() {
-        "arrow_function" => parent,
+        "arrow_function" if parent.child_by_field_name("body") == Some(expression) => parent,
         "return_statement" => {
             let body = parent.parent()?;
             if body.kind() != "statement_block" || body.named_child_count() != 1 {
@@ -77,11 +114,66 @@ fn parameter_type<'a>(value: Node<'_>, source: &'a str) -> Option<&'a str> {
         return None;
     }
     let ty = parameter.child_by_field_name("type")?.named_child(0)?;
-    primitive(ty, source)
+    Some((function, ty))
+}
+
+fn has_type_parameter(function: Node<'_>, name: &str, source: &str) -> bool {
+    let Some(parameters) = function.child_by_field_name("type_parameters") else {
+        return false;
+    };
+    let mut cursor = parameters.walk();
+    parameters.named_children(&mut cursor).any(|parameter| {
+        parameter
+            .child_by_field_name("name")
+            .is_some_and(|identifier| {
+                identifier.kind() == "type_identifier" && node_text(identifier, source) == name
+            })
+    })
 }
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn reports_only_exact_generic_identity_returns() {
+        let source = r#"
+function preserve<T>(value: T): T { return value as T; }
+const preserveArrow = <T>(value: T): T => value as T;
+function changed<T, U>(value: T): U { return value as U; }
+function narrowed<T extends string>(value: T): T { if (typeof value === "string") return value as T; return value; }
+function mutated<T>(value: T): T { value = value; return value as T; }
+function anyValue(value: any): any { return value as any; }
+function literal(): "fixed" { return "fixed" as const; }
+"#;
+        let mut findings = Vec::new();
+        super::super::react::types_only("identity.ts", source, &mut findings);
+        assert_eq!(
+            findings
+                .iter()
+                .filter(|finding| finding.rule == "typescript/redundant-assertion")
+                .map(|finding| finding.line)
+                .collect::<Vec<_>>(),
+            [2, 3]
+        );
+    }
+
+    #[test]
+    fn rejects_reassignment_and_non_identity_return_types() {
+        let source = r#"
+function reassigned<T>(value: T): T { value = value; return value as T; }
+function different<T, U>(value: T): U { return value as U; }
+function omitted<T>(value: T) { return value as T; }
+function assertedAny<T>(value: T): T { return value as any; }
+"#;
+        let mut findings = Vec::new();
+        super::super::react::types_only("identity.ts", source, &mut findings);
+        assert!(
+            findings
+                .iter()
+                .all(|finding| finding.rule != "typescript/redundant-assertion")
+        );
+    }
+
     #[test]
     fn only_proven_redundancies() {
         let mut out = Vec::new();

@@ -781,3 +781,11 @@ Controls retain fifth-level findings inside tests and ordinary namesakes.
 Heuristic: no alias or shadow resolution, bounded import/ancestor search.
 Same paired replay: 5/5 nesting hits, 132 → 0 extra; overall 130/9/36
 matched/extra/missed. Agreement is not independent defect verification.
+
+### M3i.2 — exact generic returns
+
+Require a direct return, a bound generic and identical parameter, target
+and explicit return types. Reuse parameter scope checks. Positive block
+and arrow controls; reject narrowing, mutation, any and different types.
+Paired S4325 unchanged at 1/28. This does not infer library types across
+closures or turn unresolved casts into findings.
