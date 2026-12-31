@@ -307,3 +307,8 @@ python3 compat/web/history.py "$export_dir/web/src" compat/web/history/ae2bb6cf.
 ```
 The script checks the complete file inventory against the archived hashes.
 Results compare locations only; see MILESTONES.md for limitations.
+
+### M4 preview
+See [offline distribution](distribution/README.md). Use the signed catalog
+matching the native build. Planning does not create the destination.
+No PATH changes. Always set QUALITY_HOME to the installed data directory.

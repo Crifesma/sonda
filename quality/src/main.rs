@@ -454,7 +454,9 @@ fn execute() -> Result<u8> {
             Ok(0)
         }
         Action::Packs { action } => {
-            private_dir(&home)?;
+            if !matches!(action, packs::Action::Plan(_)) {
+                private_dir(&home)?;
+            }
             packs::run(&home, action)?;
             Ok(0)
         }

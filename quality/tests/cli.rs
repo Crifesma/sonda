@@ -59,3 +59,15 @@ fn unknown_profile_fails_before_scan() {
     assert_eq!(out.status.code(), Some(2));
     assert_eq!(home.path().read_dir().unwrap().count(), 0);
 }
+
+#[test]
+fn planning_does_not_claim_installation_destination() {
+    let parent = tempdir().unwrap();
+    let destination = parent.path().join("new");
+    let output = cli(&destination.join("data"))
+        .args(["packs", "plan", "core"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert!(!destination.exists());
+}
