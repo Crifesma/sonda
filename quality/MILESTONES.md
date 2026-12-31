@@ -491,3 +491,12 @@ elapsed time from 39.809 to 34.602 s, with 250.66 MiB sampled process-tree
 RSS. Native fields and both ordered streams matched the M3d.19 baseline
 without normalization. This is not a hard memory or latency guarantee;
 evaluated build equivalence and M3d.9 remain open.
+
+**Acceptance: partial.** Three further fresh scanner homes took 36.116,
+35.752 and 35.867 s (median 35.867 s; max sampled 251.48 MiB). Warm
+median 317 ms. Installed launcher: 36.494 s / 251.95 MiB cold. Compared
+to the profiled M3d.19 control, the installed run saved 3.315 s, but the
+strict <35 s target is not repeatable. Both self-scanners reported zero
+issues on bb576e65. Do not raise concurrency or trim diagnostics to pass.
+Next: isolate native sandbox and large compilation costs under matched
+conditions and require repeated sub-35 s runs with exact stream parity.
