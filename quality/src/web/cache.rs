@@ -50,11 +50,11 @@ impl Cache {
     pub(super) fn get(&self, key: &str) -> Option<(Vec<Finding>, Facts)> {
         let (body, digest): (Vec<u8>, String) = self
             .db
-            .query_row(
+            .prepare_cached(
                 "SELECT body,digest FROM observations WHERE key=? AND length(body)<=1048576",
-                [key],
-                |r| Ok((r.get(0)?, r.get(1)?)),
             )
+            .ok()?
+            .query_row([key], |r| Ok((r.get(0)?, r.get(1)?)))
             .ok()?;
         if checksum(key, &body) != digest {
             return None;
@@ -65,10 +65,9 @@ impl Cache {
     pub(super) fn put(&self, key: &str, findings: &[Finding], facts: &Facts) -> Result<()> {
         let body = serde_json::to_vec(&(findings, facts))?;
         if body.len() <= 1_048_576 {
-            self.db.execute(
-                "INSERT OR REPLACE INTO observations VALUES (?,?,?)",
-                params![key, body, checksum(key, &body)],
-            )?;
+            self.db
+                .prepare_cached("INSERT OR REPLACE INTO observations VALUES (?,?,?)")?
+                .execute(params![key, body, checksum(key, &body)])?;
         }
         Ok(())
     }

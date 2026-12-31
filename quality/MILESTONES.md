@@ -748,3 +748,26 @@ settings are unknown. Full type/call resolution and parity remain open.
 Holding the expanded mapping constant moves matched locations from 107 to
 130 of 166 (64.46% → 78.31% recall); 140 → 141 additional predictions.
 Do not conflate mapping coverage, agreement and verified accuracy.
+
+### M3h.6 — bounded syntax reuse and semantic cache
+
+Use a tree cursor, share scope walks, cache prepared statements and retain
+only imports needed by assertions. Within one scan reuse matching JS/TS
+bytes and extension (up to 4096 keys); rebind observations and re-link
+relative imports separately. Path-specific disk reuse counts are unchanged.
+
+Three alternating release rounds against the pre-optimization binary on
+the same Mac and signed packs. Repeated UI fixture (eight copies, 593 web
+files): median cold 5504.8 → 4964.1 ms, warm 526.0 → 508.5, single edit
+826.4 → 826.3, full edited 5820.9 → 5274.6, restored 841.7 → 833.3.
+Peak sampled process tree including benchmark harness 146.27 MiB across
+both builds. Serialized cache bodies 60285 → 33544 bytes, not DB size.
+Exact cross-build parity for stable fields, observations and 624 edges;
+warm/edit/full/restore regression checks passed. Installed preview replay
+retained 130/141/36 matched/extra/missed. The cold gain depends on repeated
+inputs; edit time is effectively unchanged. No universal speed guarantee.
+
+Installed .NET regression (one cold/warm pair): 32.998 s / 392 ms;
+sampled peaks 252.55 / 145.34 MiB. Native and normalized snapshot parity
+passed; the target still fails its own gate. This does not establish three
+consecutive cold passes or a hard memory cap.

@@ -38,7 +38,7 @@ fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) -> 
         return facts;
     }
     for node in nodes {
-        if is_function(&node) && function_has_jsx(node, source) {
+        if is_function(&node) {
             check_component(path, source, node, findings);
         }
         if is_hook_call(node, source) {
@@ -52,12 +52,14 @@ fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) -> 
     facts
 }
 fn check_component(path: &str, source: &str, node: Node<'_>, findings: &mut Vec<Finding>) {
+    let scope = own_scope_nodes(node);
+    if !function_has_jsx(&scope, source) {
+        return;
+    }
     if let Some(name) = function_name(node, source)
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && !is_hook_name(name)
-        && own_scope_nodes(node)
-            .iter()
-            .any(|n| is_hook_call(*n, source))
+        && scope.iter().any(|n| is_hook_call(*n, source))
     {
         findings.push(Finding::new(
             path,
@@ -66,7 +68,7 @@ fn check_component(path: &str, source: &str, node: Node<'_>, findings: &mut Vec<
             "El nombre de un componente React debe iniciar con mayúscula.",
         ));
     }
-    check_props_mutation(path, source, node, findings);
+    check_props_mutation(path, source, node, findings, &scope);
 }
 
 fn language(path: &str) -> Option<Language> {
@@ -83,34 +85,33 @@ fn language(path: &str) -> Option<Language> {
     }
 }
 
-fn descendants<'tree>(root: Node<'tree>) -> Vec<Node<'tree>> {
-    let mut result = Vec::new();
-    let mut pending = vec![root];
-    while let Some(node) = pending.pop() {
-        result.push(node);
-        for index in (0..node.child_count()).rev() {
-            if let Some(child) = node.child(index) {
-                pending.push(child);
-            }
-        }
-    }
-    result
+fn descendants(root: Node<'_>) -> Vec<Node<'_>> {
+    preorder(root, false)
 }
 
-fn own_scope_nodes<'tree>(root: Node<'tree>) -> Vec<Node<'tree>> {
-    let mut result = Vec::new();
-    let mut pending = vec![root];
-    while let Some(node) = pending.pop() {
-        result.push(node);
-        for index in (0..node.child_count()).rev() {
-            if let Some(child) = node.child(index)
-                && (child.start_byte() == root.start_byte() || !is_function(&child))
-            {
-                pending.push(child);
+fn own_scope_nodes(root: Node<'_>) -> Vec<Node<'_>> {
+    preorder(root, true)
+}
+
+// Keep punctuation and source order. A cursor avoids repeated indexed
+// lookups for wide lists, and never walks siblings outside this subtree.
+fn preorder(root: Node<'_>, local: bool) -> Vec<Node<'_>> {
+    let mut nodes = Vec::new();
+    let mut cursor = root.walk();
+    loop {
+        let node = cursor.node();
+        if !local || node.start_byte() == root.start_byte() || !is_function(&node) {
+            nodes.push(node);
+            if cursor.goto_first_child() {
+                continue;
+            }
+        }
+        while !cursor.goto_next_sibling() {
+            if !cursor.goto_parent() {
+                return nodes;
             }
         }
     }
-    result
 }
 
 pub(super) fn node_text<'a>(node: Node<'_>, source: &'a str) -> &'a str {
@@ -155,8 +156,8 @@ fn function_name<'a>(function: Node<'_>, source: &'a str) -> Option<&'a str> {
     Some(node_text(name, source))
 }
 
-fn function_has_jsx(function: Node<'_>, source: &str) -> bool {
-    own_scope_nodes(function).iter().any(|node| {
+fn function_has_jsx(scope: &[Node<'_>], source: &str) -> bool {
+    scope.iter().any(|node| {
         is_jsx(node)
             || (is_call(*node)
                 && call_name(*node, source) == Some("map")
@@ -315,11 +316,17 @@ fn assignment_target(node: Node<'_>) -> Option<Node<'_>> {
     }
 }
 
-fn check_props_mutation(path: &str, source: &str, function: Node<'_>, findings: &mut Vec<Finding>) {
+fn check_props_mutation(
+    path: &str,
+    source: &str,
+    function: Node<'_>,
+    findings: &mut Vec<Finding>,
+    scope: &[Node<'_>],
+) {
     let Some(parameter) = simple_parameter_name(function, source) else {
         return;
     };
-    let mutated = own_scope_nodes(function).iter().any(|node| {
+    let mutated = scope.iter().any(|node| {
         assignment_target(*node).is_some_and(|target| {
             matches!(
                 target.kind(),
@@ -411,13 +418,14 @@ fn check_hook_dependencies(path: &str, source: &str, call: Node<'_>, findings: &
     let Some(dependencies) = dependency_array(call) else {
         return;
     };
-    if descendants(dependencies)
+    let dependency_nodes = descendants(dependencies);
+    if dependency_nodes
         .iter()
         .any(|node| node.kind() == "spread_element")
     {
         return;
     }
-    let dependency_names = descendants(dependencies)
+    let dependency_names = dependency_nodes
         .iter()
         .filter(|node| node.kind() == "identifier")
         .map(|node| node_text(*node, source))

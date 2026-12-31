@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use tree_sitter::Node;
 
-#[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
+#[derive(Clone, Default, Debug, Serialize, Deserialize, PartialEq)]
 pub(super) struct Facts {
     pub(super) pending: Vec<usize>,
     exported: HashMap<String, Option<String>>,
@@ -43,6 +43,17 @@ impl Facts {
                 "lexical_declaration" => facts.declarations(node, text),
                 _ => (),
             }
+        }
+        // Cache only imports consulted by an assertion in this file. Keep
+        // all typed exports because another file can start using them later.
+        if facts.uses.is_empty() {
+            facts.imports.clear();
+        } else {
+            let needed: HashSet<_> = facts.uses.iter().map(|u| u.0.as_str()).collect();
+            facts
+                .imports
+                .retain(|name, _| needed.contains(name.as_str()));
+            facts.uses.retain(|u| facts.imports.contains_key(&u.0));
         }
         facts
     }
@@ -174,6 +185,20 @@ pub(super) fn resolve(files: &HashMap<String, Facts>, paths: &[String], out: &mu
 mod tests {
     use super::*;
     use crate::web::react::types_only;
+    #[test]
+    fn cache_keeps_only_relevant_imports() {
+        let mut findings = Vec::new();
+        let facts = types_only(
+            "a.ts",
+            "import { cost, tax } from './prices'; const n=cost as number; const x=local!;",
+            &mut findings,
+        );
+        assert_eq!(facts.imports.len(), 1);
+        assert!(facts.imports.contains_key("cost"));
+        assert_eq!(facts.uses.len(), 1);
+        assert_eq!(facts.pending, [1]);
+    }
+
     #[test]
     fn aliases_require_unique_typed_exports() {
         let parse = |s| types_only("a.ts", s, &mut Vec::new());

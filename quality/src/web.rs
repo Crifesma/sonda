@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 use std::{fmt::Write, path::Path};
 
-#[derive(Serialize, serde::Deserialize, Debug, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Clone, Serialize, serde::Deserialize, Debug, Eq, PartialEq, Ord, PartialOrd)]
 struct Finding {
     path: String,
     line: usize,
@@ -44,6 +44,8 @@ struct Review {
     react: bool,
     #[serde(skip)]
     facts: std::collections::HashMap<String, symbols::Facts>,
+    #[serde(skip)]
+    parsed: std::collections::HashMap<String, (String, std::ops::Range<usize>)>,
 }
 
 fn include(entry: &ignore::DirEntry) -> bool {
@@ -142,19 +144,20 @@ impl Review {
     }
 
     fn analyze(&mut self, path: &str, text: &str, hash: &str, check: Check) {
-        let entry = self
+        let key = self.cache.as_ref().map(|c| c.key(path, hash, self.react));
+        let facts = if let Some((previous, facts)) = self
             .cache
             .as_ref()
-            .map(|c| (c, c.key(path, hash, self.react)));
-        let facts = if let Some((previous, facts)) = entry.as_ref().and_then(|(c, key)| c.get(key))
+            .zip(key.as_ref())
+            .and_then(|(c, k)| c.get(k))
         {
             self.reused += 1;
             self.findings.extend(previous);
             facts
         } else {
             let start = self.findings.len();
-            let facts = check(path, text, &mut self.findings);
-            if let Some((c, key)) = entry {
+            let facts = self.parse_once(path, text, hash, check);
+            if let Some((c, key)) = self.cache.as_ref().zip(key) {
                 let _ = c.put(&key, &self.findings[start..], &facts);
             }
             facts
@@ -162,6 +165,36 @@ impl Review {
         if facts != symbols::Facts::default() {
             self.facts.insert(path.into(), facts);
         }
+    }
+
+    // Within a review the pack selection is fixed. TS/JS checks depend on
+    // language and bytes only. Rebind findings now and resolve imports later
+    // against each path's own directory. Disk cache hits remain path-specific.
+    fn parse_once(&mut self, path: &str, text: &str, hash: &str, check: Check) -> symbols::Facts {
+        let ext = extension(path);
+        if !matches!(
+            ext.as_str(),
+            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs"
+        ) || Path::new(path).extension().is_none()
+        {
+            return check(path, text, &mut self.findings);
+        }
+        let key = format!("{ext}:{hash}");
+        if let Some((original, range)) = self.parsed.get(&key) {
+            let start = self.findings.len();
+            self.findings.extend_from_within(range.clone());
+            for item in &mut self.findings[start..] {
+                item.path = path.into();
+            }
+            return self.facts.get(original).cloned().unwrap_or_default();
+        }
+        let start = self.findings.len();
+        let facts = check(path, text, &mut self.findings);
+        if self.parsed.len() < 4096 {
+            self.parsed
+                .insert(key, (path.into(), start..self.findings.len()));
+        }
+        facts
     }
 
     fn markup(&mut self, root: &Path) -> Result<()> {
@@ -274,4 +307,32 @@ pub(super) fn publish(
     }
     report["quality"]["web"] = json!(review);
     Ok(())
+}
+
+#[test]
+fn repeated_source_rebinds_paths_and_relative_imports() {
+    let mut review = Review::default();
+    let source = "import { fee } from './price'; const n=fee as number; const v:string=1;";
+    for path in ["a/view.ts", "b/view.ts"] {
+        review.analyze(path, source, "same", react::types_only);
+    }
+    assert_eq!(review.parsed.len(), 1);
+    assert_eq!(
+        review
+            .findings
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect::<Vec<_>>(),
+        ["a/view.ts", "b/view.ts"]
+    );
+    review.analyze(
+        "b/price.ts",
+        "export const fee:number=2;",
+        "other",
+        react::types_only,
+    );
+    let mut out = vec![];
+    symbols::resolve(&review.facts, &["b/price.ts".to_string()], &mut out);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].path, "b/view.ts");
 }
