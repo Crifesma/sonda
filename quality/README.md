@@ -230,3 +230,19 @@ For supported mixed solutions missing assets, the default scan can also
 [rebuild inputs without a profile](compat/csharp14/README.md#offline-bootstrap-m3d19).
 This runs SDK restore on private synthetic projects only, using a trusted
 local package cache. It does not build the checkout or contact feeds.
+
+## Web checks (M3e)
+
+Use an installed verified pack: `quality scan PATH --pack web`. The
+native JS/TS/JSX/TSX findings stay in issues. The web pack also lists
+supplementary observations in SUMMARY.md and quality.web (files,
+findings and skipped) in result.json. These are advisory, not native
+gate conditions. Markup-only projects can still return incomplete.
+The standalone HTML/HTM check looks for literal images without alt.
+CSS/SCSS checks simple literal hexadecimal color lengths on color,
+background-color and border-color. These lexical checks do not evaluate
+templates, preprocessors, computed styles or accessibility semantics.
+The extra inventory respects ignore files, skips symlinks, hidden and
+common output directories, and limits individual files to 2 MiB.
+Run `QUALITY_BIN=/absolute/path/to/quality python3 compat/web/check.py`
+with all three web policies installed to reproduce the controls.

@@ -1,0 +1,46 @@
+"""Offline CLI integration checks. Run against an installed preview, never a target checkout."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+
+def scan(root, *packs, flags=()):
+    args = [os.environ["QUALITY_BIN"], "scan", root, *flags]
+    for pack in packs:
+        args.extend(["--pack", pack])
+    proc = subprocess.run(args, capture_output=True, text=True, check=False)
+    assert proc.returncode in (0, 1, 3), proc.stderr[:200]
+    folder = Path(proc.stderr.split("Informe: ")[-1].strip()).parent
+    return folder, json.loads((folder / "result.json").read_bytes())
+
+
+def baseline(root):
+    for suffix in ("js", "jsx", "ts", "tsx"):
+        (root / f"bad.{suffix}").write_text("export function demo(x) { debugger; return x === x; }")
+        (root / f"good.{suffix}").write_text("export function demo(x) { return x === 1; }")
+    for suffix in ("css", "scss"):
+        (root / f"bad.{suffix}").write_text("a { color: #12345; }")
+        (root / f"good.{suffix}").write_text("a { color: #abcdef; }")
+    (root / "bad.html").write_text('<img src="icon.svg">')
+    (root / "good.html").write_text('<img src="icon.svg" alt="">')
+    (root / "node_modules").mkdir()
+    (root / "node_modules/ignored.html").write_text("<img>")
+    (root / "link.html").symlink_to(root / "bad.html")
+    folder, report = scan(root, "web")
+    native = {(i["path"], i["rule"]) for i in report["issues"]}
+    for suffix in ("js", "jsx", "ts", "tsx"):
+        for rule in ("js/no-debugger", "js/self-compare"):
+            assert (f"bad.{suffix}", rule) in native
+            assert (f"good.{suffix}", rule) not in native
+    review = report["quality"]["web"]
+    assert [f["path"] for f in review["findings"]] == ["bad.css", "bad.html", "bad.scss"]
+    assert len(review["files"]) == 6
+    assert "web/img-alt" in (folder / "SUMMARY.md").read_text()
+    assert "web" not in scan(root)[1]["quality"]
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        baseline(Path(work))

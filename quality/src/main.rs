@@ -20,6 +20,7 @@ mod snapshot;
 mod solution;
 mod supervisor;
 mod syntax;
+mod web;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -391,6 +392,7 @@ fn scan(
         }
     }
     snapshot::describe(run.path(), &mut md, &mut report)?;
+    web::publish(&root, &selected, &mut report, &mut md)?;
     md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!(
         "\nContrato local v1 · salida: {exit} · vulnerabilidades confirmadas: {}\n",

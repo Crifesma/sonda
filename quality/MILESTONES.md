@@ -550,3 +550,10 @@ fixture budget, **230 MiB** as a non-blocking stretch goal. No claim of
 MSBuild equivalence or closure of M3d.9. Next M3 focus: web baseline
 (JS/TS, JSX/TSX, HTML and styles), then React and Vue positive/negative
 controls and graph checks. Keep the .NET regression suite in place.
+
+### HU-SONDA-004 / M3e.1 — web baseline
+
+Verified native debugger and self-comparison controls on JS/TS/JSX/TSX;
+added [supplementary web checks](README.md#web-checks-m3e) for HTML,
+CSS and SCSS, previously absent from native inventory. Includes negative
+controls and isolation checks. Limited lexical coverage, not full parsers.
