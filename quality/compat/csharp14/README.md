@@ -625,3 +625,35 @@ closures are resolved again for the consumer target rather than copying
 the producer's framework DLLs. Missing evidence requests a refresh.
 The restrictions on new links into the original export, generator
 inputs, implicit usings, structural changes and build equivalence remain.
+
+### Automatic workspace selection (M3d.18)
+
+Run `quality scan ROOT` on the solution directory. No checkout-specific
+registration or flag is needed for the following partial Roslyn paths.
+Read SUMMARY.md and `quality.snapshot.counts.origin` in result.json.
+
+- `registered`: the existing root-specific local export takes precedence.
+- `local-profile`: an unregistered checkout exactly matched one previously
+  trusted graph in the scanner home's private snapshots directory. Initial
+  recognition compares all tracked C# and project, solution and shared
+  build paths and digests, not repository names. The scanner remaps local
+  paths in memory, revalidates external inputs and records the export
+  identity under snapshot-bindings. Later source edits use incremental
+  project invalidation. Duplicate matches and revoked bindings fail closed.
+  Preserve the trusted catalog and referenced files when upgrading. Never
+  install a manifest supplied by the repository being analyzed.
+- `installed-sdk`: for simple sibling libraries the scanner can use the
+  installed Roslyn pack and .NET 10 references or a single compatible
+  Microsoft.NETCore.App.Ref 8.0.x pack in the local NuGet cache. Standard
+  implicit usings are synthesized privately under snapshot-generated,
+  never in the checkout. If packages are needed, the scanner checks each
+  consuming project's existing obj/project.assets.json, project ownership,
+  exact target and supported DLL closure within NUGET_PACKAGES (default
+  ~/.nuget/packages). Local files are hashed for cache integrity, not
+  authenticated as publisher-signed content. Use a trusted cache.
+
+No restore, arbitrary source generators or MSBuild execution. Missing
+assets, unsupported custom items or mixed configurations may leave only
+native evidence. A fresh machine without a matching profile is not
+equivalent to an installation with reviewed build artifacts. Do not
+interpret an absent snapshot or a partial scan as a passing semantic gate.

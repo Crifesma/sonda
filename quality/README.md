@@ -220,3 +220,8 @@ NuGet compile assets. No implicit restore or network access.
 [Mixed .NET 8 and 10 references](compat/csharp14/README.md#mixed-net-8-and-10-references-m3d17)
 can recover missing project edges between trusted outputs. New simple
 libraries select the framework and NuGet compile assets per target.
+
+[Automatic workspace selection](compat/csharp14/README.md#automatic-workspace-selection-m3d18)
+recognizes an exact local checkout from a previously trusted graph, or
+uses installed SDK references and supported existing NuGet restore files
+for simple libraries. Check the reported origin; no online restore occurs.

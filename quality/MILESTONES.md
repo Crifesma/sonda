@@ -441,3 +441,20 @@ was rejected. Unchanged median 366 -> 354 ms. Synthetic 256 edits
 720.195 -> 730.125 ms missed strict timing despite improvements on
 the other medians. Sampled memory is not a hard cap. M3d.9 remains open
 for evaluated inputs, arbitrary structural changes and generated code.
+
+### HU-SONDA-004 / M3d.18 — automatic checkout recognition
+
+[Standard solution scans](compat/csharp14/README.md#automatic-workspace-selection-m3d18)
+can recognize a new checkout by exact tracked content against one prior
+trusted local graph. They revalidate inputs, record a private binding and
+report provenance. Simple SDK libraries also support standard implicit
+usings and compatible existing restore assets without a prior profile.
+
+An unregistered mixed-target checkout matched all 1147 warnings and
+16231 relations with the migrated catalog. An empty catalog on that same
+checkout (no local restore assets) produced native findings only. This is
+not general cold-machine bootstrap. New source probe rebuilt one project
+in 1543 ms / 188.39 MiB. Unchanged median improved from 351 to 320 ms
+after overlapping verification. Synthetic timing was mixed; retain
+strict performance and M3d.9 as open until cold bootstrap, generator
+coverage and evaluated build parity are established. RSS is sampled.

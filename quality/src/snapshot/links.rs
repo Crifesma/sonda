@@ -98,11 +98,14 @@ pub(super) fn bind(m: &mut Manifest, links: &[(Framework, Links)]) -> Option<()>
         }
         upstream[i] = parents;
         packages.extend(links[i].1.packages.iter().cloned());
-        refs.extend(nuget::resolve(
-            m,
-            &packages.into_iter().collect::<Vec<_>>(),
-            links[i].0.name(),
-        )?);
+        let packages = packages.into_iter().collect::<Vec<_>>();
+        let tfm = links[i].0.name();
+        let assets = if offset == 0 {
+            super::restore::local(m, i, &packages, tfm)?
+        } else {
+            nuget::resolve(m, &packages, tfm)?
+        };
+        refs.extend(assets);
         let mut seen = BTreeSet::new();
         refs.retain(|p| seen.insert(p.clone()));
         if !distinct(&refs) {

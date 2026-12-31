@@ -83,7 +83,7 @@ impl Closure {
 
 type Resolved = BTreeMap<String, BTreeSet<PathBuf>>;
 
-fn collect(
+pub(super) fn collect(
     doc: &Value,
     tfm: &str,
     requested: &BTreeSet<String>,

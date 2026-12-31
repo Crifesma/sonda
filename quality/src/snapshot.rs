@@ -1,9 +1,11 @@
 //! Trusted, local compiler inputs. Never discover commands in the repository.
 //! This is additional evidence, not an evaluated build or a passing semantic gate.
+mod automatic;
 mod dependencies;
 mod discovery;
 mod links;
 mod nuget;
+mod restore;
 mod sdk;
 mod targets;
 use crate::{graph::hex_digest, private_dir, supervisor};
@@ -71,11 +73,15 @@ fn verify_fixed(files: &[(&PathBuf, &String)]) -> Result<()> {
     if files.is_empty() {
         return Ok(());
     }
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cursor = AtomicUsize::new(0);
     std::thread::scope(|scope| {
         let mut checks = Vec::new();
-        for chunk in files.chunks(files.len().div_ceil(3).max(32)) {
-            checks.push(scope.spawn(move || -> Result<()> {
-                for &(file, expected) in chunk {
+        for _ in 0..files.len().div_ceil(32).min(3) {
+            checks.push(scope.spawn(|| -> Result<()> {
+                while let Some(&(file, expected)) =
+                    files.get(cursor.fetch_add(1, Ordering::Relaxed))
+                {
                     ensure!(hash(file)? == *expected, "Entrada fija modificada");
                 }
                 Ok(())
@@ -145,6 +151,8 @@ impl Manifest {
 pub(crate) struct Summary {
     #[serde(default)]
     inferred_references: usize,
+    #[serde(default)]
+    origin: String,
     projects: usize,
     trees: usize,
     errors: usize,
@@ -307,30 +315,36 @@ fn cached(dir: &Path) -> Result<(Summary, [String; 2])> {
     Ok((summary, expected))
 }
 
-fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Option<Summary>> {
-    ensure!(
-        path.symlink_metadata()?.is_file() && path.metadata()?.len() <= MAX_BYTES,
-        "Manifiesto no válido"
-    );
-    let bytes = fs::read(path)?;
-    let mut manifest: Manifest = serde_json::from_slice(&bytes)?;
-    let key = supervisor::snapshot_key(home, &hex_digest(&bytes))?;
-    drop(bytes);
-    ensure!(manifest.root == root, "Raíz no válida");
-    let now = discovery::scan(root)?;
-    let before = discovery::baseline(&manifest);
+fn load(
+    home: &Path,
+    root: &Path,
+    run: &Path,
+    now: discovery::Files,
+    mut selected: automatic::Selection,
+) -> Result<Option<Summary>> {
+    let manifest = &mut selected.manifest;
+    let before = discovery::baseline(manifest);
     if manifest.outputs.is_some()
-        && (!sdk::discover(home, &mut manifest, &before, &now)?
-            || !discovery::reconcile(&mut manifest, &before, &now)?)
+        && (!sdk::discover(home, manifest, &before, &now)?
+            || !discovery::reconcile(manifest, &before, &now)?)
     {
         discovery::record(home, run, root, &before, &now, true)?;
         return Ok(None);
     }
-    let changes = manifest.verify(root, &now)?;
+    // Overlap engine and input integrity checks, not Roslyn workers.
+    let (key, changes) = std::thread::scope(|scope| -> Result<_> {
+        let engine = scope.spawn(|| selected.key(home, false));
+        let changes = selected.manifest.verify(root, &now)?;
+        let key = engine
+            .join()
+            .map_err(|_| anyhow::anyhow!("Error verificando Roslyn"))??;
+        Ok((key, changes))
+    })?;
+    let manifest = &mut selected.manifest;
     let cache = home.join("snapshot-cache");
     private_dir(&cache)?;
-    let mut plan = dependencies::Plan::new(&mut manifest, &changes, &key)?;
-    plan.execute(home, &cache, &manifest)?;
+    let mut plan = dependencies::Plan::new(manifest, &changes, &key)?;
+    plan.execute(home, &cache, manifest)?;
     if plan.has_misses() {
         ensure!(
             manifest.verify(root, &discovery::scan(root)?)? == changes,
@@ -338,11 +352,13 @@ fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Option<Summ
         );
     }
     ensure!(
-        supervisor::snapshot_key(home, &hash(path)?)? == key,
+        selected.key(home, true)? == key,
         "Manifiesto o motor modificado"
     );
     let mut summary = plan.publish(run)?;
-    summary.inputs = manifest.files;
+    selected.remember(home)?;
+    summary.origin = selected.origin.into();
+    summary.inputs = selected.manifest.files;
     summary.inputs.extend(changes);
     discovery::record(home, run, root, &before, &now, false)?;
     Ok(Some(summary))
@@ -354,12 +370,11 @@ pub(crate) fn catalog_path(home: &Path, root: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn run(home: &Path, root: &Path, dir: &Path) -> Result<Option<Summary>> {
-    let path = catalog_path(home, root)?;
-    if !path.try_exists()? {
+    let now = discovery::scan(root)?;
+    let Some(selected) = automatic::select(home, root, &now)? else {
         return Ok(None);
-    }
-    ensure!(!home.join("snapshots").is_symlink(), "Catálogo no válido");
-    load(home, root, dir, &path)
+    };
+    load(home, root, dir, now, selected)
 }
 
 impl Summary {
@@ -384,6 +399,15 @@ impl Summary {
                 file["sha256"].as_str() == Some(expected.as_str()),
                 "Cambió el origen entre motores"
             );
+        }
+        match self.origin.as_str() {
+            "local-profile" => md.push_str(
+                "\nEntradas de compilación: perfil local reconocido por contenido y verificado.\n",
+            ),
+            "installed-sdk" => {
+                md.push_str("\nEntradas de compilación: SDK instalado, sin exportación previa.\n")
+            }
+            _ => (),
         }
         if self.inferred_references > 0 {
             md.push_str(&format!(
