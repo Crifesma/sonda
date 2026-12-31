@@ -88,3 +88,20 @@ React, 7 Vue) are not equivalent to mapped labels. All 766 React
 observations were on test paths; review hook context before enforcing.
 Cold/warm stable reports and graph edges equal, 1358/1358 web files
 reused, no skipped files. No source or scanner credentials checked in.
+
+## M3i.6 — pooled regression
+
+Sum coordinate counts across projects before dividing. Unmapped
+predictions and reference rules are excluded, not treated as successes.
+The 1531 mapped reference occurrences are fixed across both releases.
+
+| Four exports | Matched | Extra | Missed | Relative precision | Relative recall |
+|---|---:|---:|---:|---:|---:|
+| M3h | 824 | 1596 | 707 | 34.05% | 53.82% |
+| M3i | 844 | 340 | 687 | 71.28% | 55.13% |
+
+The independent exports add 1365 mapped occurrences, so do not contrast
+this pooled recall with the 166-label two-project score. S4325 accounts
+for 448/687 remaining misses. Additional locations are not automatically
+false positives. Fixture changes informed development; do not use these
+figures as out-of-sample accuracy estimates.

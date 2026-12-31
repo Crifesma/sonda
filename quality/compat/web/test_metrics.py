@@ -2,7 +2,7 @@
 
 import unittest
 
-from metrics import compare_issues, score_report
+from metrics import aggregate, compare_issues, score_report
 
 
 RULE = "rule/a"
@@ -109,6 +109,17 @@ class CompareIssuesTests(unittest.TestCase):
         self.assertEqual(result[NESTING]["tp"], 1)
         self.assertEqual(result[NESTING]["fp"], 1)
         self.assertEqual(result["js/replace-all"]["fn"], 1)
+
+    def test_pooled_coordinates_are_weighted_and_ignore_unmapped_labels(self):
+        report = {"issues": [issue(APP, NESTING, 1), issue(APP, NESTING, 2),
+                             issue(APP, NESTING, 2), issue(APP, VENDOR_A, 3)],
+                  "quality": {"web": {"findings": []}}}
+        labels = [issue(APP, "typescript:S2004", line) for line in (1, 2)]
+        labels.extend([issue(APP, SONAR_ASSERTION, 4), issue(APP, VENDOR_B, 3)])
+        result = score_report(report, labels)["aggregate"]
+        self.assertEqual(result, {"tp": 2, "fp": 1, "fn": 1, "precision": 2/3, "recall": 2/3})
+        self.assertIsNone(aggregate([])["precision"])
+        self.assertIsNone(aggregate([])["recall"])
 
     def test_malformed_issue_is_rejected(self):
         with self.assertRaises(ValueError):

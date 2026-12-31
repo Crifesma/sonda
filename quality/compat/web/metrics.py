@@ -122,14 +122,23 @@ def compare_issues(
         reference_total = reference_by_rule[rule]
         false_positives = predicted_total - true_positives
         false_negatives = reference_total - true_positives
-        results[rule] = {
-            "tp": true_positives,
-            "fp": false_positives,
-            "fn": false_negatives,
-            "precision": _ratio(true_positives, true_positives + false_positives),
-            "recall": _ratio(true_positives, true_positives + false_negatives),
-        }
+        results[rule] = _metrics(true_positives, false_positives, false_negatives)
     return results
+
+
+def _metrics(tp, fp, fn):
+    return {"tp": tp, "fp": fp, "fn": fn,
+            "precision": _ratio(tp, tp + fp), "recall": _ratio(tp, tp + fn)}
+
+
+def aggregate(rows):
+    """Pool matched and unmatched occurrences, never average rule ratios."""
+    matched = extra = missed = 0
+    for row in rows:
+        matched += row["tp"]
+        extra += row["fp"]
+        missed += row["fn"]
+    return _metrics(matched, extra, missed)
 
 
 def score_report(report, labels):
@@ -139,10 +148,12 @@ def score_report(report, labels):
     predicted = [item for item in predictions if item["rule"] in supported]
     reference = [item for item in labels if item["rule"].startswith("typescript:")
                  and item["rule"] in _RULE_CANONICAL]
+    compared = compare_issues(predicted, reference)
     return {
         "unmapped_predictions": dict(Counter(item["rule"] for item in predictions
                                               if item["rule"] not in supported)),
         "unmapped_reference": dict(Counter(item["rule"] for item in labels
                                             if item["rule"] not in _RULE_CANONICAL)),
-        "compared": compare_issues(predicted, reference),
+        "compared": compared,
+        "aggregate": aggregate(compared.values()),
     }

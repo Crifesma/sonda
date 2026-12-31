@@ -815,3 +815,24 @@ Global test evidence resolved the additional React nesting gap without
 excluding test files. All 15 nesting labels matched across four exports.
 Native 1359 passed, one ignored timing test. Independent fixture gate red;
 do not equate the clean fork with benchmark quality or analyzer parity.
+
+### M3i.6 — pooled scoring and installed-release regression
+
+[Four-export scorecard](compat/web/scorecard.md#m3i6--pooled-regression).
+Compare mapped coordinate totals, never average per-rule precision.
+1531 reference occurrences, 824 → 844 matches, 1596 → 340 extra.
+S4325 remains partial (1/449). No full compiler dependency.
+
+Six order-balanced rounds of installed M3h vs M3i on the same repeated
+593-file UI. Median milliseconds cold 5090.20 → 5072.45, warm 533.00 →
+533.95, edit 862.35 → 861.05, full edited 5380.65 → 5348.00, restore
+853.00 → 851.15. Peak sampled including harness across both 151.75 MiB.
+All cache/graph comparisons passed. Within observed variation, not a claim
+of universal acceleration. First three rounds alone: 5079.5 → 5090.4 cold,
+524.9 → 536.6 warm; extended with reversed order to balance the series.
+
+Installed macOS ARM64 preview, three fresh .NET homes with offline packages
+followed by unchanged replays. Cold 34.335/33.857/33.790 s, sampled peak
+251.72 MiB; warm 440/388/381 ms, peak 145.59 MiB. All six preserved native
+results and normalized ordered diagnostics/graph. Target gate still red.
+These observations are not a hard cap or a distribution certification.
