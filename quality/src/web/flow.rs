@@ -1,4 +1,4 @@
-//! Short, local proofs only. Do not cross function boundaries or calls.
+//! Short local proofs. Only immutable bindings survive intervening calls.
 use super::react::node_text;
 use tree_sitter::Node;
 
@@ -7,6 +7,9 @@ pub(super) fn redundant(node: Node<'_>, text: &str, shadowed: bool) -> bool {
         return false;
     };
     let name = node_text(subject, text);
+    if node.kind() == "non_null_expression" && immutable_guard(node, name, text) == Some(true) {
+        return true;
+    }
     let Some(branch) = branch_for(node) else {
         return false;
     };
@@ -41,6 +44,81 @@ pub(super) fn redundant(node: Node<'_>, text: &str, shadowed: bool) -> bool {
         && node_text(member, text) == target_name
         && (super::assertions::primitive(member, text).is_some()
             || type_parameter(branch, target_name, text))
+}
+
+// Bound work per assertion. Stay within a single statement list, even
+// when the assertion is buried inside several call arguments.
+fn immutable_guard(mut node: Node<'_>, name: &str, text: &str) -> Option<bool> {
+    for _ in 0..16 {
+        let parent = node.parent()?;
+        match parent.kind() {
+            "statement_block" => return prior_guard(node, name, text),
+            "arguments"
+            | "call_expression"
+            | "member_expression"
+            | "return_statement"
+            | "expression_statement"
+            | "parenthesized_expression"
+            | "await_expression"
+            | "variable_declarator"
+            | "lexical_declaration" => node = parent,
+            _ => return None,
+        }
+    }
+    None
+}
+
+fn prior_guard(mut stmt: Node<'_>, name: &str, text: &str) -> Option<bool> {
+    let mut narrowed = false;
+    for _ in 0..24 {
+        stmt = stmt.prev_named_sibling()?;
+        if stmt.has_error() {
+            return None;
+        }
+        if narrowed && const_binding(stmt, name, text) == Some(true) {
+            return Some(true);
+        }
+        narrowed |= exits_when_falsy(stmt, name, text) == Some(true);
+    }
+    None
+}
+
+fn const_binding(stmt: Node<'_>, name: &str, text: &str) -> Option<bool> {
+    if stmt.kind() != "lexical_declaration" || stmt.child(0)?.kind() != "const" {
+        return None;
+    }
+    let decl = stmt.named_child(0)?;
+    decl.child_by_field_name("value")?;
+    let binding = decl.child_by_field_name("name")?;
+    let matches = |n: Node<'_>| n.kind() == "identifier" && node_text(n, text) == name;
+    let mut cursor = binding.walk();
+    Some(
+        matches(binding)
+            || (binding.kind() == "array_pattern"
+                && binding.named_children(&mut cursor).take(32).any(matches)),
+    )
+}
+
+fn exits_when_falsy(stmt: Node<'_>, name: &str, text: &str) -> Option<bool> {
+    let condition = stmt.child_by_field_name("condition")?.named_child(0)?;
+    if stmt.kind() != "if_statement"
+        || condition.kind() != "unary_expression"
+        || condition.child_by_field_name("operator")?.kind() != "!"
+    {
+        return None;
+    }
+    let arg = condition.child_by_field_name("argument")?;
+    if arg.kind() != "identifier" || node_text(arg, text) != name {
+        return None;
+    }
+    let mut body = stmt.child_by_field_name("consequence")?;
+    if body.kind() == "statement_block" {
+        body = body.named_child(body.named_child_count().checked_sub(1)?)?;
+    }
+    Some(matches!(
+        body.kind(),
+        "return_statement" | "throw_statement"
+    ))
 }
 
 // A direct return or sole argument to an identifier call. No other
@@ -170,4 +248,24 @@ fn shadowed_undefined_is_not_a_guard() {
         &mut out,
     );
     assert!(out.is_empty());
+}
+
+#[test]
+fn immutable_flow_requires_a_dominating_exit() {
+    let mut out = Vec::new();
+    super::react::types_only(
+        "probe.ts",
+        r#"function a(){const [x,y]=pair();if(!x){warn();return null;}if(y) log();return wrap(use(x!));}
+function b(){const x=get();if(!x) throw Error();use(x!);}
+function c(){let x=get();if(!x)return; x=null;use(x!);}
+function d(){const x=get();if(!x){if(flag)return;}use(x!);}
+function e(){const x=get();if(!x)return; run((x)=>use(x!));}
+function f(){const x=get();if(!x)return; {const x=get(); use(x!);}}
+function g(){const x=get();if(!other)return;use(x!);}
+function h(){const x=get();if(+x)return;use(x!);}
+function i(){const x=get();if(!x.value)return;use(x!);}
+"#,
+        &mut out,
+    );
+    assert_eq!(out.iter().map(|f| f.line).collect::<Vec<_>>(), [1, 2]);
 }

@@ -117,3 +117,15 @@ Supplemental React hook contexts are outside that mapping: React Hook Form
 lost 758 coordinates and gained four; Zustand lost two. These changes do
 not establish a false-positive rate. The installed replay preserved native
 findings, gate, hotspots and all 4309 graph edges relative to M3j.2.
+
+### M3k.1 immutable guard replay
+
+Using the M3j inventory and frozen Sonar coordinates, the installed CLI
+matched 845, with 340 extra and 686 missed (71.31% relative precision,
+55.19% relative recall). Only one supplemental coordinate changed:
+Element Plus, packages/components/slot/src/only-child.tsx:41, S4325.
+The destructured constant is truthy on fallthrough after an early return.
+All native findings and 4309 graph edges were unchanged. Of 449 S4325
+labels, two match. Outstanding postfix cases: 103 binding, 95 call and
+64 member/expression. Do not assume DOM queries or callbacks always
+produce non-null values, or infer loose mode from missing configuration.

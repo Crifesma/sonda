@@ -927,3 +927,19 @@ prepopulated packs and offline dependencies): cold 32.863 / 32.339 /
 834 C#, 3065 issues, five report warnings, target gate failed as expected)
 and ordered semantic diagnostics and 16231 edges after generated filename
 normalization. No private source published.
+
+### M3k.1 — immutable TypeScript narrowing
+
+A negative truthiness check with an unconditional return or throw narrows
+a preceding local const (including a direct tuple element) for subsequent
+uses in the same block. Limit traversal to 16 ancestors, 24 preceding
+statements and 32 tuple slots. Do not cross callbacks or infer stability
+for mutable variables. Reuse existing flow source fingerprinting; installed
+CLI verified cold, warm, guard removal and restoration. One new match,
+none lost in the [four-export replay](compat/web/scorecard.md#m3k1-immutable-guard-replay).
+
+Six alternating installed trials on the 593-file web fixture, M3j to
+M3k.1 median ms: cold 4929.45 → 4939.95, unchanged 520.2 → 527.3,
+edit 843.25 → 828.90, full edit 5230.4 → 5239.5, restore 840.95 → 831.70.
+Peak sampled across both versions with harness 151.28 MiB. Small mixed
+differences, not proof of zero overhead. No .NET timing claim.
