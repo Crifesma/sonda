@@ -738,3 +738,21 @@ the actual source inventory, not only the native omissions in dotnet.json.
 A path absent from native analysis may still be present in Roslyn. A
 matched NuGet directory, zero per-tree errors or equal ordered graph
 streams alone cannot establish equivalence with a real build.
+
+### Roslyn reference residency (M3d.23)
+
+Install the updated worker in a fresh private home using the existing
+procedure. Scans still use the same CLI and local trust checks. The PE
+reader retains lazy access and a read-only file handle per assembly,
+without a second managed stream buffer (FileStream bufferSize 1).
+No assembly or tree is removed. The worker digest participates in the
+snapshot identity, so expect a semantic rebuild when upgrading.
+
+Run check_snapshot.py with QUALITY_BIN and QUALITY_HOME configured
+as above. It tests cold/warm diagnostics, changes a disposable copy of
+a reference assembly, requires rejection, restores it and checks the
+ordered diagnostic and graph bytes. Never change the SDK reference itself.
+
+The 256 MiB budget applies to sampled aggregate process-tree RSS on
+the local acceptance fixture. It is not an operating-system limit or a
+guarantee for other projects. The 230 MiB stretch goal remains open.

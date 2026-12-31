@@ -16,7 +16,7 @@ internal sealed class ResidentInputs : IDisposable
 
     internal PortableExecutableReference Open(string path)
     {
-        var stream = File.OpenRead(path);
+        var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 1);
         try
         {
             var module = ModuleMetadata.CreateFromStream(stream, PEStreamOptions.Default);

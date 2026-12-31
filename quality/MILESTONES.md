@@ -532,3 +532,21 @@ repository C# paths. No missing declared project edge was demonstrated.
 This is not evaluated build evidence; M3d.9 remains open. Next: profile
 Roslyn live memory during the largest batches and metadata emission;
 compare against trusted build inputs when available.
+
+### HU-SONDA-004 / M3d.23 — Roslyn reference residency
+
+[Worker change and regression](compat/csharp14/README.md#roslyn-reference-residency-m3d23):
+keep lazy assembly reads without duplicate stream buffering. A warm cache
+must reject altered reference bytes. Keep fixed ordered batches: a
+byte-weighted split saved less than 1 MiB in the probe relative to
+unbuffered fixed batches and showed no speed benefit. Metadata emission
+still processes the complete compilation. Prefetch crossed the test stop.
+
+Fresh homes: 32.179, 32.845, 32.534 s, peaks 252.73, 251.78, 251.77 MiB.
+Unchanged: 330–448 ms, median 342 ms. Exact native and ordered stream
+parity with M3d.22. No material end-to-end memory improvement; peaks
+also occurred before offline restore. Keep **256 MiB** as the measured
+fixture budget, **230 MiB** as a non-blocking stretch goal. No claim of
+MSBuild equivalence or closure of M3d.9. Next M3 focus: web baseline
+(JS/TS, JSX/TSX, HTML and styles), then React and Vue positive/negative
+controls and graph checks. Keep the .NET regression suite in place.

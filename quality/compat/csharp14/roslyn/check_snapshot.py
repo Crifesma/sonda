@@ -17,15 +17,13 @@ def scan(root, expected):
     return None
 
 
-def manifest(root, home):
+def manifest(root, reference):
     project = root / "Sample.csproj"
     project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
                        '<TargetFramework>net8.0</TargetFramework></PropertyGroup></Project>')
     (root / "Sample.slnx").write_text('<Solution><Project Path="Sample.csproj"/></Solution>')
     source = root / "Example.cs"
     source.write_text("class Example { int F() => Missing(); }")
-    runtime = json.loads((home / "roslyn/runtime.json").read_bytes())
-    reference = Path(runtime["reference"]).resolve() / "System.Runtime.dll"
     inputs = [*root.iterdir(), reference]
     project_data = {
         "Name": "Sample", "Folder": str(root), "Language": "12", "Exe": False,
@@ -43,8 +41,14 @@ def verify():
     folder = home / "snapshots"
     folder.mkdir(exist_ok=True, mode=0o700)
     with tempfile.TemporaryDirectory() as temp:
-        root = Path(temp).resolve()
-        data = manifest(root, home)
+        scratch = Path(temp).resolve()
+        root = scratch / "project"
+        root.mkdir()
+        runtime = json.loads((home / "roslyn/runtime.json").read_bytes())
+        reference = scratch / "System.Runtime.dll"
+        original = (Path(runtime["reference"]) / reference.name).read_bytes()
+        reference.write_bytes(original)
+        data = manifest(root, reference)
         path = folder / (hashlib.sha256(str(root).encode()).hexdigest() + ".json")
         with path.open("x") as handle:
             json.dump(data, handle)
@@ -56,6 +60,14 @@ def verify():
                 assert info["counts"]["errors"] == 1
                 assert "CS0103" in (result / info["diagnostics"]).read_text()
                 assert (result / info["graph"]).is_file()
+            # A warm cache must not hide a changed assembly. Touch only our copy.
+            reference.write_bytes(original[:-1])
+            scan(root, 2)
+            reference.write_bytes(original)
+            restored = scan(root, 3)
+            for stream in ("diagnostics", "graph"):
+                name = info[stream]
+                assert (restored / name).read_bytes() == (result / name).read_bytes()
             (root / "Example.cs").write_text("class Example {}")
             scan(root, 2)
         finally:
