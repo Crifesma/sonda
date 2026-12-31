@@ -9,6 +9,8 @@ from pathlib import Path
 from check_dependencies import fixture
 from check_snapshot import scan
 
+RESULT_FILE = "result.json"
+
 
 def catalog_path(root, home):
     key = hashlib.sha256(str(root).encode()).hexdigest()
@@ -21,7 +23,7 @@ def install(root, home, manifest):
 
 def analyze(root, expected_rebuilt):
     report = scan(root, 3)
-    result = json.loads((report / "result.json").read_bytes())
+    result = json.loads((report / RESULT_FILE).read_bytes())
     info = result["quality"]["snapshot"]
     assert not info["complete"]
     assert info["counts"]["rebuilt"] == expected_rebuilt
@@ -67,7 +69,7 @@ def verify():
         install(root, home, manifest)
         try:
             base_report, base_diagnostics, base_graph = analyze(root, [0, 1, 2, 3, 4])
-            base_counts = json.loads((base_report / "result.json").read_bytes())["quality"]["snapshot"]["counts"]
+            base_counts = json.loads((base_report / RESULT_FILE).read_bytes())["quality"]["snapshot"]["counts"]
             assert source_edits(root, other) == (base_diagnostics, base_graph)
             new_project.mkdir()
             (new_project / "NewProject.csproj").write_text(
@@ -77,7 +79,7 @@ def verify():
             )
             (new_project / "NewProject.cs").write_text("public class NewProject {}", encoding="utf8")
             report = scan(root, 3)
-            result = json.loads((report / "result.json").read_bytes())
+            result = json.loads((report / RESULT_FILE).read_bytes())
             assert "snapshot" not in result["quality"]
             assert (report / "changes.json").is_file()
             shutil.rmtree(new_project)
@@ -88,7 +90,7 @@ def verify():
                 scratch_file.parent.mkdir(parents=True, exist_ok=True)
                 scratch_file.write_text("public class Generated {}", encoding="utf8")
             report, diagnostics, graph = analyze(root, [])
-            counts = json.loads((report / "result.json").read_bytes())["quality"]["snapshot"]["counts"]
+            counts = json.loads((report / RESULT_FILE).read_bytes())["quality"]["snapshot"]["counts"]
             assert counts["trees"] == base_counts["trees"]
             assert all(str(path.relative_to(root)).encode() not in diagnostics + graph for path in scratch)
         finally:
