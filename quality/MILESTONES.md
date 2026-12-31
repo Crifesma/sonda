@@ -624,3 +624,18 @@ three independent applications. Local scan, no re-upload of old revisions.
 Shared lines are not rule equivalence. First revision: 56 S4325 findings
 alone; literal type checks do not detect redundant type assertions.
 Pinia remains Sonda-only. A second independent paired application is open.
+
+### M3f.5 — bounded parallel web graph collection
+Two partitions for web-only graphs with >=128 files, each <=256 KiB,
+when multiple CPUs are available. Serial fallback, deterministic merge.
+Mac arm64 release, three runs each, medians in ms vs d299ee9d:
+
+| Fixture | Cold | Warm | Edit | Fresh edited | Peak sampled RSS incl. harness |
+|---|---:|---:|---:|---:|---:|
+| Serial | 5663.0 | 1051.6 | 1331.9 | 5954.1 | 157.06 MiB |
+| Two partitions | 5520.4 | 879.7 | 1117.1 | 5821.8 | 158.08 MiB |
+
+Eight copies of web/src plus root main.tsx, React + Vue + graph:
+585 native files, 593 web, 592 reused after edit. Same-path stable
+cross-build parity including 1680 issues, 32 hotspots and 624 edges.
+Synthetic scale proxy, not an independent app, peak guarantee or SLA.

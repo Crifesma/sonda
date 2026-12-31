@@ -93,13 +93,57 @@ pub fn build(root: &Path, report: &serde_json::Value, db: &Path) -> Result<usize
         .map(|f| f.path.clone())
         .collect::<HashSet<_>>();
 
-    for source in &sources {
-        collect_source(source, &source_paths, &mut data)?;
-    }
+    collect_batch(&sources, &source_paths, &mut data)?;
     resolve_base_edges(&mut data);
     api::connect(&sources, &mut data)?;
     links::connect(&mut data);
     publish_graph(db, &sources, &data)
+}
+
+// Do not parallelize the C# pipeline or large individual parse trees.
+fn collect_batch(sources: &[Source], paths: &HashSet<String>, data: &mut GraphBuild) -> Result<()> {
+    if sources.len() < 128
+        || sources
+            .iter()
+            .any(|s| s.language == SourceLanguage::CSharp || s.text.len() > 256 * 1024)
+        || std::thread::available_parallelism().map_or(true, |n| n.get() < 2)
+    {
+        return collect_part(sources, paths, data);
+    }
+    let (left, right) = sources.split_at(sources.len() / 2);
+    let other = std::thread::scope(|scope| -> Result<GraphBuild> {
+        let worker = std::thread::Builder::new().spawn_scoped(scope, || {
+            let mut part = GraphBuild::default();
+            collect_part(right, paths, &mut part)?;
+            Ok::<_, anyhow::Error>(part)
+        });
+        let Ok(worker) = worker else {
+            collect_part(sources, paths, data)?;
+            return Ok(GraphBuild::default());
+        };
+        collect_part(left, paths, data)?;
+        worker
+            .join()
+            .map_err(|_| anyhow::anyhow!("Error de análisis web"))?
+    })?;
+    data.types.extend(other.types);
+    data.dto_uses.extend(other.dto_uses);
+    data.pending_bases.extend(other.pending_bases);
+    data.edges.extend(other.edges);
+    data.unresolved += other.unresolved;
+    data.parse_errors += other.parse_errors;
+    data.dynamic_imports += other.dynamic_imports;
+    data.bindings.extend(other.bindings);
+    data.stale += other.stale;
+    data.skipped += other.skipped;
+    Ok(())
+}
+
+fn collect_part(sources: &[Source], paths: &HashSet<String>, data: &mut GraphBuild) -> Result<()> {
+    for source in sources {
+        collect_source(source, paths, data)?;
+    }
+    Ok(())
 }
 
 fn load_sources(
@@ -1319,6 +1363,29 @@ pub(crate) fn hex_bytes(digest: &[u8]) -> String {
         let _ = write!(result, "{byte:02x}");
     }
     result
+}
+
+#[test]
+fn large_web_batch_preserves_serial_edges_and_errors() -> Result<()> {
+    let sources: Vec<_> = (0..160)
+        .map(|i| Source {
+            path: format!("site/{i}.ts"),
+            hash: String::new(),
+            language: SourceLanguage::TypeScript,
+            text: format!("import {{ x }} from './{}'; import('./lazy');", i + 1),
+        })
+        .collect();
+    let paths = sources.iter().map(|s| s.path.clone()).collect();
+    let mut expected = GraphBuild::default();
+    let mut observed = GraphBuild::default();
+    collect_part(&sources, &paths, &mut expected)?;
+    collect_batch(&sources, &paths, &mut observed)?;
+    assert_eq!(observed.edges.len(), 159);
+    assert_eq!(observed.edges, expected.edges);
+    assert_eq!(observed.bindings.len(), expected.bindings.len());
+    assert_eq!(observed.dynamic_imports, expected.dynamic_imports);
+    assert_eq!(observed.unresolved, expected.unresolved);
+    Ok(())
 }
 
 #[cfg(test)]
