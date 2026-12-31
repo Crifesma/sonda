@@ -458,3 +458,15 @@ in 1543 ms / 188.39 MiB. Unchanged median improved from 351 to 320 ms
 after overlapping verification. Synthetic timing was mixed; retain
 strict performance and M3d.9 as open until cold bootstrap, generator
 coverage and evaluated build parity are established. RSS is sampled.
+
+### HU-SONDA-004 / M3d.19 — profile-free mixed solutions
+
+[Offline bootstrap](compat/csharp14/README.md#offline-bootstrap-m3d19)
+reconstructs the supported graph without a previous scanner profile, build
+outputs or restored assets. It still requires trusted installed tooling
+and a populated package cache. Clean trial: 11 projects, 849 trees including
+two generated sources, zero compiler errors, 1147 ordered warnings and
+16231 ordered edges matched after normalizing one generated filename.
+39951 ms / 251.20 MiB sampled vs 34771 ms / 253.12 MiB with a prior
+profile. Cold speed, a hard memory ceiling and full evaluated parity
+remain open. This does not close M3d.9 or change the partial gate.

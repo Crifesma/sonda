@@ -200,6 +200,23 @@ pub(super) fn select(home: &Path, root: &Path, now: &Files) -> Result<Option<Sel
         !binding(home, root)?.try_exists()?,
         "Falta el catálogo de entradas vinculadas"
     );
+    if let Some(path) = super::bootstrap::prepare(home, root, now)? {
+        let (mut manifest, digest) = read(&path)?;
+        ensure!(
+            manifest.root == root && fs::read_to_string(path.with_extension("sha256"))? == digest,
+            "Entradas locales modificadas"
+        );
+        for project in &mut manifest.projects {
+            project.membership = true;
+            project.discovered = true;
+        }
+        return Ok(Some(Selection {
+            manifest,
+            digest,
+            origin: "offline-restore",
+            source: Some(path),
+        }));
+    }
     standalone(home, root, now)
 }
 

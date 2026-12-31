@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
@@ -12,6 +14,7 @@ namespace Compatibility;
 
 internal static class Snapshot
 {
+    private const string RegexGeneratorHash = "FF328569425DE9D7D2620A70B188154FACB8EA14078D55F30E2927FD4A0B934F";
     private sealed record Input(string Name, string Folder, string Language, bool Exe, bool Nullable,
         string[] Defines, string[] NoWarn, string[] References, string[] Sources, int Start, int End, bool Metadata);
 
@@ -23,9 +26,8 @@ internal static class Snapshot
             throw new InvalidDataException("Invalid tree range");
         }
         using var inputs = new ResidentInputs();
-        var references = input.References.Select(inputs.Open).ToArray();
-        var trees = Parse(input);
-        var compilation = CSharpCompilation.Create(input.Name, trees, references, Options(input));
+        var trees = Parse(input, ParseOptions(input));
+        var compilation = Compile(input, trees, inputs);
         using var output = Console.OpenStandardOutput();
         if (input.Metadata)
         {
@@ -45,6 +47,44 @@ internal static class Snapshot
             WriteRow(output, i, graph, diagnostics);
         }
     }
+
+    internal static void GenerateRegex()
+    {
+        var input = ReadInput();
+        if (input.Metadata || input.Start != 0 || input.End != 0)
+        {
+            throw new InvalidDataException("Invalid regex generation request.");
+        }
+        var generator = LoadRegexGenerator();
+        using var inputs = new ResidentInputs();
+        var options = ParseOptions(input);
+        var compilation = Compile(input, Parse(input, options), inputs);
+        var result = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()], parseOptions: options)
+            .RunGenerators(compilation).GetRunResult();
+        if (result.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)
+            || result.Results.Any(r => r.Exception is not null))
+        {
+            throw new InvalidDataException("Regex source generation failed.");
+        }
+        using var output = Console.OpenStandardOutput();
+        JsonSerializer.Serialize(output, result.GeneratedTrees.Select(tree => tree.GetText().ToString()));
+    }
+
+    private static IIncrementalGenerator LoadRegexGenerator()
+    {
+        string folder = Path.GetDirectoryName(typeof(Snapshot).Assembly.Location);
+        var image = File.ReadAllBytes(Path.Combine(folder, "Regex.dll"));
+        if (!Convert.ToHexString(SHA256.HashData(image)).Equals(RegexGeneratorHash, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException("Unrecognized regex generator.");
+        }
+        // Load exactly the bytes checked above, not a second read of the path.
+        var type = Assembly.Load(image).GetType("System.Text.RegularExpressions.Generator.RegexGenerator", throwOnError: true);
+        return (IIncrementalGenerator)Activator.CreateInstance(type);
+    }
+
+    private static CSharpCompilation Compile(Input input, List<SyntaxTree> trees, ResidentInputs inputs) =>
+        CSharpCompilation.Create(input.Name, trees, input.References.Select(inputs.Open), Options(input));
 
     private static Input ReadInput()
     {
@@ -92,7 +132,7 @@ internal static class Snapshot
         output.WriteByte(10);
     }
 
-    private static List<SyntaxTree> Parse(Input input)
+    private static CSharpParseOptions ParseOptions(Input input)
     {
         var version = input.Language switch
         {
@@ -100,7 +140,11 @@ internal static class Snapshot
             "14" => LanguageVersion.CSharp14,
             _ => throw new InvalidDataException("Invalid language version")
         };
-        var options = new CSharpParseOptions(version, DocumentationMode.None, preprocessorSymbols: input.Defines);
+        return new CSharpParseOptions(version, DocumentationMode.None, preprocessorSymbols: input.Defines);
+    }
+
+    private static List<SyntaxTree> Parse(Input input, CSharpParseOptions options)
+    {
         var trees = new List<SyntaxTree>(input.Sources.Length);
         foreach (var path in input.Sources)
         {

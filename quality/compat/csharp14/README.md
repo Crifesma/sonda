@@ -652,8 +652,36 @@ Read SUMMARY.md and `quality.snapshot.counts.origin` in result.json.
   ~/.nuget/packages). Local files are hashed for cache integrity, not
   authenticated as publisher-signed content. Use a trusted cache.
 
-No restore, arbitrary source generators or MSBuild execution. Missing
+These earlier paths do not run MSBuild or arbitrary source generators. Missing
 assets, unsupported custom items or mixed configurations may leave only
 native evidence. A fresh machine without a matching profile is not
 equivalent to an installation with reviewed build artifacts. Do not
 interpret an absent snapshot or a partial scan as a passing semantic gate.
+
+### Offline bootstrap (M3d.19)
+
+With the trusted .NET 10 SDK worker installed, run `quality scan PATH`.
+After registered and exact local profiles, the scanner considers offline
+reconstruction for multi-project SDK solutions with package dependencies,
+missing assets and project references. The report identifies this path as
+`offline-restore`. Use a trusted local filesystem for the scanner home,
+SDK and NuGet package cache (NUGET_PACKAGES or ~/.nuget/packages), outside
+the target. Provision the complete package closure first. For .NET 8 this
+slice uses reference packs 8.0.26 and its hash-pinned regex generator;
+run install-local.sh with that cache available to include the generator.
+
+Only scanner-authored synthetic projects and solution are passed to SDK
+MSBuild Restore. They contain numeric project names, literal package IDs,
+versions, SDK kind, target and validated edges. Package sources are cleared,
+the sole source is an empty local directory and audit is disabled. No
+checkout targets, scripts or repository generators are run. Only metadata
+from restored compile assets and the installed framework is used. Generated
+inputs and hashes stay in the private scanner home under offline-inputs;
+project results and emitted reference assemblies live in snapshot-cache.
+Use a new scanner home to refresh after replacing a package in place.
+
+Absent dependencies or a failed reconstruction can stop the scan (exit 2).
+Unsupported layouts may provide only native evidence. A reconstructed
+snapshot is partial (exit 3), not proof of evaluated build equivalence.
+Run check_bootstrap.py with QUALITY_BIN and a disposable QUALITY_HOME
+containing the installed worker and native pack to exercise the offline path.

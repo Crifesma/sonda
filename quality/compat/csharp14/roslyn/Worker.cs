@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Reflection;
 using System.Text;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
@@ -29,6 +30,16 @@ internal static class Worker
         if (args is ["--snapshot"])
         {
             Snapshot.Run();
+            return;
+        }
+        if (args is ["--choose"])
+        {
+            ChooseReferences();
+            return;
+        }
+        if (args is ["--regex"])
+        {
+            Snapshot.GenerateRegex();
             return;
         }
         bool graph = args.Length == 3 && args[2] == "--graph";
@@ -77,6 +88,37 @@ internal static class Worker
                     report.diagnostics, report.rss_bytes, rebuilt, parsed, relativePaths = true,
                     edges = current.Values.SelectMany(state => state.Graph.Items) }));
         }
+    }
+
+    private static void ChooseReferences()
+    {
+        using var input = Console.OpenStandardInput();
+        var candidates = JsonSerializer.Deserialize<string[][]>(input)
+            ?? throw new InvalidDataException("Expected reference candidate groups.");
+        var selected = candidates.Select(HighestVersion).ToArray();
+        using var output = Console.OpenStandardOutput();
+        JsonSerializer.Serialize(output, selected);
+    }
+
+    private static string HighestVersion(string[] candidates)
+    {
+        Version bestVersion = null;
+        string bestPath = null;
+        foreach (var path in candidates ?? [])
+        {
+            if (path is null || !Path.IsPathFullyQualified(path))
+            {
+                throw new InvalidDataException("Expected a fully qualified reference path.");
+            }
+            var version = AssemblyName.GetAssemblyName(path).Version
+                ?? throw new InvalidDataException("Missing assembly version.");
+            if (bestVersion is null || version > bestVersion)
+            {
+                bestVersion = version;
+                bestPath = path;
+            }
+        }
+        return bestPath ?? throw new InvalidDataException("Empty reference candidate group.");
     }
 
     // The validated ProjectReference graph arrives in topological order.

@@ -162,6 +162,7 @@ impl Plan {
             let key = self.resolve(&mut project.references, id)?;
             let folder = cache.join(key);
             let refresh = self.changed.contains(&id) && self.outputs.values().any(|&n| n == id);
+            let authored = project.sources.len();
             let entry = if folder.try_exists()? {
                 let (summary, hashes) = cached(&folder)?;
                 Entry {
@@ -173,7 +174,11 @@ impl Plan {
             } else {
                 let temp = tempfile::tempdir_in(cache)?;
                 let dir = temp.path();
+                if project.discovered {
+                    super::bootstrap::generate(home, dir, &mut project)?;
+                }
                 let mut summary = evaluate(home, dir, &m.root, id, &project)?;
+                summary.generated = project.sources.len() - authored;
                 if refresh {
                     let reply = batch(home, dir, &project, 0, 0)?;
                     fs::rename(reply, dir.join(API))?;
@@ -194,7 +199,7 @@ impl Plan {
             };
             ensure!(
                 entry.summary.metadata.is_some() == refresh
-                    && entry.summary.trees == project.sources.len(),
+                    && entry.summary.trees.checked_sub(entry.summary.generated) == Some(authored),
                 "Caché incompatible"
             );
             self.entries.insert(id, entry);
@@ -236,6 +241,7 @@ impl Plan {
             io::copy(&mut File::open(entry.path().join(GRAPH))?, &mut graph)?;
             total.projects += 1;
             total.trees += entry.summary.trees;
+            total.generated += entry.summary.generated;
             total.errors += entry.summary.errors;
             total.warnings += entry.summary.warnings;
             total.edges += entry.summary.edges;

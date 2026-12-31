@@ -215,7 +215,7 @@ pinned. Other configurations still require an updated export.
 
 [Offline project and package references](compat/csharp14/README.md#offline-reference-binding-m3d16)
 extend that exception to links between new libraries and exact, pinned
-NuGet compile assets. No implicit restore or network access.
+NuGet compile assets. No network access; see offline bootstrap below.
 
 [Mixed .NET 8 and 10 references](compat/csharp14/README.md#mixed-net-8-and-10-references-m3d17)
 can recover missing project edges between trusted outputs. New simple
@@ -225,3 +225,8 @@ libraries select the framework and NuGet compile assets per target.
 recognizes an exact local checkout from a previously trusted graph, or
 uses installed SDK references and supported existing NuGet restore files
 for simple libraries. Check the reported origin; no online restore occurs.
+
+For supported mixed solutions missing assets, the default scan can also
+[rebuild inputs without a profile](compat/csharp14/README.md#offline-bootstrap-m3d19).
+This runs SDK restore on private synthetic projects only, using a trusted
+local package cache. It does not build the checkout or contact feeds.

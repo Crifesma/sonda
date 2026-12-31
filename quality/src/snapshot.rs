@@ -1,7 +1,9 @@
 //! Trusted, local compiler inputs. Never discover commands in the repository.
 //! This is additional evidence, not an evaluated build or a passing semantic gate.
 mod automatic;
+mod bootstrap;
 mod dependencies;
+mod descriptor;
 mod discovery;
 mod links;
 mod nuget;
@@ -27,7 +29,7 @@ const DIAGNOSTICS: &str = "snapshot-diagnostics.ndjson";
 const GRAPH: &str = "snapshot-graph.ndjson";
 const MAX_BYTES: u64 = 64 * 1024 * 1024;
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Manifest {
     root: PathBuf,
@@ -155,6 +157,8 @@ pub(crate) struct Summary {
     origin: String,
     projects: usize,
     trees: usize,
+    #[serde(default)]
+    generated: usize,
     errors: usize,
     warnings: usize,
     edges: usize,
@@ -236,7 +240,7 @@ fn write_item(out: &mut impl Write, item: &Value, id: usize, file: &str) -> Resu
 
 fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Result<PathBuf> {
     let input = dir.join("request");
-    let output = dir.join("reply");
+
     #[derive(Serialize)]
     #[serde(rename_all = "PascalCase")]
     struct Request<'a> {
@@ -258,11 +262,21 @@ fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Resu
     )?;
     file.flush()?;
     drop(file);
-    let mut child = supervisor::snapshot_command(home)?
+    invoke(home, dir, if end == 0 { "metadata" } else { "--snapshot" })
+}
+
+fn invoke(home: &Path, dir: &Path, mode: &str) -> Result<PathBuf> {
+    let input = dir.join("request");
+    let output = dir.join("reply");
+    let mut child = supervisor::snapshot_command(home, mode)?
         .stdin(File::open(&input)?)
         .stdout(File::create(&output)?)
         .stderr(Stdio::null())
         .spawn()?;
+    wait(&mut child, output)
+}
+
+fn wait(child: &mut std::process::Child, output: PathBuf) -> Result<PathBuf> {
     let clock = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
@@ -401,6 +415,7 @@ impl Summary {
             );
         }
         match self.origin.as_str() {
+            "offline-restore" => md.push_str("\nEntradas de compilación: reconstrucción local sin perfil, desde SDK y caché NuGet.\n"),
             "local-profile" => md.push_str(
                 "\nEntradas de compilación: perfil local reconocido por contenido y verificado.\n",
             ),

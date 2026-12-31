@@ -74,18 +74,27 @@ pub(crate) fn snapshot_key(home: &Path, digest: &str) -> Result<String> {
     Ok(graph::hex_digest(identity.as_bytes()))
 }
 
-pub(crate) fn snapshot_command(home: &Path) -> Result<Command> {
+pub(crate) fn offline_tools(home: &Path) -> Result<[PathBuf; 4]> {
+    let r = runtime(home)?;
+    Ok([r.dotnet, r.sdk, r.reference, r.aspnet])
+}
+
+pub(crate) fn snapshot_command(home: &Path, mode: &str) -> Result<Command> {
     let runtime = runtime(home)?;
+    let metadata = mode == "metadata";
     let mut cmd = Command::new(runtime.dotnet);
     cmd.current_dir(home.join("roslyn"))
         .env_clear()
         .env("DOTNET_PROCESSOR_COUNT", "1")
-        .env("DOTNET_GCConserveMemory", "8")
-        .env("DOTNET_GCHeapHardLimit", "6800000")
+        .env("DOTNET_GCConserveMemory", "9")
+        .env(
+            "DOTNET_GCHeapHardLimit",
+            if metadata { "6800000" } else { "6000000" },
+        )
         .env("DOTNET_EnableDiagnostics", "0")
         .args(["exec", "--runtimeconfig"])
         .arg(runtime.sdk.join("Roslyn/bincore/csc.runtimeconfig.json"))
-        .args(["Worker.dll", "--snapshot"]);
+        .args(["Worker.dll", if metadata { "--snapshot" } else { mode }]);
     Ok(cmd)
 }
 
