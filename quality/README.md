@@ -27,3 +27,9 @@ From this directory: `cargo build --locked --release`. Run `target/release/quali
 ## Compare a fork revision on a local Podman VM
 
 Run `SONDA_BIN=/absolute/path/to/sonda SONAR_TOKEN_FILE=/absolute/private/file ./compare.sh` on the Mac. Requires the pinned SonarScanner image already cached, SonarQube on VM localhost:9000, and a newline-terminated token scoped to sonda-ai-cli. This explicit comparison uploads committed source to that local SonarQube, never to Sonda Cloud. Only run with a trusted local VM. Source snapshot and raw logs remain in the private directory printed at start. A nonzero status can be a gate failure: check both logs. Sonda treats all code as new; Sonar uses the project policy. This is not a matched quality benchmark.
+
+## Optional relationship graph
+
+Use `quality scan /project --graph`. The report includes the run ID and a pointer, not the graph body. Query the saved local snapshot with `quality graph --analysis run-EXAMPLE Button --incoming --depth 2 --limit 20`. Substitute the actual ID and symbol or relative file path. Omit --incoming for outgoing dependencies. Depth 1–5; limit 1–100. A new scan creates a new snapshot.
+
+This preview performs a separate in-process parse of report-listed, hash-matching files. Opt in on trusted code only. It stores file-level edges (unique C# base/interface candidates, relative JavaScript/TypeScript imports and syntactic JSX/Vue uses), not a runtime call graph. Vue template matching is heuristic. Unresolved references, aliases, dynamic dispatch, unsupported languages, file limits and old snapshots preclude conclusions about absence of consumers. Graph errors do not change the engine gate. Indexing is not enabled by default pending latency and isolation validation.

@@ -1,3 +1,4 @@
+mod graph;
 mod markdown;
 mod packs;
 
@@ -30,6 +31,22 @@ enum Action {
         root: PathBuf,
         #[arg(long)]
         coverage: Vec<PathBuf>,
+        /// Crea un índice SQLite aparte para esta revisión
+        #[arg(long)]
+        graph: bool,
+    },
+    /// Consulta el índice histórico sin cargar el proyecto
+    Graph {
+        #[arg(long)]
+        analysis: String,
+        symbol: String,
+        /// Consultar consumidores en vez de dependencias
+        #[arg(long)]
+        incoming: bool,
+        #[arg(long, default_value_t = 1)]
+        depth: usize,
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
     },
 }
 
@@ -104,10 +121,11 @@ fn limitations(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn scan(home: &Path, root: &Path, coverage: &[PathBuf]) -> Result<u8> {
+fn scan(home: &Path, root: &Path, coverage: &[PathBuf], with_graph: bool) -> Result<u8> {
+    let requested = std::path::absolute(root)?;
     let root = root.canonicalize()?;
     ensure!(
-        root.is_dir() && !home.starts_with(&root),
+        root.is_dir() && !home.starts_with(&root) && !home.starts_with(requested),
         "Selecciona un proyecto, no el directorio de datos"
     );
     let Ok(engine) = packs::engine(home) else {
@@ -116,11 +134,12 @@ fn scan(home: &Path, root: &Path, coverage: &[PathBuf]) -> Result<u8> {
         );
         return Ok(3);
     };
-    private_dir(&home.join("reports"))?;
+
     ensure!(
         !home.canonicalize()?.starts_with(&root),
         "Los informes deben quedar fuera del proyecto"
     );
+    private_dir(&home.join("reports"))?;
     let run = tempfile::Builder::new()
         .prefix("run-")
         .tempdir_in(home.join("reports"))?;
@@ -185,6 +204,15 @@ fn scan(home: &Path, root: &Path, coverage: &[PathBuf]) -> Result<u8> {
         .to_string_lossy()
         .into_owned();
     md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Motor: Sonda 0.4.1. Alcance: proyecto completo, sin línea base ni publicación.\n"));
+    if with_graph {
+        let db = run.path().join("graph.sqlite");
+        match graph::build(&root,&report,&db) {
+            Ok(count)=>md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n")),
+            Err(_)=>md.push_str("\nGrafo no disponible: no se pudo indexar esta instantánea. El resultado del análisis no cambia.\n"),
+        }
+    } else {
+        md.push_str("\nGrafo no solicitado. Usa `quality scan . --graph` para generarlo.\n");
+    }
     fs::write(run.path().join("SUMMARY.md"), &md)?;
     fs::write(run.path().join("result.json"), serde_json::to_vec(&report)?)?;
     fs::remove_file(json)?;
@@ -208,7 +236,41 @@ fn execute() -> Result<u8> {
             packs::run(&home, action)?;
             Ok(0)
         }
-        Action::Scan { root, coverage } => scan(&home, &root, &coverage),
+        Action::Scan {
+            root,
+            coverage,
+            graph,
+        } => scan(&home, &root, &coverage, graph),
+        Action::Graph {
+            analysis,
+            symbol,
+            incoming,
+            depth,
+            limit,
+        } => {
+            ensure!(
+                analysis.starts_with("run-")
+                    && analysis.len() <= 64
+                    && analysis
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+                "ID de análisis inválido"
+            );
+            ensure!(
+                (1..=5).contains(&depth) && (1..=100).contains(&limit),
+                "Profundidad 1–5, límite 1–100"
+            );
+            let db = home.join("reports").join(&analysis).join("graph.sqlite");
+            ensure!(
+                db.is_file() && !db.is_symlink(),
+                "No hay grafo para ese análisis"
+            );
+            let result = graph::query(&db, &symbol, incoming, depth, limit)?;
+            println!(
+                "Instantánea histórica: `{analysis}`. Puede no coincidir con el código actual.\n\n{result}"
+            );
+            Ok(0)
+        }
     }
 }
 fn main() -> ExitCode {
