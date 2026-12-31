@@ -42,6 +42,11 @@ internal static class Worker
             Snapshot.GenerateRegex();
             return;
         }
+        RunSession(args);
+    }
+
+    private static void RunSession(string[] args)
+    {
         bool graph = args.Length == 3 && args[2] == "--graph";
         if (!graph && args.Length is not (1 or 2))
         {

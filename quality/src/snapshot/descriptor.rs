@@ -100,38 +100,6 @@ impl State {
         let conditioned = group_conditioned || property.attribute("Condition").is_some();
         let value = property.text()?.trim();
         match name {
-            "TargetFramework" if !conditioned && self.tfm.is_none() => {
-                if !matches!(value, "net8.0" | "net10.0") {
-                    return None;
-                }
-                self.tfm = Some(value.to_owned());
-            }
-            "OutputType" if !conditioned && self.output_exe.is_none() => {
-                self.output_exe = Some(match value {
-                    "Exe" => true,
-                    "Library" => false,
-                    _ => return None,
-                });
-            }
-            "Nullable" if !conditioned && self.nullable.is_none() => {
-                self.nullable = Some(match value {
-                    "enable" => true,
-                    "disable" => false,
-                    _ => return None,
-                });
-            }
-            "ImplicitUsings" if !conditioned && self.implicit_usings.is_none() => {
-                self.implicit_usings = Some(match value {
-                    "enable" => true,
-                    "disable" => false,
-                    _ => return None,
-                });
-            }
-            "NoWarn" if !conditioned && self.no_warn.is_none() => {
-                self.no_warn = Some(parse_no_warn(value)?);
-            }
-            "LangVersion" if !conditioned && value == "latest" => (),
-            "AzureFunctionsVersion" if !conditioned && value == "v4" => (),
             // These values affect packaging/version metadata, not source compilation.
             "IncludeSourceRevisionInInformationalVersion"
             | "InformationalVersion"
@@ -139,6 +107,46 @@ impl State {
             | "IsTestProject"
             | "SourceRevisionId"
             | "Version" => (),
+            _ if conditioned => return None,
+            _ => self.setting(name, value)?,
+        }
+        Some(())
+    }
+
+    fn setting(&mut self, name: &str, value: &str) -> Option<()> {
+        match name {
+            "TargetFramework" if self.tfm.is_none() => {
+                if !matches!(value, "net8.0" | "net10.0") {
+                    return None;
+                }
+                self.tfm = Some(value.to_owned());
+            }
+            "OutputType" if self.output_exe.is_none() => {
+                self.output_exe = Some(match value {
+                    "Exe" => true,
+                    "Library" => false,
+                    _ => return None,
+                });
+            }
+            "Nullable" if self.nullable.is_none() => {
+                self.nullable = Some(match value {
+                    "enable" => true,
+                    "disable" => false,
+                    _ => return None,
+                });
+            }
+            "ImplicitUsings" if self.implicit_usings.is_none() => {
+                self.implicit_usings = Some(match value {
+                    "enable" => true,
+                    "disable" => false,
+                    _ => return None,
+                });
+            }
+            "NoWarn" if self.no_warn.is_none() => {
+                self.no_warn = Some(parse_no_warn(value)?);
+            }
+            "LangVersion" if value == "latest" => (),
+            "AzureFunctionsVersion" if value == "v4" => (),
             _ => return None,
         }
         Some(())
@@ -190,95 +198,109 @@ impl State {
                 self.descriptor.projects.push(include);
                 Some(())
             }
-            "PackageReference" if !item_conditioned => {
-                if !attributes(&item, &["Include", "Version", "OutputItemType"]) {
-                    return None;
-                }
-                let id = item.attribute("Include")?;
-                let version = item.attribute("Version")?;
-                if !package_id(id) || !package_version(version) {
-                    return None;
-                }
-                if !metadata(&item, &["PrivateAssets"])?
-                    .iter()
-                    .all(|&(name, value)| name == "PrivateAssets" && value == "all")
-                {
-                    return None;
-                }
-                self.descriptor
-                    .packages
-                    .push((id.to_owned(), version.to_owned()));
-                Some(())
-            }
+            "PackageReference" if !item_conditioned => self.package(item),
             // SDK-managed non-source items may carry ordinary IDE/deployment
             // metadata. They are not compiler inputs and are never evaluated.
-            "Content" | "None" => {
-                if !attributes(
-                    &item,
-                    &[
-                        "Include",
-                        "Update",
-                        "CopyToOutputDirectory",
-                        "CopyToPublishDirectory",
-                    ],
-                ) {
-                    return None;
-                }
-                let include = item
-                    .attribute("Include")
-                    .or_else(|| item.attribute("Update"))?;
-                if include.is_empty() {
-                    return None;
-                }
-                metadata(
-                    &item,
-                    &[
-                        "CopyToOutputDirectory",
-                        "CopyToPublishDirectory",
-                        "Link",
-                        "Visible",
-                    ],
-                )?;
-                Some(())
-            }
-            "EmbeddedResource" => {
-                if !attributes(&item, &["Include", "Update"]) {
-                    return None;
-                }
-                let include = item
-                    .attribute("Include")
-                    .or_else(|| item.attribute("Update"))?;
-                if !literal_item_path(include) {
-                    return None;
-                }
-                metadata(
-                    &item,
-                    &[
-                        "Generator",
-                        "LastGenOutput",
-                        "LogicalName",
-                        "ManifestResourceName",
-                    ],
-                )?;
-                Some(())
-            }
-            "AssemblyAttribute" => {
-                if !attributes(&item, &["Include"]) {
-                    return None;
-                }
-                let include = item.attribute("Include")?;
-                if !matches!(
-                    include,
-                    "System.Reflection.AssemblyMetadataAttribute"
-                        | "System.Runtime.CompilerServices.InternalsVisibleTo"
-                ) {
-                    return None;
-                }
-                metadata(&item, &["_Parameter1", "_Parameter2"])?;
-                Some(())
-            }
+            "Content" | "None" => Self::content(item),
+            "EmbeddedResource" => Self::resource(item),
+            "AssemblyAttribute" => Self::assembly(item),
             _ => None,
         }
+    }
+
+    fn package(&mut self, item: Node<'_, '_>) -> Option<()> {
+        if !attributes(&item, &["Include", "Version", "OutputItemType"]) {
+            return None;
+        }
+        if item
+            .attribute("OutputItemType")
+            .is_some_and(|v| v != "Analyzer")
+        {
+            return None;
+        }
+        let id = item.attribute("Include")?;
+        let version = item.attribute("Version")?;
+        if !package_id(id) || !package_version(version) {
+            return None;
+        }
+        if !metadata(&item, &["PrivateAssets"])?
+            .iter()
+            .all(|&(name, value)| name == "PrivateAssets" && value == "all")
+        {
+            return None;
+        }
+        self.descriptor
+            .packages
+            .push((id.to_owned(), version.to_owned()));
+        Some(())
+    }
+
+    fn content(item: Node<'_, '_>) -> Option<()> {
+        if !attributes(
+            &item,
+            &[
+                "Include",
+                "Update",
+                "CopyToOutputDirectory",
+                "CopyToPublishDirectory",
+            ],
+        ) {
+            return None;
+        }
+        let include = item
+            .attribute("Include")
+            .or_else(|| item.attribute("Update"))?;
+        if include.is_empty() {
+            return None;
+        }
+        metadata(
+            &item,
+            &[
+                "CopyToOutputDirectory",
+                "CopyToPublishDirectory",
+                "Link",
+                "Visible",
+            ],
+        )?;
+        Some(())
+    }
+
+    fn resource(item: Node<'_, '_>) -> Option<()> {
+        if !attributes(&item, &["Include", "Update"]) {
+            return None;
+        }
+        let include = item
+            .attribute("Include")
+            .or_else(|| item.attribute("Update"))?;
+        if !literal_item_path(include) {
+            return None;
+        }
+        metadata(
+            &item,
+            &[
+                "Generator",
+                "LastGenOutput",
+                "LogicalName",
+                "ManifestResourceName",
+            ],
+        )?;
+        Some(())
+    }
+
+    fn assembly(item: Node<'_, '_>) -> Option<()> {
+        if !attributes(&item, &["Include"]) {
+            return None;
+        }
+        let include = item.attribute("Include")?;
+        if !matches!(
+            include,
+            "System.Reflection.AssemblyMetadataAttribute"
+                | "System.Runtime.CompilerServices.InternalsVisibleTo"
+        ) {
+            return None;
+        }
+        metadata(&item, &["_Parameter1", "_Parameter2"])?;
+        Some(())
     }
 
     fn compile(&mut self, item: Node<'_, '_>, conditioned: bool) -> Option<()> {

@@ -1,7 +1,13 @@
 //! Only consume compile metadata from the newly restored private graph.
-use super::*;
+use super::Input;
+use anyhow::{Context, Result, ensure};
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
 
 type Candidates = BTreeMap<String, Vec<PathBuf>>;
 
@@ -35,29 +41,7 @@ fn candidates(doc: &Value, tfm: &str, tools: &[PathBuf; 4], cache: &Path) -> Res
     }
     let mut map = Candidates::new();
     for name in frameworks {
-        let index = match name {
-            "Microsoft.NETCore.App" => 2,
-            "Microsoft.AspNetCore.App" => 3,
-            _ => anyhow::bail!("SDK no admitido"),
-        };
-        let folder = if tfm == "net8.0" {
-            let path = cache
-                .join(format!(
-                    "{}.ref/8.0.26/ref/net8.0",
-                    name.to_ascii_lowercase()
-                ))
-                .canonicalize()?;
-            ensure!(path.starts_with(cache), "SDK externo");
-            path
-        } else {
-            tools[index].canonicalize()?
-        };
-        for entry in fs::read_dir(&folder)? {
-            let file = entry?.path();
-            if file.extension().is_some_and(|e| e == "dll") {
-                add(&mut map, &folder, &file)?;
-            }
-        }
+        add_framework(&mut map, name, tfm, tools, cache)?;
     }
     for (name, entry) in entries {
         if entry["type"] != "package" {
@@ -111,4 +95,37 @@ pub(super) fn resolve(
                 .collect()
         })
         .collect())
+}
+
+fn add_framework(
+    map: &mut Candidates,
+    name: &str,
+    tfm: &str,
+    tools: &[PathBuf; 4],
+    cache: &Path,
+) -> Result<()> {
+    let index = match name {
+        "Microsoft.NETCore.App" => 2,
+        "Microsoft.AspNetCore.App" => 3,
+        _ => anyhow::bail!("SDK no admitido"),
+    };
+    let folder = if tfm == "net8.0" {
+        let path = cache
+            .join(format!(
+                "{}.ref/8.0.26/ref/net8.0",
+                name.to_ascii_lowercase()
+            ))
+            .canonicalize()?;
+        ensure!(path.starts_with(cache), "SDK externo");
+        path
+    } else {
+        tools[index].canonicalize()?
+    };
+    for entry in fs::read_dir(&folder)? {
+        let file = entry?.path();
+        if file.extension().is_some_and(|e| e == "dll") {
+            add(map, &folder, &file)?;
+        }
+    }
+    Ok(())
 }
