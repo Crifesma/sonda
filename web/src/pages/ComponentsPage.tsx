@@ -22,7 +22,6 @@ export function ComponentsPage() {
 }
 
 function Components({ list }: Readonly<{ list: ComponentList }>) {
-  const navigate = useNavigate()
   const [params, setParams] = useSearchParams()
   const q = params.get('q') ?? ''
   const project = params.get('project') ?? ''
@@ -49,8 +48,31 @@ function Components({ list }: Readonly<{ list: ComponentList }>) {
       .sort((a, b) => b.issues - a.issues || b.ncloc - a.ncloc || a.project.localeCompare(b.project) || a.path.localeCompare(b.path))
   }, [list.components, q, project, owner])
 
-  const th = 'border-b border-line px-2 py-2 text-left font-normal'
-  const td = 'border-b border-line px-2 py-[10px]'
+  return (
+    <>
+      <ComponentFilters list={list} projects={projects} q={q} project={project} owner={owner} onSet={set} />
+      {rows.length === 0 ? <ComponentEmpty total={list.components.length} /> : <ComponentRows rows={rows} total={list.components.length} />}
+    </>
+  )
+}
+
+type ComponentItem = ComponentList['components'][number]
+
+function ComponentFilters({
+  list,
+  projects,
+  q,
+  project,
+  owner,
+  onSet,
+}: Readonly<{
+  list: ComponentList
+  projects: string[]
+  q: string
+  project: string
+  owner: string
+  onSet: (key: string, value: string) => void
+}>) {
   return (
     <>
       <PageHeader
@@ -68,7 +90,7 @@ function Components({ list }: Readonly<{ list: ComponentList }>) {
             aria-label="Search components"
             placeholder="Search by project or path"
             value={q}
-            onChange={(e) => set('q', e.target.value)}
+            onChange={(e) => onSet('q', e.target.value)}
             className="min-w-0 flex-1 border-0 bg-transparent text-[13.5px] outline-none placeholder:text-fg-faint"
           />
         </label>
@@ -76,7 +98,12 @@ function Components({ list }: Readonly<{ list: ComponentList }>) {
       <div className="flex flex-wrap items-center gap-4 text-[13px] text-fg-muted">
         <label className="flex items-center gap-2">
           <span>Project</span>
-          <select aria-label="Project" value={project} onChange={(e) => set('project', e.target.value)} className="h-8 rounded-md bg-canvas px-2 text-[13px] text-fg edge">
+          <select
+            aria-label="Project"
+            value={project}
+            onChange={(e) => onSet('project', e.target.value)}
+            className="h-8 rounded-md bg-canvas px-2 text-[13px] text-fg edge"
+          >
             <option value="">All projects</option>
             {projects.map((p) => (
               <option key={p} value={p}>
@@ -87,7 +114,12 @@ function Components({ list }: Readonly<{ list: ComponentList }>) {
         </label>
         <label className="flex items-center gap-2">
           <span>Owner</span>
-          <select aria-label="Owner" value={owner} onChange={(e) => set('owner', e.target.value)} className="h-8 rounded-md bg-canvas px-2 text-[13px] text-fg edge">
+          <select
+            aria-label="Owner"
+            value={owner}
+            onChange={(e) => onSet('owner', e.target.value)}
+            className="h-8 rounded-md bg-canvas px-2 text-[13px] text-fg edge"
+          >
             <option value="">Anyone</option>
             {list.owners.map((o) => (
               <option key={o} value={o}>
@@ -98,76 +130,89 @@ function Components({ list }: Readonly<{ list: ComponentList }>) {
           </select>
         </label>
       </div>
-
-      {rows.length === 0 ? (
-        <div className="flex flex-col gap-2 rounded-xl bg-panel-2 px-5 py-8 edge">
-          <span className="font-semibold">{list.components.length === 0 ? 'No components yet' : 'No components match these filters'}</span>
-          <span className="text-[13px] text-fg-muted">
-            {list.components.length === 0 ? 'Components appear once a project has been analyzed.' : 'Try another search, project or owner.'}
-          </span>
-        </div>
-      ) : (
-        <div className="overflow-hidden rounded-xl bg-panel-2 edge">
-          <div className="relative overflow-x-auto">
-            <table className="w-full min-w-[820px] border-collapse text-[13.5px]">
-              <thead>
-                <tr className="font-mono text-[9.5px] tracking-[.06em] text-fg-faint uppercase">
-                  <th scope="col" className={`${th} px-5`}>
-                    Component
-                  </th>
-                  <th scope="col" className={th}>
-                    Owner
-                  </th>
-                  <th scope="col" className={`${th} text-right`}>
-                    Files
-                  </th>
-                  <th scope="col" className={`${th} text-right`}>
-                    Lines
-                  </th>
-                  <th scope="col" className={`${th} text-right`}>
-                    Issues
-                  </th>
-                  <th scope="col" className={`${th} pr-5 text-right`}>
-                    Debt
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => {
-                  const url = componentUrl(c.project, c.path)
-                  return (
-                    <tr key={`${c.project}/${c.path}`} onClick={() => navigate(url)} className="cursor-pointer hover:bg-hover">
-                      <td className={`${td} px-5`}>
-                        <span className="flex flex-col leading-[1.3]">
-                          <Link to={url} onClick={(e) => e.stopPropagation()} className="font-mono text-[12.5px] text-fg">
-                            {componentLabel(c.path)}
-                          </Link>
-                          <span className="text-xs text-fg-faint">
-                            <Link to={projectUrl(c.project)} onClick={(e) => e.stopPropagation()} className="text-fg-muted">
-                              {c.project}
-                            </Link>
-                            {c.languages.length > 0 && ` · ${c.languages.map(languageLabel).join(', ')}`}
-                          </span>
-                        </span>
-                      </td>
-                      <td className={`${td} text-[13px] text-fg-muted`}>{c.owner ?? <span className="text-fg-faint">—</span>}</td>
-                      <td className={`${td} text-right font-mono text-xs text-fg-muted`}>{formatNumber(c.files)}</td>
-                      <td className={`${td} text-right font-mono text-xs text-fg-muted`}>{compactCount(c.ncloc)}</td>
-                      <td className={`${td} text-right font-mono text-xs`}>
-                        <Mono className={c.issues ? 'text-fg' : 'text-fg-faint'}>{formatNumber(c.issues)}</Mono>
-                      </td>
-                      <td className={`${td} pr-5 text-right font-mono text-xs text-fg-muted`}>{c.debtMinutes ? formatDebt(c.debtMinutes) : '—'}</td>
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
-          <div className="px-5 py-2.5 text-[12.5px] text-fg-faint">
-            Showing {rows.length} of {formatNumber(list.components.length)}
-          </div>
-        </div>
-      )}
     </>
+  )
+}
+
+function ComponentEmpty({ total }: Readonly<{ total: number }>) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl bg-panel-2 px-5 py-8 edge">
+      <span className="font-semibold">{total === 0 ? 'No components yet' : 'No components match these filters'}</span>
+      <span className="text-[13px] text-fg-muted">
+        {total === 0 ? 'Components appear once a project has been analyzed.' : 'Try another search, project or owner.'}
+      </span>
+    </div>
+  )
+}
+
+function ComponentRows({ rows, total }: Readonly<{ rows: ComponentItem[]; total: number }>) {
+  const navigate = useNavigate()
+  const th = 'border-b border-line px-2 py-2 text-left font-normal'
+  const td = 'border-b border-line px-2 py-[10px]'
+  return (
+    <div className="overflow-hidden rounded-xl bg-panel-2 edge">
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-[820px] border-collapse text-[13.5px]">
+          <thead>
+            <tr className="font-mono text-[9.5px] tracking-[.06em] text-fg-faint uppercase">
+              <th scope="col" className={`${th} px-5`}>
+                Component
+              </th>
+              <th scope="col" className={th}>
+                Owner
+              </th>
+              <th scope="col" className={`${th} text-right`}>
+                Files
+              </th>
+              <th scope="col" className={`${th} text-right`}>
+                Lines
+              </th>
+              <th scope="col" className={`${th} text-right`}>
+                Issues
+              </th>
+              <th scope="col" className={`${th} pr-5 text-right`}>
+                Debt
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((c) => (
+              <ComponentRow key={`${c.project}/${c.path}`} c={c} td={td} navigate={navigate} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="px-5 py-2.5 text-[12.5px] text-fg-faint">
+        Showing {rows.length} of {formatNumber(total)}
+      </div>
+    </div>
+  )
+}
+
+function ComponentRow({ c, td, navigate }: Readonly<{ c: ComponentItem; td: string; navigate: (path: string) => void }>) {
+  const url = componentUrl(c.project, c.path)
+  return (
+    <tr onClick={() => navigate(url)} className="cursor-pointer hover:bg-hover">
+      <td className={`${td} px-5`}>
+        <span className="flex flex-col leading-[1.3]">
+          <Link to={url} onClick={(e) => e.stopPropagation()} className="font-mono text-[12.5px] text-fg">
+            {componentLabel(c.path)}
+          </Link>
+          <span className="text-xs text-fg-faint">
+            <Link to={projectUrl(c.project)} onClick={(e) => e.stopPropagation()} className="text-fg-muted">
+              {c.project}
+            </Link>
+            {c.languages.length > 0 && ` · ${c.languages.map(languageLabel).join(', ')}`}
+          </span>
+        </span>
+      </td>
+      <td className={`${td} text-[13px] text-fg-muted`}>{c.owner ?? <span className="text-fg-faint">—</span>}</td>
+      <td className={`${td} text-right font-mono text-xs text-fg-muted`}>{formatNumber(c.files)}</td>
+      <td className={`${td} text-right font-mono text-xs text-fg-muted`}>{compactCount(c.ncloc)}</td>
+      <td className={`${td} text-right font-mono text-xs`}>
+        <Mono className={c.issues ? 'text-fg' : 'text-fg-faint'}>{formatNumber(c.issues)}</Mono>
+      </td>
+      <td className={`${td} pr-5 text-right font-mono text-xs text-fg-muted`}>{c.debtMinutes ? formatDebt(c.debtMinutes) : '—'}</td>
+    </tr>
   )
 }

@@ -10,8 +10,8 @@ const ROWS: Row[] = [
   ['ml-feature-store', ['python'], 'failed', [3, 4, 2], 41.7, 5.6, 173, 97_000, 2],
   ['mobile-bff', ['typescript'], 'failed', [3, 3, 4], 63.1, 2.2, 71, 54_000, 26],
   ['data-pipeline', ['python'], 'partial', [4, 3, 3], 52.3, 1.9, 64, 120_000, 5],
-  ['inventory-service', ['java'], 'passed', [4, 4, 3], 66.0, 1.2, 96, 76_000, 30],
-  ['search-indexer', ['rust'], 'passed', [5, 5, 5], 91.0, 0.3, 11, 64_000, 24],
+  ['inventory-service', ['java'], 'passed', [4, 4, 3], 66, 1.2, 96, 76_000, 30],
+  ['search-indexer', ['rust'], 'passed', [5, 5, 5], 91, 0.3, 11, 64_000, 24],
   ['docs-site', ['typescript', 'javascript'], 'partial', [5, 5, 4], null, 0.8, 7, 12_000, 120],
 ]
 
@@ -72,7 +72,8 @@ function sampleGate(gate: GateState, i: number): GateState {
 
 /** Level 5 from 80% up, one less per 10 points down to 1 below 50%. */
 function coverageLevel(pct: number): Level {
-  return ([50, 60, 70, 80].filter((t) => pct >= t).length + 1) as Level
+  const thresholds = [50, 60, 70, 80]
+  return Math.max(1, Math.min(5, thresholds.filter((threshold) => pct >= threshold).length + 1)) as Level
 }
 
 /** The project's last 12 analyses on its main branch, a day apart. */

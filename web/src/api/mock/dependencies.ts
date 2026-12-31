@@ -108,7 +108,7 @@ export function dependencyList(p: ProjectDetail): DependencyList {
     licenses: [...tally(rows.map((r) => r.license))].map(([license, count]) => ({ license, count })).sort((a, b) => b.count - a.count),
     dependencies: rows,
     advisoryData: { importedAt: new Date(Date.parse(p.analysis.analyzedAt) - 3 * 3_600_000).toISOString(), advisories: 24_586 },
-    changes: !p.dependencies ? null : {
+    changes: p.dependencies ? {
       previousAnalysis: p.analysis.id - 1,
       added: [{ ecosystem: 'npm', name: 'jsonwebtoken', versions: ['9.0.2'] }],
       removed: [{ ecosystem: 'npm', name: 'request', versions: ['2.88.2'] }],
@@ -116,7 +116,7 @@ export function dependencyList(p: ProjectDetail): DependencyList {
         { ecosystem: 'npm', name: 'express', from: ['4.18.2'], to: ['4.19.2'] },
         { ecosystem: 'pypi', name: 'requests', from: ['2.28.1'], to: ['2.31.0'] },
       ],
-    },
+    } : null,
   }
 }
 

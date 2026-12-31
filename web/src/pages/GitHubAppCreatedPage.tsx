@@ -60,7 +60,7 @@ export function GitHubAppCreatedPage() {
             lets you pick all repositories or some.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <ExternalButton href={result.app.installUrl!}>Install it on repositories</ExternalButton>
+            {result.app.installUrl && <ExternalButton href={result.app.installUrl}>Install it on repositories</ExternalButton>}
             <Link to="/admin/github">Back to Administration</Link>
           </div>
           <p className="m-0 text-xs text-fg-faint">Then link each project to its repository in the project's Settings, or connect a repository from Projects.</p>

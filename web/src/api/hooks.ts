@@ -24,6 +24,13 @@ export type AsyncOptions = {
   keep?: boolean
 }
 
+function asError(error: unknown): Error {
+  if (error instanceof Error) return error
+  if (typeof error === 'string') return new Error(error)
+  const serialized = JSON.stringify(error)
+  return new Error(serialized ?? 'Unknown error')
+}
+
 /**
  * Runs `load` whenever its dependencies change and exposes loading, error
  * and ready states. Stale responses (from earlier dependencies) are ignored.
@@ -49,8 +56,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: unknown[], { keep = fa
     })
     load().then(
       (data) => current && setResult({ state: 'ready', data, reload: rerun }),
-      (error: unknown) =>
-        current && setResult({ state: 'error', error: error instanceof Error ? error : new Error(String(error)), retry: rerun }),
+      (error: unknown) => current && setResult({ state: 'error', error: asError(error), retry: rerun }),
     )
     return () => {
       current = false

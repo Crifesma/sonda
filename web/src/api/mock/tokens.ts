@@ -45,7 +45,11 @@ export function mockTokens() {
   function create(owner: string, t: NewToken, by?: string): CreatedToken {
     const name = t.name.trim()
     if (!name || name.length > 100) throw new Error("a token's name has 1-100 characters, no control characters")
-    if (t.type === 'project_analysis' && !t.project?.trim()) throw new Error('a project analysis token needs a project')
+    let project: string | null = null
+    if (t.type === 'project_analysis') {
+      project = t.project?.trim() ?? null
+      if (!project) throw new Error('a project analysis token needs a project')
+    }
     if (t.type !== 'project_analysis' && t.project) throw new Error('only project analysis tokens have a project')
     if (tokens.some((x) => x.owner === owner && x.name === name && x.status !== 'revoked')) throw new Error(by && by !== owner ? `${owner} already has a token with this name` : 'you already have a token with this name')
     const secret = PREFIX[t.type] + Array.from({ length: 52 }, (_, i) => 'abcdefghijklmnopqrstuvwxyz234567'[(i * 7 + tokens.length * 13) % 32]).join('')
@@ -54,7 +58,7 @@ export function mockTokens() {
       id: Math.max(...tokens.map((x) => x.id)) + 1,
       name,
       type: t.type,
-      project: t.type === 'project_analysis' ? t.project!.trim() : null,
+      project,
       prefix: secret.slice(0, 12),
       owner,
       createdBy: by && by !== owner ? by : null,

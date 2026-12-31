@@ -6,9 +6,15 @@ import { AuthError } from './types'
 /** A fetch that records requests and answers from `reply`. */
 function fakeFetch(reply: (url: string, init: RequestInit) => Response) {
   const calls: { url: string; init: RequestInit }[] = []
+  const requestUrl = (input: RequestInfo | URL): string => {
+    if (typeof input === 'string') return input
+    if (input instanceof URL) return input.href
+    return input.url
+  }
   const fn = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    calls.push({ url: String(input), init: init ?? {} })
-    return reply(String(input), init ?? {})
+    const url = requestUrl(input)
+    calls.push({ url, init: init ?? {} })
+    return reply(url, init ?? {})
   }) as typeof fetch
   return { fn, calls }
 }
@@ -17,7 +23,7 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const page = { total: 3, offset: 0, limit: 1, items: [], facets: { severity: {}, category: { vulnerability: 2 }, status: {}, component: {} } }
 const counts = { open: 3, vulnerabilities: 2 }
 
-afterEach(() => localStorage.clear())
+afterEach(() => globalThis.localStorage.clear())
 
 describe('the HTTP API client', () => {
   it('reads with the session cookie and no CSRF header', async () => {
@@ -47,16 +53,18 @@ describe('the HTTP API client', () => {
 
   it('sends an expired session back to sign-in', async () => {
     const onUnauthorized = vi.fn()
-    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    globalThis.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
     const { fn } = fakeFetch(() => json({ error: 'missing or invalid token' }, 401))
     await expect(createHttpApi('/api', fn).rules()).rejects.toBeInstanceOf(AuthError)
     expect(onUnauthorized).toHaveBeenCalledOnce()
     // A wrong token at sign-in is the form's to report, not a session expiry.
     await expect(createHttpApi('/api', fn).signIn('ann', 'nope')).rejects.toThrow('Invalid username or password')
     expect(onUnauthorized).toHaveBeenCalledOnce()
-    window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
+    globalThis.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized)
   })
+})
 
+describe('HTTP queries and administration', () => {
   it('asks for the review queue with only the filters set', async () => {
     const { fn, calls } = fakeFetch(() => json({}))
     const api = createHttpApi('/api', fn)
@@ -119,7 +127,7 @@ describe('the HTTP API client', () => {
     await api.changePassword('correct horse battery', 'an even better one')
     await api.createUser({ username: 'bob', displayName: 'Bob', role: 'member', password: 'a long enough one' })
     await api.updateUser(3, { disabled: true })
-    expect(calls.map((c) => `${c.init.method} ${c.url} ${c.init.body}`)).toEqual([
+    expect(calls.map((c) => `${c.init.method} ${c.url} ${typeof c.init.body === 'string' ? c.init.body : ''}`)).toEqual([
       'POST /api/session {"username":"ann","password":"correct horse battery"}',
       'PUT /api/me/password {"current":"correct horse battery","new":"an even better one"}',
       'POST /api/users {"username":"bob","displayName":"Bob","role":"member","password":"a long enough one"}',

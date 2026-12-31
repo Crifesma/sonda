@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { type RefObject, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router'
 import { useApi, useAsync } from '@/api/hooks'
 import type { CoverageCounts, CoverageFile, CoverageList, FileCoverage } from '@/api/types'
@@ -162,8 +162,6 @@ function Coverage({ c, branch, dir }: Readonly<{ c: CoverageList; branch?: strin
     (t, e) => ({ covered: t.covered + e.covered, uncovered: t.uncovered + e.uncovered }),
     { covered: 0, uncovered: 0 },
   )
-  const th = 'border-b border-line px-2 py-2 text-left font-normal'
-  const td = 'border-b border-line px-2 py-[7px]'
   const parts = dir ? dir.split('/') : []
   return (
     <>
@@ -184,88 +182,126 @@ function Coverage({ c, branch, dir }: Readonly<{ c: CoverageList; branch?: strin
       ) : (
         <>
           <CoverageTotals c={c} withData={withData} total={total} />
-
-          <Card
-            id="files"
-            padded={false}
-            title={
-              <DirectoryTrail project={c.project} branch={branch} parts={parts} />
-            }
-            subtitle={
-              dir
-                ? `${pctLabel(pctOf(here))} · ${formatNumber(here.uncovered)} uncovered lines in this directory`
-                : 'Directories add up their files; open one, or a file to see its lines'
-            }
-          >
-            <div className="flex flex-wrap items-center gap-2.5 px-5 pb-3">
-              <input
-                type="search"
-                aria-label="Search files"
-                placeholder={dir ? `Search files under ${dir}/` : 'Search files'}
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                className="h-[30px] min-w-0 flex-1 rounded-md border-0 bg-canvas px-2.5 text-[13px] edge"
-              />
-              <Chip on={gapsOnly} onClick={() => setGapsOnly(!gapsOnly)}>
-                With uncovered lines
-              </Chip>
-              <Segmented label="Sort" options={SORTS} value={sort} onChange={setSort} />
-            </div>
-            <div className="relative overflow-x-auto">
-              <table className="w-full border-collapse text-[13px]">
-                <thead className="text-xs text-fg-muted">
-                  <tr>
-                    <th className={`${th} pl-5`}>{q.trim() ? 'File' : 'Name'}</th>
-                    <th className={`${th} w-[190px]`}>Lines</th>
-                    <th className={`${th} text-right`}>Covered</th>
-                    <th className={`${th} text-right`}>Branches</th>
-                    <th className={`${th} text-right`}>Functions</th>
-                    <th className={`${th} pr-5 text-right`}>Uncovered lines</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {entries.slice(0, SHOWN).map((e) => {
-                    const pct = pctOf(e)
-                    const noData = e.files === 0
-                    return (
-                      <tr key={e.path}>
-                        <td className={`${td} pl-5`}>
-                          <Link
-                            to={e.dir ? coverageUrl(c.project, branch, undefined, e.path) : fileCoverageUrl(c.project, e.path, branch)}
-                            className="font-mono text-[12.5px]"
-                          >
-                            {e.name}
-                            {e.dir && '/'}
-                          </Link>
-                          {e.dir && e.withoutData > 0 && <span className="ml-2 text-xs text-fg-faint">{e.withoutData} without data</span>}
-                        </td>
-                        <td className={td}>{noData ? <span className="text-xs text-fg-faint">no data</span> : <Bar pct={pct} />}</td>
-                        <td className={`${td} text-right font-mono text-fg-muted`}>{noData ? '—' : `${formatNumber(e.covered)}/${formatNumber(e.covered + e.uncovered)}`}</td>
-                        <td className={`${td} text-right`}>
-                          <Fraction counts={e.branches} />
-                        </td>
-                        <td className={`${td} text-right`}>
-                          <Fraction counts={e.functions} />
-                        </td>
-                        <td className={`${td} pr-5 text-right font-mono`} style={{ color: e.uncovered > 0 ? 'var(--sd-crit)' : undefined }}>
-                          {noData ? '—' : formatNumber(e.uncovered)}
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-              {entries.length === 0 && <p className="m-0 px-5 py-4 text-[13px] text-fg-faint">Nothing matches.</p>}
-              {entries.length > SHOWN && (
-                <p className="m-0 px-5 py-3 text-xs text-fg-faint">
-                  Showing {SHOWN} of {formatNumber(entries.length)}; search to narrow them.
-                </p>
-              )}
-            </div>
-          </Card>
+          <CoverageDirectory c={c} branch={branch} dir={dir} parts={parts} here={here} entries={entries} q={q} onQuery={setQ} gapsOnly={gapsOnly} onGapsOnly={setGapsOnly} sort={sort} onSort={setSort} />
         </>
       )}
     </>
+  )
+}
+
+function CoverageDirectory({
+  c,
+  branch,
+  dir,
+  parts,
+  here,
+  entries,
+  q,
+  onQuery,
+  gapsOnly,
+  onGapsOnly,
+  sort,
+  onSort,
+}: Readonly<{
+  c: CoverageList
+  branch?: string
+  dir: string
+  parts: string[]
+  here: LineCounts
+  entries: Entry[]
+  q: string
+  onQuery: (query: string) => void
+  gapsOnly: boolean
+  onGapsOnly: (value: boolean) => void
+  sort: Sort
+  onSort: (sort: Sort) => void
+}>) {
+  return (
+    <Card
+      id="files"
+      padded={false}
+      title={<DirectoryTrail project={c.project} branch={branch} parts={parts} />}
+      subtitle={
+        dir
+          ? `${pctLabel(pctOf(here))} · ${formatNumber(here.uncovered)} uncovered lines in this directory`
+          : 'Directories add up their files; open one, or a file to see its lines'
+      }
+    >
+      <div className="flex flex-wrap items-center gap-2.5 px-5 pb-3">
+        <input
+          type="search"
+          aria-label="Search files"
+          placeholder={dir ? `Search files under ${dir}/` : 'Search files'}
+          value={q}
+          onChange={(e) => onQuery(e.target.value)}
+          className="h-[30px] min-w-0 flex-1 rounded-md border-0 bg-canvas px-2.5 text-[13px] edge"
+        />
+        <Chip on={gapsOnly} onClick={() => onGapsOnly(!gapsOnly)}>
+          With uncovered lines
+        </Chip>
+        <Segmented label="Sort" options={SORTS} value={sort} onChange={onSort} />
+      </div>
+      <CoverageEntries c={c} branch={branch} entries={entries} searching={!!q.trim()} />
+    </Card>
+  )
+}
+
+function CoverageEntries({ c, branch, entries, searching }: Readonly<{ c: CoverageList; branch?: string; entries: Entry[]; searching: boolean }>) {
+  const th = 'border-b border-line px-2 py-2 text-left font-normal'
+  const td = 'border-b border-line px-2 py-[7px]'
+  return (
+    <div className="relative overflow-x-auto">
+      <table className="w-full border-collapse text-[13px]">
+        <thead className="text-xs text-fg-muted">
+          <tr>
+            <th className={`${th} pl-5`}>{searching ? 'File' : 'Name'}</th>
+            <th className={`${th} w-[190px]`}>Lines</th>
+            <th className={`${th} text-right`}>Covered</th>
+            <th className={`${th} text-right`}>Branches</th>
+            <th className={`${th} text-right`}>Functions</th>
+            <th className={`${th} pr-5 text-right`}>Uncovered lines</th>
+          </tr>
+        </thead>
+        <tbody>
+          {entries.slice(0, SHOWN).map((entry) => (
+            <CoverageEntryRow key={entry.path} c={c} branch={branch} entry={entry} td={td} />
+          ))}
+        </tbody>
+      </table>
+      {entries.length === 0 && <p className="m-0 px-5 py-4 text-[13px] text-fg-faint">Nothing matches.</p>}
+      {entries.length > SHOWN && (
+        <p className="m-0 px-5 py-3 text-xs text-fg-faint">
+          Showing {SHOWN} of {formatNumber(entries.length)}; search to narrow them.
+        </p>
+      )}
+    </div>
+  )
+}
+
+function CoverageEntryRow({ c, branch, entry: e, td }: Readonly<{ c: CoverageList; branch?: string; entry: Entry; td: string }>) {
+  const pct = pctOf(e)
+  const noData = e.files === 0
+  return (
+    <tr>
+      <td className={`${td} pl-5`}>
+        <Link to={e.dir ? coverageUrl(c.project, branch, undefined, e.path) : fileCoverageUrl(c.project, e.path, branch)} className="font-mono text-[12.5px]">
+          {e.name}
+          {e.dir && '/'}
+        </Link>
+        {e.dir && e.withoutData > 0 && <span className="ml-2 text-xs text-fg-faint">{e.withoutData} without data</span>}
+      </td>
+      <td className={td}>{noData ? <span className="text-xs text-fg-faint">no data</span> : <Bar pct={pct} />}</td>
+      <td className={`${td} text-right font-mono text-fg-muted`}>{noData ? '—' : `${formatNumber(e.covered)}/${formatNumber(e.covered + e.uncovered)}`}</td>
+      <td className={`${td} text-right`}>
+        <Fraction counts={e.branches} />
+      </td>
+      <td className={`${td} text-right`}>
+        <Fraction counts={e.functions} />
+      </td>
+      <td className={`${td} pr-5 text-right font-mono`} style={{ color: e.uncovered > 0 ? 'var(--sd-crit)' : undefined }}>
+        {noData ? '—' : formatNumber(e.uncovered)}
+      </td>
+    </tr>
   )
 }
 
@@ -473,50 +509,69 @@ function FileView({ f }: Readonly<{ f: FileCoverage }>) {
         </p>
       )}
       <Card padded={false}>
-        <div className="flex flex-wrap gap-4 border-b border-line px-5 py-2.5 text-xs text-fg-muted">
-          <Legend color="var(--sd-ok)" glyph="✓" label="Covered: run by the tests" />
-          <Legend color="var(--sd-crit)" glyph="✗" label="Uncovered: never run" />
-          {f.branches && <Legend color="var(--sd-warn)" glyph="◆" label="Branches taken, of the line’s" />}
-          {f.functions && <Legend color="var(--sd-crit)" glyph="ƒ" label="Function never called" />}
-          <span>Unmarked lines aren’t coverable (comments, declarations, blank lines).</span>
-        </div>
-        <section ref={source} aria-label="Source code with coverage" className="overflow-auto bg-canvas py-2 font-mono text-[11.5px] leading-[1.85]">
-          {f.lines.map((line) => {
-            const state = lineState(line.number)
-            const color = state ? LINE_MARK[state].color : 'transparent'
-            return (
-              <div
-                key={line.number}
-                data-line={line.number}
-                data-coverage={state}
-                className="flex"
-                style={{
-                  background: state === 'uncovered' ? 'color-mix(in oklch, var(--sd-crit) 13%, transparent)' : 'transparent',
-                  boxShadow: `inset 3px 0 0 ${color}`,
-                }}
-              >
-                <span className="w-[66px] flex-none pr-2 text-right select-none" style={{ color: state === 'uncovered' ? 'var(--sd-crit)' : 'var(--sd-faint)' }}>
-                  {line.number}
-                </span>
-                <span
-                  className="w-5 flex-none text-center select-none"
-                  style={{ color }}
-                  aria-label={state}
-                >
-                  {state && LINE_MARK[state].glyph}
-                </span>
-                <span className="pr-5 whitespace-pre">
-                  <Tokens tokens={line.tokens} />
-                </span>
-                <Marks branches={branchAt.get(line.number)} uncalled={uncalledAt.get(line.number)} />
-              </div>
-            )
-          })}
-          {f.lines.length === 0 && <p className="m-0 px-5 py-2 font-sans text-[13px] text-fg-faint">This file’s language can’t be shown.</p>}
-        </section>
-        {f.truncated && <p className="m-0 border-t border-line px-5 py-3 text-xs text-fg-faint">The file is longer; only its first {formatNumber(f.lines.length)} lines are shown.</p>}
+        <CoverageSource f={f} source={source} lineState={lineState} branchAt={branchAt} uncalledAt={uncalledAt} />
       </Card>
     </>
+  )
+}
+
+function CoverageSource({
+  f,
+  source,
+  lineState,
+  branchAt,
+  uncalledAt,
+}: Readonly<{
+  f: FileCoverage
+  source: RefObject<HTMLElement | null>
+  lineState: (line: number) => LineState | undefined
+  branchAt: Map<number, { taken: number; total: number }>
+  uncalledAt: Map<number, string[]>
+}>) {
+  return (
+    <>
+      <div className="flex flex-wrap gap-4 border-b border-line px-5 py-2.5 text-xs text-fg-muted">
+        <Legend color="var(--sd-ok)" glyph="✓" label="Covered: run by the tests" />
+        <Legend color="var(--sd-crit)" glyph="✗" label="Uncovered: never run" />
+        {f.branches && <Legend color="var(--sd-warn)" glyph="◆" label="Branches taken, of the line’s" />}
+        {f.functions && <Legend color="var(--sd-crit)" glyph="ƒ" label="Function never called" />}
+        <span>Unmarked lines aren’t coverable (comments, declarations, blank lines).</span>
+      </div>
+      <section ref={source} aria-label="Source code with coverage" className="overflow-auto bg-canvas py-2 font-mono text-[11.5px] leading-[1.85]">
+        {f.lines.map((line) => (
+          <CoverageSourceLine
+            key={line.number}
+            line={line}
+            state={lineState(line.number)}
+            branches={branchAt.get(line.number)}
+            uncalled={uncalledAt.get(line.number)}
+          />
+        ))}
+        {f.lines.length === 0 && <p className="m-0 px-5 py-2 font-sans text-[13px] text-fg-faint">This file’s language can’t be shown.</p>}
+      </section>
+      {f.truncated && (
+        <p className="m-0 border-t border-line px-5 py-3 text-xs text-fg-faint">
+          The file is longer; only its first {formatNumber(f.lines.length)} lines are shown.
+        </p>
+      )}
+    </>
+  )
+}
+
+function CoverageSourceLine({ line, state, branches, uncalled }: Readonly<{
+  line: FileCoverage['lines'][number]
+  state: LineState | undefined
+  branches?: { taken: number; total: number }
+  uncalled?: string[]
+}>) {
+  const color = state ? LINE_MARK[state].color : 'transparent'
+  return (
+    <div data-line={line.number} data-coverage={state} className="flex" style={{ background: state === 'uncovered' ? 'color-mix(in oklch, var(--sd-crit) 13%, transparent)' : 'transparent', boxShadow: `inset 3px 0 0 ${color}` }}>
+      <span className="w-[66px] flex-none pr-2 text-right select-none" style={{ color: state === 'uncovered' ? 'var(--sd-crit)' : 'var(--sd-faint)' }}>{line.number}</span>
+      <span className="w-5 flex-none text-center select-none" style={{ color }} aria-label={state}>{state && LINE_MARK[state].glyph}</span>
+      <span className="pr-5 whitespace-pre"><Tokens tokens={line.tokens} /></span>
+      <Marks branches={branches} uncalled={uncalled} />
+    </div>
   )
 }
 

@@ -52,7 +52,8 @@ function olderRow(id: number): AnalysisRow | null {
 export function analysisDetail(id: number): AnalysisDetail | null {
   const row = ROWS.find((r) => r.id === id) ?? olderRow(id)
   if (!row) return null
-  const project = projectDetail(row.project)!
+  const project = projectDetail(row.project)
+  if (!project) return null
   const same = ROWS.filter((r) => r.project === row.project && r.branch === row.branch)
   const at = same.findIndex((r) => r.id === row.id)
   // The newest analysis continues the older, synthesized history.

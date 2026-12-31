@@ -429,7 +429,8 @@ function PullRequests({ p }: Readonly<{ p: ProjectDetail }>) {
 
 function History({ history, branch }: Readonly<{ history: ProjectHistoryPoint[]; branch: string }>) {
   const series = (pick: (h: ProjectHistoryPoint) => number | null) => history.map(pick).filter((v): v is number => v != null)
-  const last = history.at(-1)!
+  const last = history.at(-1)
+  if (!last) return null
   const lines: { label: string; values: number[]; value: string; worseUp: boolean }[] = [
     { label: 'Issues', values: series((h) => h.issues), value: last.issues == null ? '—' : formatNumber(last.issues), worseUp: true },
     { label: 'Coverage', values: series((h) => h.coverage), value: last.coverage == null ? '—' : `${last.coverage.toFixed(1)}%`, worseUp: false },
@@ -440,8 +441,8 @@ function History({ history, branch }: Readonly<{ history: ProjectHistoryPoint[];
     <Card id="history" title="History" subtitle={`last ${history.length} ${history.length === 1 ? 'analysis' : 'analyses'} · ${branch}`}>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
         {lines.map((l) => {
-          const first = l.values[0]
-          const end = l.values.at(-1)!
+          const first = l.values[0] ?? 0
+          const end = l.values.at(-1) ?? first
           const worse = l.values.length > 1 && (l.worseUp ? end > first : end < first)
           return (
             <div key={l.label} className="flex flex-col gap-1.5">

@@ -60,26 +60,7 @@ function Component({ c }: Readonly<{ c: ComponentDetail }>) {
   ]
   return (
     <div className="grid grid-cols-1 gap-5 min-[1100px]:grid-cols-[220px_minmax(0,1fr)]">
-      <nav aria-label={`${c.project} components`} className="flex flex-col gap-0.5 self-start rounded-xl bg-panel-2 p-2 edge">
-        <Link to={projectUrl(c.project, c.branch, c.mainBranch)} className="px-2.5 py-1.5 text-[12.5px] text-fg-muted">
-          ← {c.project}
-        </Link>
-        {c.siblings.map((s) => {
-          const on = s.path === c.path
-          return (
-            <Link
-              key={s.path}
-              to={componentUrl(c.project, s.path, c.branch, c.mainBranch)}
-              aria-current={on ? 'page' : undefined}
-              className="flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] hover:bg-hover"
-              style={{ background: on ? 'var(--sd-panel)' : undefined, color: on ? 'var(--sd-text)' : 'var(--sd-muted)' }}
-            >
-              <Mono className="truncate">{componentLabel(s.path)}</Mono>
-              <Mono className="text-[10.5px] text-fg-faint">{s.issues}</Mono>
-            </Link>
-          )
-        })}
-      </nav>
+      <ComponentNav c={c} />
 
       <div className="flex min-w-0 flex-col gap-5">
         <div className="flex flex-col gap-2">
@@ -128,10 +109,38 @@ function Component({ c }: Readonly<{ c: ComponentDetail }>) {
   )
 }
 
+function ComponentNav({ c }: Readonly<{ c: ComponentDetail }>) {
+  return (
+    <nav aria-label={`${c.project} components`} className="flex flex-col gap-0.5 self-start rounded-xl bg-panel-2 p-2 edge">
+      <Link to={projectUrl(c.project, c.branch, c.mainBranch)} className="px-2.5 py-1.5 text-[12.5px] text-fg-muted">
+        ← {c.project}
+      </Link>
+      {c.siblings.map((s) => {
+        const on = s.path === c.path
+        return (
+          <Link
+            key={s.path}
+            to={componentUrl(c.project, s.path, c.branch, c.mainBranch)}
+            aria-current={on ? 'page' : undefined}
+            className="flex items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-[12.5px] hover:bg-hover"
+            style={{ background: on ? 'var(--sd-panel)' : undefined, color: on ? 'var(--sd-text)' : 'var(--sd-muted)' }}
+          >
+            <Mono className="truncate">{componentLabel(s.path)}</Mono>
+            <Mono className="text-[10.5px] text-fg-faint">{s.issues}</Mono>
+          </Link>
+        )
+      })}
+    </nav>
+  )
+}
+
 function Trend({ c }: Readonly<{ c: ComponentDetail }>) {
   const series = c.trend.map((t) => t.open)
-  const first = series[0]
-  const last = series.at(-1)!
+  const firstPoint = c.trend[0]
+  const lastPoint = c.trend.at(-1)
+  if (!firstPoint || !lastPoint) return null
+  const first = firstPoint.open
+  const last = lastPoint.open
   const change = last - first
   const worse = change > 0
   return (
@@ -150,7 +159,7 @@ function Trend({ c }: Readonly<{ c: ComponentDetail }>) {
       />
       <div className="flex justify-between font-mono text-[9.5px] text-fg-faint">
         <span>{shortDate(c.trend[0].date)}</span>
-        <span>{shortDate(c.trend.at(-1)!.date)}</span>
+        <span>{shortDate(lastPoint.date)}</span>
       </div>
     </Card>
   )

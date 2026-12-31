@@ -38,7 +38,7 @@ const PROJECTS: ProjectHealth[] = [
     components: [
       project(['services/checkout-api', 'Go · @checkout', 'failed', ['C', 'E', 'B'], 61.3, 6, [33, 34, 36, 35, 37, 38, 40, 41]]),
       project(['services/fraud-scoring', 'Python · @risk-ml', 'failed', ['B', 'D', 'C'], 48.9, 3, [29, 30, 31, 31, 33, 34, 36, 37]]),
-      project(['packages/web-checkout', 'TypeScript · @web-platform', 'failed', ['B', 'D', 'A'], 72.0, 2, [24, 24, 25, 27, 26, 27, 28, 28]]),
+      project(['packages/web-checkout', 'TypeScript · @web-platform', 'failed', ['B', 'D', 'A'], 72, 2, [24, 24, 25, 27, 26, 27, 28, 28]]),
       project(['services/ledger', 'Rust · @ledger-team', 'passed', ['A', 'A', 'B'], 84.1, 2, [18, 17, 17, 15, 14, 14, 13, 12]]),
     ],
   }),
@@ -46,7 +46,7 @@ const PROJECTS: ProjectHealth[] = [
   project(['ml-feature-store', 'acme/ml-feature-store · Python', 'failed', ['C', 'B', 'D'], 41.7, 11, [150, 154, 158, 161, 165, 168, 170, 173]]),
   project(['mobile-bff', 'acme/mobile-bff · TypeScript', 'failed', ['C', 'C', 'B'], 63.1, 5, [74, 73, 75, 72, 71, 73, 72, 71]]),
   project(['data-pipeline', 'acme/data-pipeline · Python', 'partial', ['B', 'C', 'C'], 52.3, 4, [70, 69, 68, 68, 66, 65, 65, 64]]),
-  project(['inventory-service', 'acme/inventory-service · Java', 'running', ['B', 'B', 'C'], 66.0, 0, [101, 100, 99, 99, 98, 97, 97, 96]]),
+  project(['inventory-service', 'acme/inventory-service · Java', 'running', ['B', 'B', 'C'], 66, 0, [101, 100, 99, 99, 98, 97, 97, 96]]),
 ]
 
 type KpiRow = [DrillMetric, string, string, string, string, 'good' | 'bad', string, number[]]
@@ -56,8 +56,8 @@ const KPIS: Record<Scope, KpiRow[]> = {
     ['gate', 'Gate pass rate', '81', '%', '−3 pts', 'bad', '253 of 312 passing', [86, 85, 85, 84, 84, 83, 82, 81]],
     ['critical', 'Blocker + critical', '47', '', '+9', 'bad', '9 introduced this week', [38, 40, 37, 39, 41, 40, 44, 47]],
     ['vulns', 'Vulnerabilities', '23', '', '−6', 'good', '5 critical · 14 projects', [33, 31, 32, 30, 28, 27, 25, 23]],
-    ['coverage', 'Coverage', '72.4', '%', '+1.1', 'good', 'new code 76.8%', [70.9, 71.2, 71.0, 71.5, 71.8, 72.0, 72.1, 72.4]],
-    ['dup', 'Duplication', '3.1', '%', '+0.2', 'bad', '1.2M duplicated lines', [2.8, 2.9, 2.9, 3.0, 2.9, 3.0, 3.1, 3.1]],
+    ['coverage', 'Coverage', '72.4', '%', '+1.1', 'good', 'new code 76.8%', [70.9, 71.2, 71, 71.5, 71.8, 72, 72.1, 72.4]],
+    ['dup', 'Duplication', '3.1', '%', '+0.2', 'bad', '1.2M duplicated lines', [2.8, 2.9, 2.9, 3, 2.9, 3, 3.1, 3.1]],
     ['debt', 'Tech debt', '412', 'days', '−18d', 'good', 'ratio 2.8%', [438, 434, 431, 427, 422, 419, 415, 412]],
   ],
   mine: [
@@ -137,6 +137,63 @@ function gateDays() {
 /** How each mock value stands, as the server judges it. */
 const KPI_TONE: Record<DrillMetric, Kpi['tone']> = { gate: 'warn', critical: 'crit', vulns: 'crit', coverage: 'warn', dup: 'warn', debt: 'warn' }
 
+function focusItems(): Overview['focus'] {
+  return [
+    {
+      severity: 'critical',
+      tag: 'Your team · blocks main',
+      title: 'checkout-api is blocking its gate on main',
+      body: '2 critical vulnerabilities in new code — SQL built from request input in orders/repo.go. Blocking for 3 consecutive analyses.',
+      trail: [
+        { text: 'payments-platform', emphasis: 'muted' },
+        { text: 'services/checkout-api', emphasis: 'strong' },
+        { text: '~1h 15m', emphasis: 'faint' },
+      ],
+      cta: 'Review 2',
+      drill: 'vulns',
+    },
+    {
+      severity: 'blocker',
+      tag: 'Blocker · 3h ago',
+      title: 'Live Stripe secret committed to billing-service',
+      body: 'StripeConfig.java:14 contains an sk_live key. Rotate it in Stripe first — it is already in git history.',
+      trail: [
+        { text: 'billing-service', emphasis: 'muted' },
+        { text: 'config/StripeConfig.java', emphasis: 'strong' },
+        { text: 'CWE-798', emphasis: 'faint' },
+      ],
+      cta: 'Open',
+      drill: 'critical',
+      // As the server links new issues: the Issues page, on this one.
+      link: '/issues?project=billing-service&branch=main&sev=blocker&file=src%2Fmain%2Fjava%2Fcom%2Facme%2Fbilling%2Fconfig%2FStripeConfig.java&issue=6',
+    },
+    {
+      severity: 'major',
+      tag: 'Coverage −6.2 pts',
+      title: 'fraud-scoring coverage fell to 48.9% on new code',
+      body: 'The new scoring/config.py loader ships untested. Gate requires 80% on new code.',
+      trail: [
+        { text: 'payments-platform', emphasis: 'muted' },
+        { text: 'services/fraud-scoring', emphasis: 'strong' },
+      ],
+      cta: 'Files',
+      drill: 'coverage',
+    },
+    {
+      severity: 'minor',
+      tag: 'Assigned to you',
+      title: '7 issues assigned to you · 3 introduced this week',
+      body: 'Oldest: unchecked error from json.Encode in internal/http/handler.go (9 days).',
+      trail: [
+        { text: '4 in checkout-api', emphasis: 'muted' },
+        { text: '3 in sdk-js', emphasis: 'muted' },
+      ],
+      cta: 'My issues',
+      drill: 'critical',
+    },
+  ]
+}
+
 export function overview(scope: Scope, range: Range): Overview {
   const mine = scope === 'mine'
   const kpis: Kpi[] = KPIS[scope].map(([metric, label, value, unit, delta, tone, sub, series]) => ({
@@ -153,60 +210,7 @@ export function overview(scope: Scope, range: Range): Overview {
   return {
     teams: true,
     summary: { projects: 312, components: 611, lastSounding: '12m ago' },
-    focus: [
-      {
-        severity: 'critical',
-        tag: 'Your team · blocks main',
-        title: 'checkout-api is blocking its gate on main',
-        body: '2 critical vulnerabilities in new code — SQL built from request input in orders/repo.go. Blocking for 3 consecutive analyses.',
-        trail: [
-          { text: 'payments-platform', emphasis: 'muted' },
-          { text: 'services/checkout-api', emphasis: 'strong' },
-          { text: '~1h 15m', emphasis: 'faint' },
-        ],
-        cta: 'Review 2',
-        drill: 'vulns',
-      },
-      {
-        severity: 'blocker',
-        tag: 'Blocker · 3h ago',
-        title: 'Live Stripe secret committed to billing-service',
-        body: 'StripeConfig.java:14 contains an sk_live key. Rotate it in Stripe first — it is already in git history.',
-        trail: [
-          { text: 'billing-service', emphasis: 'muted' },
-          { text: 'config/StripeConfig.java', emphasis: 'strong' },
-          { text: 'CWE-798', emphasis: 'faint' },
-        ],
-        cta: 'Open',
-        drill: 'critical',
-        // As the server links new issues: the Issues page, on this one.
-        link: '/issues?project=billing-service&branch=main&sev=blocker&file=src%2Fmain%2Fjava%2Fcom%2Facme%2Fbilling%2Fconfig%2FStripeConfig.java&issue=6',
-      },
-      {
-        severity: 'major',
-        tag: 'Coverage −6.2 pts',
-        title: 'fraud-scoring coverage fell to 48.9% on new code',
-        body: 'The new scoring/config.py loader ships untested. Gate requires 80% on new code.',
-        trail: [
-          { text: 'payments-platform', emphasis: 'muted' },
-          { text: 'services/fraud-scoring', emphasis: 'strong' },
-        ],
-        cta: 'Files',
-        drill: 'coverage',
-      },
-      {
-        severity: 'minor',
-        tag: 'Assigned to you',
-        title: '7 issues assigned to you · 3 introduced this week',
-        body: 'Oldest: unchecked error from json.Encode in internal/http/handler.go (9 days).',
-        trail: [
-          { text: '4 in checkout-api', emphasis: 'muted' },
-          { text: '3 in sdk-js', emphasis: 'muted' },
-        ],
-        cta: 'My issues',
-        drill: 'critical',
-      },
-    ],
+    focus: focusItems(),
     focusTotal: 19,
     health: {
       score: mine ? 61 : 74,

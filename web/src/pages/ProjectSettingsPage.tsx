@@ -137,7 +137,9 @@ function describe(c: ProjectSettingChange) {
 function QualityGateSetting({ settings, isAdmin, save }: Readonly<SettingProps>) {
   const api = useApi()
   const gates = useAsync(() => api.gates(), [api])
-  const server = gates.state === 'ready' ? gates.data.gates.filter((g) => g.server) : []
+  const server = gates.state === 'ready'
+    ? gates.data.gates.filter((g): g is typeof g & { server: NonNullable<typeof g.server> } => g.server !== null)
+    : []
   const current = settings.qualityGate?.id ?? null
   const [choice, setChoice] = useState(current === null ? '' : String(current))
   const { busy, error, run } = useSave(save)
@@ -163,7 +165,7 @@ function QualityGateSetting({ settings, isAdmin, save }: Readonly<SettingProps>)
           >
             <option value="">The gate in sonda.toml</option>
             {server.map((g) => (
-              <option key={g.server!.id} value={g.server!.id}>
+              <option key={g.server.id} value={g.server.id}>
                 {g.name} · {g.conditions.length} {g.conditions.length === 1 ? 'condition' : 'conditions'}
               </option>
             ))}

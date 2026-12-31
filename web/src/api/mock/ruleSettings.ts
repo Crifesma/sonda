@@ -57,90 +57,122 @@ function projectSettingOf(mine: OwnRule | undefined): 'on' | 'off' | null {
   return mine.on ? 'on' : 'off'
 }
 
-/** Rule profiles and settings on the mock server, deciding states as the server does (ADR-0016, ADR-0018). */
-export function mockRuleSettings() {
-  const profiles: MockProfile[] = [{ id: 1, name: 'sonda way', builtin: true, rules: new Map() }]
-  let defaultId = 1
-  const chosen = new Map<string, number>()
-  const own = new Map<string, Map<string, OwnRule>>()
+type RuleSettingsStore = {
+  profiles: MockProfile[]
+  defaultId: number
+  chosen: Map<string, number>
+  own: Map<string, Map<string, OwnRule>>
+}
+
+type RuleSettingsContext = {
+  store: RuleSettingsStore
+  change: (by: string, note?: string) => RuleSettingChange
+  checkNote: (note?: string) => void
+  profileOf: (project: string) => MockProfile
+  ruleState: (rule: Rule, project: string) => ProjectRuleState
+  off: (rule: string, project: string) => boolean
+  editableDefault: () => MockProfile
+}
+
+function createRuleSettingsContext(): RuleSettingsContext {
+  const store: RuleSettingsStore = {
+    profiles: [{ id: 1, name: 'sonda way', builtin: true, rules: new Map() }],
+    defaultId: 1,
+    chosen: new Map(),
+    own: new Map(),
+  }
   const change = (by: string, note?: string): RuleSettingChange => ({ note: note?.trim() || null, changedBy: by, changedAt: new Date().toISOString() })
   const checkNote = (note?: string) => {
     if (note && note.trim().length > 500) throw new Error('a note has at most 500 characters')
   }
-  const profileOf = (project: string) => profiles.find((p) => p.id === (chosen.get(project) ?? defaultId))!
-
-  function state(rule: Rule, project: string): ProjectRuleState {
+  const profileOf = (project: string): MockProfile => {
+    const profile = store.profiles.find((item) => item.id === (store.chosen.get(project) ?? store.defaultId))
+    if (!profile) throw new Error('the selected rule profile is unavailable')
+    return profile
+  }
+  const ruleState = (rule: Rule, project: string): ProjectRuleState => {
     const toml = SONDA_TOML[project] ?? null
     const [scannerOn, scannerBy] = scannerSetting(rule, toml)
-    const mine = own.get(project)?.get(rule.id)
+    const mine = store.own.get(project)?.get(rule.id)
     const inProfile = profileOf(project).rules.get(rule.id)
     const server = serverSetting(mine, inProfile)
     const tomlSeverity = toml?.severity[rule.id] && toml.severity[rule.id] !== rule.severity ? toml.severity[rule.id] : null
     const [severity, severityBy] = severitySetting(inProfile?.severity ?? null, tomlSeverity ?? null)
     const base = { severity, severityBy, projectSetting: projectSettingOf(mine) }
-    // Scans apply the server's settings, except where the repository's are unknown.
     const applied = toml !== null
     if (server?.on && !applied && !scannerOn) return { ...base, on: false, setBy: scannerBy, change: server.change, conflict: true }
     if (server) return { ...base, on: server.on, setBy: server.by, change: server.change, conflict: false }
     return { ...base, on: scannerOn, setBy: scannerBy, change: null, conflict: false }
   }
-
-  /** Whether the server leaves a rule's findings out for a project. */
-  function off(rule: string, project: string): boolean {
-    const mine = own.get(project)?.get(rule)
+  const off = (rule: string, project: string): boolean => {
+    const mine = store.own.get(project)?.get(rule)
     if (mine) return !mine.on
-    const p = profileOf(project).rules.get(rule)
-    return p ? !p.on : false
+    const inProfile = profileOf(project).rules.get(rule)
+    return inProfile ? !inProfile.on : false
   }
-
-  /** The default profile, made editable: "sonda way" can't change, so "Server settings" takes its place. */
-  function editableDefault(): MockProfile {
-    const current = profiles.find((x) => x.id === defaultId)!
+  const editableDefault = (): MockProfile => {
+    const current = store.profiles.find((item) => item.id === store.defaultId)
+    if (!current) throw new Error('the default rule profile is unavailable')
     if (!current.builtin) return current
-    const p = profiles.find((x) => x.name === 'Server settings') ?? { id: Math.max(...profiles.map((x) => x.id)) + 1, name: 'Server settings', builtin: false, rules: new Map() }
-    if (!profiles.includes(p)) profiles.push(p)
-    defaultId = p.id
-    return p
+    let profile = store.profiles.find((item) => item.name === 'Server settings')
+    if (!profile) {
+      profile = { id: Math.max(...store.profiles.map((item) => item.id)) + 1, name: 'Server settings', builtin: false, rules: new Map() }
+      store.profiles.push(profile)
+    }
+    store.defaultId = profile.id
+    return profile
   }
+  return { store, change, checkNote, profileOf, ruleState, off, editableDefault }
+}
 
+function catalogSettingApi(context: RuleSettingsContext) {
+  const { store, ruleState, off } = context
   return {
     off,
-    /** The catalog with where each rule is off, and which profiles set it. */
     withSettings(rules: Rule[], projects: string[]): Rule[] {
-      const def = profiles.find((p) => p.id === defaultId)!
-      return rules.map((r) => {
+      const defaultProfile = store.profiles.find((profile) => profile.id === store.defaultId)
+      return rules.map((rule) => {
         const counts = { sondaToml: 0, server: 0 }
-        for (const p of projects) {
-          const s = state(r, p)
-          if (s.on) continue
-          if (s.setBy === 'sonda_toml') counts.sondaToml++
-          if (s.setBy === 'profile' || s.setBy === 'project') counts.server++
+        for (const project of projects) {
+          const setting = ruleState(rule, project)
+          if (setting.on) continue
+          if (setting.setBy === 'sonda_toml') counts.sondaToml++
+          if (setting.setBy === 'profile' || setting.setBy === 'project') counts.server++
         }
-        const inDefault = def.rules.get(r.id)
+        const inDefault = defaultProfile?.rules.get(rule.id)
+        const inProfiles = store.profiles.flatMap((profile) => {
+          const setting = profile.rules.get(rule.id)
+          return setting ? [{ id: profile.id, name: profile.name, on: setting.on, severity: setting.severity }] : []
+        })
         return {
-          ...r,
+          ...rule,
           serverOff: inDefault && !inDefault.on ? inDefault.change : null,
-          inProfiles: profiles.filter((p) => p.rules.has(r.id)).map((p) => ({ id: p.id, name: p.name, on: p.rules.get(r.id)!.on, severity: p.rules.get(r.id)!.severity })),
+          inProfiles,
           offIn: counts.sondaToml + counts.server ? counts : null,
-          ignoredIn: projects.filter((p) => ignoresRule(SONDA_TOML[p], r.id)).length,
+          ignoredIn: projects.filter((project) => ignoresRule(SONDA_TOML[project], rule.id)).length,
         }
       })
     },
+  }
+}
+
+function projectSettingApi(context: RuleSettingsContext) {
+  const { store, profileOf, ruleState, off } = context
+  return {
     projectRules(project: string, languages: string[], rules: Rule[], openIssues: { project: string; rule: string }[]): ProjectRules {
-      const p = profileOf(project)
+      const profile = profileOf(project)
       const relevant: ProjectRule[] = rules
-        .filter((r) => r.languages.some((l) => languages.includes(l)))
-        .map((r) => {
-          const found = openIssues.filter((i) => i.project === project && i.rule === r.id).length
-          const hidden = off(r.id, project)
-          // The catalog's description, without the global counts.
-          const { serverOff: _s, inProfiles: _p, offIn: _o, ignoredIn: _g, openIssues: _i, projects: _n, ...info } = r
-          return { ...info, state: state(r, project), openIssues: hidden ? 0 : found, hiddenIssues: hidden ? found : 0 }
+        .filter((rule) => rule.languages.some((language) => languages.includes(language)))
+        .map((rule) => {
+          const found = openIssues.filter((issue) => issue.project === project && issue.rule === rule.id).length
+          const hidden = off(rule.id, project)
+          const { serverOff: _serverOff, inProfiles: _inProfiles, offIn: _offIn, ignoredIn: _ignoredIn, openIssues: _openIssues, projects: _projects, ...info } = rule
+          return { ...info, state: ruleState(rule, project), openIssues: hidden ? 0 : found, hiddenIssues: hidden ? found : 0 }
         })
       return {
         project,
         mainBranch: 'main',
-        profile: { id: p.id, name: p.name, isDefault: p.id === defaultId, chosen: chosen.has(project) },
+        profile: { id: profile.id, name: profile.name, isDefault: profile.id === store.defaultId, chosen: store.chosen.has(project) },
         profileApplied: project in SONDA_TOML ? SONDA_TOML[project] !== null : null,
         sondaToml: SONDA_TOML[project] ?? null,
         languages,
@@ -148,81 +180,105 @@ export function mockRuleSettings() {
         tomlChanges: TOML_CHANGES[project] ?? [],
       }
     },
-    profiles(projects: string[]): RuleProfileSummary[] {
-      return profiles
-        .map((p) => ({ id: p.id, name: p.name, builtin: p.builtin, isDefault: p.id === defaultId, rules: p.rules.size, projects: projects.filter((k) => profileOf(k).id === p.id) }))
-        .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))
+  }
+}
+
+function profileSummaries(context: RuleSettingsContext, projects: string[]): RuleProfileSummary[] {
+  const { store, profileOf } = context
+  return store.profiles
+    .map((profile) => ({ id: profile.id, name: profile.name, builtin: profile.builtin, isDefault: profile.id === store.defaultId, rules: profile.rules.size, projects: projects.filter((key) => profileOf(key).id === profile.id) }))
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))
+}
+
+function profileQueryApi(context: RuleSettingsContext) {
+  const { store } = context
+  return {
+    profiles: (projects: string[]): RuleProfileSummary[] => profileSummaries(context, projects),
+    profileDetail(id: number, projects: string[], names: Map<string, string>): RuleProfileDetail {
+      const summary = profileSummaries(context, projects).find((item) => item.id === id)
+      const profile = store.profiles.find((item) => item.id === id)
+      if (!summary || !profile) throw new Error('not found')
+      const rulesSet = [...profile.rules.entries()]
+        .map(([rule, setting]) => ({ rule, name: names.get(rule) ?? null, on: setting.on, severity: setting.severity, change: setting.change }))
+        .sort((a, b) => a.rule.localeCompare(b.rule))
+      return { ...summary, rulesSet }
     },
-    /** Turns a rule off in the default profile. */
-    turnOff(rule: string, by: string, note?: string) {
+  }
+}
+
+function profileMutationApi(context: RuleSettingsContext) {
+  const { store, change, checkNote, editableDefault } = context
+  return {
+    turnOff(rule: string, by: string, note?: string): void {
       checkNote(note)
       editableDefault().rules.set(rule, { on: false, severity: null, change: change(by, note) })
     },
-    /** Takes a rule back to its default in the default profile. */
-    turnBackOn(rule: string, note?: string) {
+    turnBackOn(rule: string, note?: string): void {
       checkNote(note)
       editableDefault().rules.delete(rule)
     },
-    setProject(project: string, rule: string, setting: ProjectRuleSetting, by: string, note?: string) {
+    setProject(project: string, rule: string, setting: ProjectRuleSetting, by: string, note?: string): void {
       checkNote(note)
       if (!['on', 'off', 'inherit'].includes(setting)) throw new Error('state is on, off or inherit')
-      const map = own.get(project) ?? new Map()
-      own.set(project, map)
-      if (setting === 'inherit') map.delete(rule)
-      else map.set(rule, { on: setting === 'on', change: change(by, note) })
-    },
-    profileDetail(id: number, projects: string[], names: Map<string, string>): RuleProfileDetail {
-      const summary = this.profiles(projects).find((p) => p.id === id)
-      const p = profiles.find((x) => x.id === id)
-      if (!summary || !p) throw new Error('not found')
-      const rulesSet = [...p.rules.entries()]
-        .map(([rule, r]) => ({ rule, name: names.get(rule) ?? null, on: r.on, severity: r.severity, change: r.change }))
-        .sort((a, b) => a.rule.localeCompare(b.rule))
-      return { ...summary, rulesSet }
+      const rules = store.own.get(project) ?? new Map()
+      store.own.set(project, rules)
+      if (setting === 'inherit') rules.delete(rule)
+      else rules.set(rule, { on: setting === 'on', change: change(by, note) })
     },
     createProfile(name: string, _by: string, copyFrom?: number): { id: number; name: string } {
       const trimmed = name.trim()
       if (!trimmed || trimmed.length > 100) throw new Error("a profile's name has 1-100 characters")
-      if (profiles.some((p) => p.name === trimmed)) throw new Error(`a profile named "${trimmed}" exists`)
-      const from = copyFrom === undefined ? undefined : profiles.find((p) => p.id === copyFrom)
+      if (store.profiles.some((profile) => profile.name === trimmed)) throw new Error(`a profile named "${trimmed}" exists`)
+      const from = copyFrom === undefined ? undefined : store.profiles.find((profile) => profile.id === copyFrom)
       if (copyFrom !== undefined && !from) throw new Error(`no profile ${copyFrom} to copy`)
-      const p: MockProfile = { id: Math.max(...profiles.map((x) => x.id)) + 1, name: trimmed, builtin: false, rules: new Map(from?.rules ?? []) }
-      profiles.push(p)
-      return { id: p.id, name: p.name }
+      const profile: MockProfile = { id: Math.max(...store.profiles.map((item) => item.id)) + 1, name: trimmed, builtin: false, rules: new Map(from?.rules ?? []) }
+      store.profiles.push(profile)
+      return { id: profile.id, name: profile.name }
     },
-    updateProfile(id: number, patch: { name?: string; isDefault?: true }) {
-      const p = profiles.find((x) => x.id === id)
-      if (!p) throw new Error('not found')
+    updateProfile(id: number, patch: { name?: string; isDefault?: true }): void {
+      const profile = store.profiles.find((item) => item.id === id)
+      if (!profile) throw new Error('not found')
       if (patch.name !== undefined) {
-        if (p.builtin) throw new Error("sonda way can't be renamed")
+        if (profile.builtin) throw new Error("sonda way can't be renamed")
         const name = patch.name.trim()
         if (!name || name.length > 100) throw new Error("a profile's name has 1-100 characters")
-        if (profiles.some((x) => x.id !== id && x.name === name)) throw new Error(`a profile named "${name}" exists`)
-        p.name = name
+        if (store.profiles.some((item) => item.id !== id && item.name === name)) throw new Error(`a profile named "${name}" exists`)
+        profile.name = name
       }
-      if (patch.isDefault) defaultId = id
+      if (patch.isDefault) store.defaultId = id
     },
-    deleteProfile(id: number) {
-      const p = profiles.find((x) => x.id === id)
-      if (!p) throw new Error('not found')
-      if (p.builtin || id === defaultId) throw new Error("sonda way and the default profile can't be deleted")
-      const users = [...chosen.entries()].filter(([, v]) => v === id).map(([k]) => k)
-      if (users.length) throw new Error(`projects use this profile: ${users.sort((a, b) => a.localeCompare(b)).join(', ')}`)
-      profiles.splice(profiles.indexOf(p), 1)
+    deleteProfile(id: number): void {
+      const profile = store.profiles.find((item) => item.id === id)
+      if (!profile) throw new Error('not found')
+      if (profile.builtin || id === store.defaultId) throw new Error("sonda way and the default profile can't be deleted")
+      const users = [...store.chosen.entries()].filter(([, value]) => value === id).map(([key]) => key)
+      if (users.length) throw new Error(`projects use this profile: ${users.toSorted((a, b) => a.localeCompare(b)).join(', ')}`)
+      store.profiles.splice(store.profiles.indexOf(profile), 1)
     },
-    setProfileRule(id: number, rule: string, setting: ProjectRuleSetting, by: string, severity?: Severity | null, note?: string) {
+    setProfileRule(id: number, rule: string, setting: ProjectRuleSetting, by: string, severity?: Severity | null, note?: string): void {
       checkNote(note)
-      const p = profiles.find((x) => x.id === id)
-      if (!p) throw new Error('not found')
-      if (p.builtin) throw new Error("sonda way is the catalog's defaults and can't change; copy it")
+      const profile = store.profiles.find((item) => item.id === id)
+      if (!profile) throw new Error('not found')
+      if (profile.builtin) throw new Error("sonda way is the catalog's defaults and can't change; copy it")
       if (!['on', 'off', 'inherit'].includes(setting)) throw new Error('state is on, off or inherit')
-      if (setting === 'inherit') p.rules.delete(rule)
-      else p.rules.set(rule, { on: setting === 'on', severity: severity ?? null, change: change(by, note) })
+      if (setting === 'inherit') profile.rules.delete(rule)
+      else profile.rules.set(rule, { on: setting === 'on', severity: severity ?? null, change: change(by, note) })
     },
-    setProjectProfile(project: string, profile: number | null) {
-      if (profile === null) chosen.delete(project)
-      else if (!profiles.some((p) => p.id === profile)) throw new Error(`no profile ${profile}`)
-      else chosen.set(project, profile)
+    setProjectProfile(project: string, profile: number | null): void {
+      if (profile === null) store.chosen.delete(project)
+      else if (store.profiles.some((item) => item.id === profile)) store.chosen.set(project, profile)
+      else throw new Error(`no profile ${profile}`)
     },
+  }
+}
+
+/** Rule profiles and settings on the mock server, deciding states as the server does (ADR-0016, ADR-0018). */
+export function mockRuleSettings() {
+  const context = createRuleSettingsContext()
+  return {
+    ...catalogSettingApi(context),
+    ...projectSettingApi(context),
+    ...profileQueryApi(context),
+    ...profileMutationApi(context),
   }
 }

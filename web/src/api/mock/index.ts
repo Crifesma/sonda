@@ -65,13 +65,12 @@ function patchedText(value: string | null | undefined, current: string | null): 
   return value?.trim() || null
 }
 
-/** The mock server's data, and the checks its methods share. */
-function mockState(latency: number, options: MockOptions) {
+/** Mutable seed data shared by the mock API's endpoint groups. */
+function createMockData(options: MockOptions) {
   const issues = structuredClone(issuesData) as IssueDetail[]
   const catalog = structuredClone(rulesData) as RuleCatalog
   const users = structuredClone(MOCK_USERS)
   const tokens = mockTokens()
-  // What the methods replace, where every part of the mock sees it.
   const live = {
     github: structuredClone(options.githubApp === false ? NO_GITHUB_APP : MOCK_GITHUB_APP),
     manifestState: null as string | null,
@@ -87,15 +86,21 @@ function mockState(latency: number, options: MockOptions) {
   // Projects created ahead of their first upload, which never comes here.
   const waitingKeys: string[] = []
   const deleted: DeletedProject[] = []
+  const settings = new Map<string, MockProjectSettings & { qualityGate: number | null; githubRepository: string | null; changes: ProjectSettingChange[] }>()
+  const serverGates: { id: number; name: string; conditions: GateConditionInput[]; changedBy: string; changedAt: string }[] = []
+  return { issues, catalog, users, tokens, live, ruleSettings, projectKeys, waitingKeys, deleted, settings, serverGates }
+}
+
+type MockData = ReturnType<typeof createMockData>
+
+/** Project settings and gate operations shared by mock endpoints. */
+function createProjectState(data: MockData) {
+  const { live, projectKeys, waitingKeys, deleted, settings, serverGates } = data
   /** As the server refuses a deleted key until an admin allows it again. */
   const refuseDeleted = (key?: string) => {
     const d = key && deleted.find((x) => x.key === key && !x.allowedAt)
     if (d) throw new Error(`project "${key}" was deleted by ${d.deletedBy} on ${d.deletedAt.slice(0, 10)}; an admin can allow its key again on the Admin page`)
   }
-  // Each project's settings and their changes (ADR-0017), newest first.
-  const settings = new Map<string, MockProjectSettings & { qualityGate: number | null; githubRepository: string | null; changes: ProjectSettingChange[] }>()
-  // Gates held on the server (ADR-0017).
-  const serverGates: { id: number; name: string; conditions: GateConditionInput[]; changedBy: string; changedAt: string }[] = []
   const gateRef = (id: number | null) => {
     const g = serverGates.find((x) => x.id === id)
     return g ? { id: g.id, name: g.name } : null
@@ -115,7 +120,10 @@ function mockState(latency: number, options: MockOptions) {
   const settingsOf = (key: string) => {
     if (!projectKeys.includes(key) && !waitingKeys.includes(key)) throw new Error('not found')
     let s = settings.get(key)
-    if (!s) settings.set(key, (s = { name: null, mainBranch: 'main', qualityGate: null, githubRepository: null, changes: [] }))
+    if (!s) {
+      s = { name: null, mainBranch: 'main', qualityGate: null, githubRepository: null, changes: [] }
+      settings.set(key, s)
+    }
     return s
   }
   /** What the project list shows of them. */
@@ -137,10 +145,16 @@ function mockState(latency: number, options: MockOptions) {
     }
   }
   const findRule = (id: string) => {
-    if (!catalog.rules.some((r) => r.id === id)) throw new Error(`unknown rule "${id}" (see GET /api/rules)`)
+    if (!data.catalog.rules.some((r) => r.id === id)) throw new Error(`unknown rule "${id}" (see GET /api/rules)`)
   }
   /** As the server: findings of a rule the server turned off leave lists. */
-  const counted = () => issues.filter((i) => !ruleSettings.off(i.rule, i.project))
+  const counted = () => data.issues.filter((i) => !data.ruleSettings.off(i.rule, i.project))
+  return { refuseDeleted, gateRef, checkGate, usingGate, settingsOf, shown, settingsView, findRule, counted }
+}
+
+/** Session and authorization operations shared by mock endpoints. */
+function createSessionState(data: MockData, latency: number, options: MockOptions) {
+  const { users } = data
   const signedIn = options.signedIn ?? true
   const session: Session = { user: signedIn ? users[0] : null, authenticated: signedIn, readsRequireAuth: options.readsRequireAuth ?? false, version: '0.1.0', latestVersion: options.latestVersion ?? null }
   const asUser = (u: UserRow): User => ({ id: u.id, username: u.username, displayName: u.displayName, role: u.role, disabled: u.disabled })
@@ -149,9 +163,11 @@ function mockState(latency: number, options: MockOptions) {
     if (!user) throw new Error('not found')
     return user
   }
-  const requireAdmin = () => {
-    if (!session.user) throw new AuthError()
-    if (session.user.role !== 'admin') throw new Error('admins only')
+  const requireAdmin = (): User => {
+    const user = session.user
+    if (!user) throw new AuthError()
+    if (user.role !== 'admin') throw new Error('admins only')
+    return user
   }
   const checkPassword = (password: string) => {
     if (password.length < MIN_PASSWORD_LENGTH) throw new Error(`password must have at least ${MIN_PASSWORD_LENGTH} characters`)
@@ -160,7 +176,6 @@ function mockState(latency: number, options: MockOptions) {
   const guard = () => {
     if (!session.authenticated && session.readsRequireAuth) throw new AuthError()
   }
-
   const shell = (): Shell => ({
     org: { name: 'acme-corp', initials: 'AC', deployment: 'self-hosted', projectCount: 312 },
     user: session.user
@@ -172,7 +187,11 @@ function mockState(latency: number, options: MockOptions) {
     version: session.version,
     latestVersion: session.latestVersion,
   })
+  return { signedIn, session, asUser, findUser, requireAdmin, checkPassword, wait, guard, shell }
+}
 
+/** Issue lookup and triage updates shared by mock endpoints. */
+function createIssueState(issues: IssueDetail[], session: Session) {
   const findIssue = (id: number) => {
     const issue = issues.find((i) => i.id === id)
     if (!issue) throw new Error(`issue ${id} not found`)
@@ -200,8 +219,16 @@ function mockState(latency: number, options: MockOptions) {
     }
     return issue
   }
+  return { findIssue, update }
+}
 
-  return { issues, catalog, users, tokens, live, ruleSettings, projectKeys, waitingKeys, deleted, refuseDeleted, settings, serverGates, gateRef, checkGate, usingGate, settingsOf, shown, settingsView, findRule, counted, signedIn, session, asUser, findUser, requireAdmin, checkPassword, wait, guard, shell, findIssue, update }
+/** The mock server's data, and the checks its methods share. */
+function mockState(latency: number, options: MockOptions) {
+  const data = createMockData(options)
+  const projectState = createProjectState(data)
+  const sessionState = createSessionState(data, latency, options)
+  const issueState = createIssueState(data.issues, sessionState.session)
+  return { ...data, ...projectState, ...sessionState, ...issueState }
 }
 
 type MockState = ReturnType<typeof mockState>
@@ -213,93 +240,109 @@ export function createMockApi(latency = 250, options: MockOptions = {}): SondaAp
 
 /** Sessions, users and tokens. */
 function accountApi(m: MockState): Pick<SondaApi, 'session' | 'signIn' | 'signOut' | 'changePassword' | 'myTokens' | 'createToken' | 'revokeMyToken' | 'tokens' | 'revokeToken' | 'createTokenFor' | 'users' | 'createUser' | 'updateUser' | 'shell'> {
-  const { users, tokens, refuseDeleted, session, asUser, findUser, requireAdmin, checkPassword, wait, shell } = m
+  return { ...sessionApi(m), ...tokenApi(m), ...userApi(m) }
+}
+
+function sessionApi(m: MockState): Pick<SondaApi, 'session' | 'signIn' | 'signOut' | 'changePassword' | 'shell'> {
+  const { users, session, asUser, checkPassword, wait, shell } = m
   return {
-  session: () => wait(session),
-  signIn: async (username, password) => {
-    await wait(null)
-    const user = users.find((u) => u.username === username.toLowerCase())
-    if (!user || user.disabled || password !== MOCK_PASSWORD) throw new AuthError('Invalid username or password')
-    session.user = asUser(user)
-    session.authenticated = true
-  },
-  signOut: async () => {
-    await wait(null)
-    session.user = null
-    session.authenticated = false
-  },
-  changePassword: async (current, next) => {
-    await wait(null)
-    if (!session.user) throw new AuthError()
-    if (current !== MOCK_PASSWORD) throw new Error('the current password is wrong')
-    checkPassword(next)
-  },
-  myTokens: async () => {
-    if (!session.user) throw new AuthError()
-    return wait(tokens.list(session.user.username))
-  },
-  createToken: async (t) => {
-    if (!session.user) throw new AuthError()
-    refuseDeleted(t.project)
-    return wait(tokens.create(session.user.username, t))
-  },
-  revokeMyToken: async (id) => {
-    if (!session.user) throw new AuthError()
-    tokens.revoke(id, session.user.username, session.user.username)
-    await wait(null)
-  },
-  tokens: async () => {
-    requireAdmin()
-    return wait(tokens.list())
-  },
-  revokeToken: async (id) => {
-    requireAdmin()
-    tokens.revoke(id, session.user!.username)
-    await wait(null)
-  },
-  createTokenFor: async (username, t) => {
-    requireAdmin()
-    const owner = users.find((u) => u.username === username)
-    if (!owner) throw new Error(`no user named "${username}"`)
-    if (owner.disabled) throw new Error(`${username} is disabled, so its tokens wouldn't work`)
-    refuseDeleted(t.project)
-    return wait(tokens.create(username, t, session.user!.username))
-  },
-  users: async () => {
-    requireAdmin()
-    return wait(users)
-  },
-  createUser: async (input) => {
-    requireAdmin()
-    const { password, ...fields } = input
-    if (password === undefined && input.role === 'admin') throw new Error(NO_PASSWORD_ADMIN)
-    if (password !== undefined) checkPassword(password)
-    if (users.some((u) => u.username === input.username)) throw new Error(`username "${input.username}" is taken`)
-    const user: UserRow = { ...fields, id: users.length + 1, disabled: false, hasPassword: password !== undefined, createdAt: new Date().toISOString(), lastLoginAt: null }
-    users.push(user)
-    return wait(asUser(user))
-  },
-  updateUser: async (id, patch) => {
-    requireAdmin()
-    if (patch.password !== undefined) checkPassword(patch.password)
-    const user = findUser(id)
-    const activeAdmins = users.filter((u) => u.role === 'admin' && !u.disabled)
-    const staysAdmin = (patch.role ?? 'admin') === 'admin' && patch.disabled !== true
-    if (activeAdmins.length === 1 && activeAdmins[0].id === id && !staysAdmin) throw new Error('the last active admin cannot be disabled or made a member')
-    if (patch.role === 'admin' && !user.hasPassword && patch.password === undefined) throw new Error(NO_PASSWORD_ADMIN)
-    if (patch.password !== undefined) user.hasPassword = true
-    if (patch.displayName !== undefined) user.displayName = patch.displayName
-    if (patch.role !== undefined) user.role = patch.role
-    if (patch.disabled !== undefined) user.disabled = patch.disabled
-    return wait(asUser(user))
-  },
-  shell: () => wait(shell()),
+    session: () => wait(session),
+    signIn: async (username, password) => {
+      await wait(null)
+      const user = users.find((u) => u.username === username.toLowerCase())
+      if (!user || user.disabled || password !== MOCK_PASSWORD) throw new AuthError('Invalid username or password')
+      session.user = asUser(user)
+      session.authenticated = true
+    },
+    signOut: async () => {
+      await wait(null)
+      session.user = null
+      session.authenticated = false
+    },
+    changePassword: async (current, next) => {
+      await wait(null)
+      if (!session.user) throw new AuthError()
+      if (current !== MOCK_PASSWORD) throw new Error('the current password is wrong')
+      checkPassword(next)
+    },
+    shell: () => wait(shell()),
+  }
+}
+
+function tokenApi(m: MockState): Pick<SondaApi, 'myTokens' | 'createToken' | 'revokeMyToken' | 'tokens' | 'revokeToken' | 'createTokenFor'> {
+  const { users, tokens, refuseDeleted, session, requireAdmin, wait } = m
+  return {
+    myTokens: async () => {
+      if (!session.user) throw new AuthError()
+      return wait(tokens.list(session.user.username))
+    },
+    createToken: async (t) => {
+      if (!session.user) throw new AuthError()
+      refuseDeleted(t.project)
+      return wait(tokens.create(session.user.username, t))
+    },
+    revokeMyToken: async (id) => {
+      if (!session.user) throw new AuthError()
+      tokens.revoke(id, session.user.username, session.user.username)
+      await wait(null)
+    },
+    tokens: async () => {
+      requireAdmin()
+      return wait(tokens.list())
+    },
+    revokeToken: async (id) => {
+      const admin = requireAdmin()
+      tokens.revoke(id, admin.username)
+      await wait(null)
+    },
+    createTokenFor: async (username, t) => {
+      const admin = requireAdmin()
+      const owner = users.find((u) => u.username === username)
+      if (!owner) throw new Error(`no user named "${username}"`)
+      if (owner.disabled) throw new Error(`${username} is disabled, so its tokens wouldn't work`)
+      refuseDeleted(t.project)
+      return wait(tokens.create(username, t, admin.username))
+    },
+  }
+}
+
+function userApi(m: MockState): Pick<SondaApi, 'users' | 'createUser' | 'updateUser'> {
+  const { users, asUser, findUser, requireAdmin, checkPassword, wait } = m
+  return {
+    users: async () => {
+      requireAdmin()
+      return wait(users)
+    },
+    createUser: async (input) => {
+      requireAdmin()
+      const { password, ...fields } = input
+      if (password === undefined && input.role === 'admin') throw new Error(NO_PASSWORD_ADMIN)
+      if (password !== undefined) checkPassword(password)
+      if (users.some((u) => u.username === input.username)) throw new Error(`username "${input.username}" is taken`)
+      const user: UserRow = { ...fields, id: users.length + 1, disabled: false, hasPassword: password !== undefined, createdAt: new Date().toISOString(), lastLoginAt: null }
+      users.push(user)
+      return wait(asUser(user))
+    },
+    updateUser: async (id, patch) => {
+      requireAdmin()
+      if (patch.password !== undefined) checkPassword(patch.password)
+      const user = findUser(id)
+      const activeAdmins = users.filter((u) => u.role === 'admin' && !u.disabled)
+      const staysAdmin = (patch.role ?? 'admin') === 'admin' && patch.disabled !== true
+      if (activeAdmins.length === 1 && activeAdmins[0].id === id && !staysAdmin) throw new Error('the last active admin cannot be disabled or made a member')
+      if (patch.role === 'admin' && !user.hasPassword && patch.password === undefined) throw new Error(NO_PASSWORD_ADMIN)
+      if (patch.password !== undefined) user.hasPassword = true
+      if (patch.displayName !== undefined) user.displayName = patch.displayName
+      if (patch.role !== undefined) user.role = patch.role
+      if (patch.disabled !== undefined) user.disabled = patch.disabled
+      return wait(asUser(user))
+    },
   }
 }
 
 /** The overview, quality gates and the security screen. */
 function overviewApi(m: MockState): Pick<SondaApi, 'overview' | 'drill' | 'gates' | 'createQualityGate' | 'updateQualityGate' | 'deleteQualityGate' | 'security' | 'securityReview'> {
-  const { issues, catalog, live, settings, serverGates, checkGate, usingGate, session, requireAdmin, wait, guard } = m
+  const { issues, catalog, live, settings, serverGates, checkGate, usingGate, requireAdmin, wait, guard } = m
   return {
   overview: (scope, range) => wait(overview(scope, range)),
   drill: (metric: DrillMetric) => wait<Drill>(DRILLS[metric]),
@@ -324,7 +367,7 @@ function overviewApi(m: MockState): Pick<SondaApi, 'overview' | 'drill' | 'gates
   },
   createQualityGate: async (name, conditions) => {
     requireAdmin()
-    const g = { id: live.nextGate++, name: checkGate(name, conditions), conditions, changedBy: session.user!.username, changedAt: new Date().toISOString() }
+    const g = { id: live.nextGate++, name: checkGate(name, conditions), conditions, changedBy: requireAdmin().username, changedAt: new Date().toISOString() }
     serverGates.push(g)
     return wait({ id: g.id, name: g.name, projects: [] })
   },
@@ -332,7 +375,7 @@ function overviewApi(m: MockState): Pick<SondaApi, 'overview' | 'drill' | 'gates
     requireAdmin()
     const g = serverGates.find((x) => x.id === id)
     if (!g) throw new Error('not found')
-    Object.assign(g, { name: checkGate(name, conditions, id), conditions, changedBy: session.user!.username, changedAt: new Date().toISOString() })
+    Object.assign(g, { name: checkGate(name, conditions, id), conditions, changedBy: requireAdmin().username, changedAt: new Date().toISOString() })
     return wait({ id, name: g.name, projects: usingGate(id) })
   },
   deleteQualityGate: async (id) => {
@@ -357,159 +400,153 @@ function overviewApi(m: MockState): Pick<SondaApi, 'overview' | 'drill' | 'gates
 
 /** Projects and what's analyzed in them. */
 function projectApi(m: MockState): Pick<SondaApi, 'components' | 'component' | 'dependencies' | 'coverage' | 'fileCoverage' | 'setNewCodePeriod' | 'projectSettings' | 'updateProjectSettings' | 'deleteProject' | 'deletedProjects' | 'allowDeletedProject' | 'reviewDependency' | 'analyses' | 'analysis' | 'projects' | 'createProject' | 'project'> {
-  const { tokens, projectKeys, waitingKeys, deleted, refuseDeleted, settings, serverGates, gateRef, settingsOf, shown, settingsView, session, requireAdmin, wait, guard } = m
+  return { ...projectReportApi(m), ...projectSettingsApi(m), ...projectListingApi(m) }
+}
+
+function projectReportApi(m: MockState): Pick<SondaApi, 'components' | 'component' | 'dependencies' | 'coverage' | 'fileCoverage' | 'setNewCodePeriod'> {
+  const { wait, guard } = m
   return {
-  components: async (project) => {
-    guard()
-    return wait(listComponents(project))
-  },
-  component: async (project, path, branch) => {
-    guard()
-    const detail = componentDetail(project, path, branch)
-    if (!detail) throw new Error('not found')
-    return wait(detail)
-  },
-  dependencies: async (project, branch) => {
-    guard()
-    const detail = projectDetail(project, branch)
-    if (!detail) throw new Error('not found')
-    return wait(dependencyList(detail))
-  },
-  coverage: async (project, branch) => {
-    guard()
-    const detail = projectDetail(project, branch)
-    if (!detail) throw new Error('not found')
-    return wait(coverageList(detail))
-  },
-  fileCoverage: async (project, path, branch) => {
-    guard()
-    const detail = projectDetail(project, branch)
-    if (!detail) throw new Error('not found')
-    return wait(fileCoverage(detail, path))
-  },
-  setNewCodePeriod: async (project, analysis) => {
-    guard()
-    return wait(setNewCodePeriod(project, analysis))
-  },
-  projectSettings: async (project) => {
-    guard()
-    return wait(settingsView(project))
-  },
-  updateProjectSettings: async (project, patch) => {
-    requireAdmin()
-    const s = settingsOf(project)
-    // As the server does: a trimmed name, null when empty, and a main branch with analyses.
-    const name = patchedText(patch.name, s.name)
-    if (name && name.length > 100) throw new Error('a project name is at most 100 characters')
-    const quality = patch.qualityGate === undefined ? s.qualityGate : patch.qualityGate
-    if (quality !== null && !gateRef(quality)) throw new Error(`no quality gate ${quality}`)
-    const repository = patchedText(patch.githubRepository, s.githubRepository)
-    if (repository && !/^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(repository)) throw new Error(`"${repository}" is not a GitHub repository: use owner/name`)
-    const main = patch.mainBranch ?? s.mainBranch
-    if (main !== s.mainBranch && !BRANCHES.some((b) => b.name === main)) throw new Error(`branch "${main}" has no analyses; the main branch must be one that does`)
-    if (main !== s.mainBranch) clearNewCodePeriod(project)
-    const gateName = (id: number | null) => gateRef(id)?.name ?? null
-    // Each setting, whether it changed, and its old and new values as the log shows them.
-    const changes: [ProjectSettingChange['setting'], boolean, string | null, string | null][] = [
-      ['name', name !== s.name, s.name, name],
-      ['main_branch', main !== s.mainBranch, s.mainBranch, main],
-      ['quality_gate', quality !== s.qualityGate, gateName(s.qualityGate), gateName(quality)],
-      ['github_repository', repository !== s.githubRepository, s.githubRepository, repository],
-    ]
-    const by = session.user!.username
-    const at = new Date().toISOString()
-    for (const [setting, changed, old, value] of changes) if (changed) s.changes.unshift({ setting, old, new: value, by, at })
-    Object.assign(s, { name, mainBranch: main, qualityGate: quality, githubRepository: repository })
-    return wait(settingsView(project))
-  },
-  deleteProject: async (project, confirm) => {
-    requireAdmin()
-    if (confirm !== project) throw new Error("type the project's key to confirm deleting it")
-    const at = projectKeys.indexOf(project)
-    if (at < 0) throw new Error('not found')
-    const by = session.user!.username
-    projectKeys.splice(at, 1)
-    for (const t of tokens.list()) if (t.type === 'project_analysis' && t.project === project) tokens.revoke(t.id, by)
-    const d: DeletedProject = {
-      id: deleted.length + 1,
-      key: project,
-      name: settings.get(project)?.name ?? null,
-      analyses: BRANCHES.reduce((n, b) => n + b.analyses, 0),
-      deletedBy: by,
-      deletedAt: new Date().toISOString(),
-      allowedBy: null,
-      allowedAt: null,
-    }
-    deleted.unshift(d)
-    settings.delete(project)
-    return wait(d)
-  },
-  deletedProjects: async () => {
-    requireAdmin()
-    return wait(deleted)
-  },
-  allowDeletedProject: async (id) => {
-    requireAdmin()
-    const d = deleted.find((x) => x.id === id)
-    if (!d) throw new Error('not found')
-    if (!d.allowedAt) Object.assign(d, { allowedBy: session.user!.username, allowedAt: new Date().toISOString() })
-    return wait(d)
-  },
-  reviewDependency: async (_project, patch) => {
-    guard()
-    return wait(reviewDependency(patch, 'mara'))
-  },
-  analyses: async (query) => {
-    guard()
-    return wait(queryAnalyses(query))
-  },
-  analysis: async (id) => {
-    guard()
-    const detail = analysisDetail(id)
-    if (!detail) throw new Error('not found')
-    return wait(detail)
-  },
-  projects: async () => {
-    guard()
-    return wait({
-      ...PROJECT_LIST,
-      projects: PROJECT_LIST.projects.filter((p) => projectKeys.includes(p.key)).map((p) => ({ ...p, ...shown(p.key) })),
-      waiting: waitingKeys.map((key) => ({ key, name: settings.get(key)?.name ?? null, githubRepository: settings.get(key)?.githubRepository ?? null })),
-    })
-  },
-  createProject: async (key, mainBranch) => {
-    requireAdmin()
-    // As the server checks them.
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(key)) throw new Error(`invalid project key "${key}": use letters, digits, '.', '_' or '-'`)
-    if (!mainBranch.trim() || /^pr:\d+$/.test(mainBranch)) throw new Error(`"${mainBranch}" can't be a main branch`)
-    refuseDeleted(key)
-    if (projectKeys.includes(key) || waitingKeys.includes(key)) throw new Error(`project "${key}" already exists`)
-    waitingKeys.push(key)
-    settings.set(key, { name: null, mainBranch: mainBranch.trim(), qualityGate: null, githubRepository: null, changes: [] })
-    return wait({ key })
-  },
-  project: async (key, branch) => {
-    guard()
-    if (!projectKeys.includes(key)) throw new Error('not found')
-    const detail = projectDetail(key, branch, settings.get(key))
-    if (!detail) throw new Error('not found')
-    // As the server judges it: by its server gate's conditions, when it has one.
-    const gate = serverGates.find((g) => g.id === settings.get(key)?.qualityGate)
-    if (gate) {
-      detail.gate = {
-        state: 'passed',
-        conditions: gate.conditions.map((c) => ({ label: conditionLabel(c), metric: c.metric, actual: null, status: 'no_data' })),
-        serverGate: { id: gate.id, name: gate.name },
+    components: async (project) => { guard(); return wait(listComponents(project)) },
+    component: async (project, path, branch) => {
+      guard()
+      const detail = componentDetail(project, path, branch)
+      if (!detail) throw new Error('not found')
+      return wait(detail)
+    },
+    dependencies: async (project, branch) => {
+      guard()
+      const detail = projectDetail(project, branch)
+      if (!detail) throw new Error('not found')
+      return wait(dependencyList(detail))
+    },
+    coverage: async (project, branch) => {
+      guard()
+      const detail = projectDetail(project, branch)
+      if (!detail) throw new Error('not found')
+      return wait(coverageList(detail))
+    },
+    fileCoverage: async (project, path, branch) => {
+      guard()
+      const detail = projectDetail(project, branch)
+      if (!detail) throw new Error('not found')
+      return wait(fileCoverage(detail, path))
+    },
+    setNewCodePeriod: async (project, analysis) => { guard(); return wait(setNewCodePeriod(project, analysis)) },
+  }
+}
+
+function projectSettingsApi(m: MockState): Pick<SondaApi, 'projectSettings' | 'updateProjectSettings' | 'deleteProject' | 'deletedProjects' | 'allowDeletedProject' | 'reviewDependency'> {
+  const { tokens, projectKeys, deleted, settings, gateRef, settingsOf, settingsView, requireAdmin, wait, guard } = m
+  return {
+    projectSettings: async (project) => { guard(); return wait(settingsView(project)) },
+    updateProjectSettings: async (project, patch) => {
+      requireAdmin()
+      const s = settingsOf(project)
+      const name = patchedText(patch.name, s.name)
+      if (name && name.length > 100) throw new Error('a project name is at most 100 characters')
+      const quality = patch.qualityGate === undefined ? s.qualityGate : patch.qualityGate
+      if (quality !== null && !gateRef(quality)) throw new Error(`no quality gate ${quality}`)
+      const repository = patchedText(patch.githubRepository, s.githubRepository)
+      if (repository && !/^[A-Za-z0-9._-]{1,100}\/[A-Za-z0-9._-]{1,100}$/.test(repository)) throw new Error(`"${repository}" is not a GitHub repository: use owner/name`)
+      const main = patch.mainBranch ?? s.mainBranch
+      if (main !== s.mainBranch && !BRANCHES.some((b) => b.name === main)) throw new Error(`branch "${main}" has no analyses; the main branch must be one that does`)
+      if (main !== s.mainBranch) clearNewCodePeriod(project)
+      const gateName = (id: number | null) => gateRef(id)?.name ?? null
+      const changes: [ProjectSettingChange['setting'], boolean, string | null, string | null][] = [
+        ['name', name !== s.name, s.name, name],
+        ['main_branch', main !== s.mainBranch, s.mainBranch, main],
+        ['quality_gate', quality !== s.qualityGate, gateName(s.qualityGate), gateName(quality)],
+        ['github_repository', repository !== s.githubRepository, s.githubRepository, repository],
+      ]
+      const by = requireAdmin().username
+      const at = new Date().toISOString()
+      for (const [setting, changed, old, value] of changes) if (changed) s.changes.unshift({ setting, old, new: value, by, at })
+      Object.assign(s, { name, mainBranch: main, qualityGate: quality, githubRepository: repository })
+      return wait(settingsView(project))
+    },
+    deleteProject: async (project, confirm) => {
+      requireAdmin()
+      if (confirm !== project) throw new Error("type the project's key to confirm deleting it")
+      const at = projectKeys.indexOf(project)
+      if (at < 0) throw new Error('not found')
+      const by = requireAdmin().username
+      projectKeys.splice(at, 1)
+      for (const token of tokens.list()) if (token.type === 'project_analysis' && token.project === project) tokens.revoke(token.id, by)
+      const item: DeletedProject = {
+        id: deleted.length + 1,
+        key: project,
+        name: settings.get(project)?.name ?? null,
+        analyses: BRANCHES.reduce((n, b) => n + b.analyses, 0),
+        deletedBy: by,
+        deletedAt: new Date().toISOString(),
+        allowedBy: null,
+        allowedAt: null,
       }
-    }
-    return wait(detail)
-  },
+      deleted.unshift(item)
+      settings.delete(project)
+      return wait(item)
+    },
+    deletedProjects: async () => { requireAdmin(); return wait(deleted) },
+    allowDeletedProject: async (id) => {
+      requireAdmin()
+      const item = deleted.find((x) => x.id === id)
+      if (!item) throw new Error('not found')
+      if (!item.allowedAt) Object.assign(item, { allowedBy: requireAdmin().username, allowedAt: new Date().toISOString() })
+      return wait(item)
+    },
+    reviewDependency: async (_project, patch) => { guard(); return wait(reviewDependency(patch, 'mara')) },
+  }
+}
+
+function projectListingApi(m: MockState): Pick<SondaApi, 'analyses' | 'analysis' | 'projects' | 'createProject' | 'project'> {
+  const { projectKeys, waitingKeys, refuseDeleted, settings, serverGates, shown, requireAdmin, wait, guard } = m
+  return {
+    analyses: async (query) => { guard(); return wait(queryAnalyses(query)) },
+    analysis: async (id) => {
+      guard()
+      const detail = analysisDetail(id)
+      if (!detail) throw new Error('not found')
+      return wait(detail)
+    },
+    projects: async () => {
+      guard()
+      return wait({
+        ...PROJECT_LIST,
+        projects: PROJECT_LIST.projects.filter((p) => projectKeys.includes(p.key)).map((p) => ({ ...p, ...shown(p.key) })),
+        waiting: waitingKeys.map((key) => ({ key, name: settings.get(key)?.name ?? null, githubRepository: settings.get(key)?.githubRepository ?? null })),
+      })
+    },
+    createProject: async (key, mainBranch) => {
+      requireAdmin()
+      if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(key)) throw new Error(`invalid project key "${key}": use letters, digits, '.', '_' or '-'`)
+      if (!mainBranch.trim() || /^pr:\d+$/.test(mainBranch)) throw new Error(`"${mainBranch}" can't be a main branch`)
+      refuseDeleted(key)
+      if (projectKeys.includes(key) || waitingKeys.includes(key)) throw new Error(`project "${key}" already exists`)
+      waitingKeys.push(key)
+      settings.set(key, { name: null, mainBranch: mainBranch.trim(), qualityGate: null, githubRepository: null, changes: [] })
+      return wait({ key })
+    },
+    project: async (key, branch) => {
+      guard()
+      if (!projectKeys.includes(key)) throw new Error('not found')
+      const detail = projectDetail(key, branch, settings.get(key))
+      if (!detail) throw new Error('not found')
+      const gate = serverGates.find((entry) => entry.id === settings.get(key)?.qualityGate)
+      if (gate) {
+        detail.gate = {
+          state: 'passed',
+          conditions: gate.conditions.map((c) => ({ label: conditionLabel(c), metric: c.metric, actual: null, status: 'no_data' })),
+          serverGate: { id: gate.id, name: gate.name },
+        }
+      }
+      return wait(detail)
+    },
   }
 }
 
 /** The GitHub App. */
 function githubApi(m: MockState): Pick<SondaApi, 'githubApp' | 'githubAppManifest' | 'createGithubApp' | 'githubAppInstallations' | 'disconnectGithubApp'> {
-  const { live, session, requireAdmin, wait } = m
+  const { live, requireAdmin, wait } = m
   return {
   githubApp: async () => {
     requireAdmin()
@@ -529,7 +566,7 @@ function githubApi(m: MockState): Pick<SondaApi, 'githubApp' | 'githubAppManifes
     live.manifestState = null
     if (!started) throw new Error('this App wasn\'t started here by you, or it took over an hour: start again')
     if (code !== 'good') throw new Error("GitHub didn't accept the code, which works once and within the hour: start again")
-    live.github = { ...MOCK_GITHUB_APP, createdBy: session.user!.username, createdAt: new Date().toISOString() }
+    live.github = { ...MOCK_GITHUB_APP, createdBy: requireAdmin().username, createdAt: new Date().toISOString() }
     return wait(live.github)
   },
   githubAppInstallations: async () => {
@@ -571,7 +608,7 @@ function issueApi(m: MockState): Pick<SondaApi, 'issues' | 'issue' | 'issuesProm
 
 /** Rules, rule profiles and their settings. */
 function ruleApi(m: MockState): Pick<SondaApi, 'rules' | 'projectRules' | 'ruleProfiles' | 'ruleProfile' | 'createRuleProfile' | 'updateRuleProfile' | 'deleteRuleProfile' | 'setProfileRule' | 'setProjectProfile' | 'setRuleOff' | 'setProjectRule'> {
-  const { issues, catalog, ruleSettings, projectKeys, findRule, session, requireAdmin, wait, guard } = m
+  const { issues, catalog, ruleSettings, projectKeys, findRule, requireAdmin, wait, guard } = m
   return {
   rules: async () => {
     guard()
@@ -594,7 +631,7 @@ function ruleApi(m: MockState): Pick<SondaApi, 'rules' | 'projectRules' | 'ruleP
   },
   createRuleProfile: async (name, copyFrom) => {
     requireAdmin()
-    return wait(ruleSettings.createProfile(name, session.user!.username, copyFrom))
+    return wait(ruleSettings.createProfile(name, requireAdmin().username, copyFrom))
   },
   updateRuleProfile: async (id, patch) => {
     requireAdmin()
@@ -609,7 +646,7 @@ function ruleApi(m: MockState): Pick<SondaApi, 'rules' | 'projectRules' | 'ruleP
   setProfileRule: async (id, rule, state, severity, note) => {
     requireAdmin()
     findRule(rule)
-    ruleSettings.setProfileRule(id, rule, state, session.user!.username, severity, note)
+    ruleSettings.setProfileRule(id, rule, state, requireAdmin().username, severity, note)
     await wait(null)
   },
   setProjectProfile: async (key, profile) => {
@@ -621,7 +658,7 @@ function ruleApi(m: MockState): Pick<SondaApi, 'rules' | 'projectRules' | 'ruleP
   setRuleOff: async (rule, off, note) => {
     requireAdmin()
     findRule(rule)
-    if (off) ruleSettings.turnOff(rule, session.user!.username, note)
+    if (off) ruleSettings.turnOff(rule, requireAdmin().username, note)
     else ruleSettings.turnBackOn(rule, note)
     await wait(null)
   },
@@ -629,7 +666,7 @@ function ruleApi(m: MockState): Pick<SondaApi, 'rules' | 'projectRules' | 'ruleP
     requireAdmin()
     findRule(rule)
     if (!projectKeys.includes(key)) throw new Error('not found')
-    ruleSettings.setProject(key, rule, state, session.user!.username, note)
+    ruleSettings.setProject(key, rule, state, requireAdmin().username, note)
     await wait(null)
   },
   }

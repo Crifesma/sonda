@@ -20,7 +20,7 @@ function setup(options?: AsyncOptions) {
   const answer = async (i: number, value: string) => {
     await act(async () => calls[i].resolve(value))
   }
-  const current = () => hook.result.current as Async<string>
+  const current = (): Async<string> => hook.result.current
   return { calls, hook, answer, current }
 }
 

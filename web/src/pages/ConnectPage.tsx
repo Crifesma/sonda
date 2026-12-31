@@ -54,12 +54,13 @@ interface Connected {
   settings: ProjectSettings
   runner: Runner
   server: string
+  repository: string
 }
 
 /** Where the workflow reaches sonda: this host's own port for a self-hosted runner, this page's address when it's public. */
 function serverFor(runner: Runner): string {
-  if (runner === 'self-hosted') return localServer(window.location)
-  return window.location.protocol === 'https:' ? window.location.origin : ''
+  if (runner === 'self-hosted') return localServer(globalThis.location)
+  return globalThis.location.protocol === 'https:' ? globalThis.location.origin : ''
 }
 
 /** What stops the form, if anything: the repository first, then the server. */
@@ -85,7 +86,7 @@ function Connect({ waiting }: Readonly<{ waiting: WaitingProject | null }>) {
   const projectKey = key ?? projectKeyFor(repo ?? '')
   const [mainBranch, setMainBranch] = useState('main')
   const [runner, setRunner] = useState<Runner>('self-hosted')
-  const [server, setServer] = useState(localServer(window.location))
+  const [server, setServer] = useState(localServer(globalThis.location))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Connected | null>(null)
@@ -105,7 +106,7 @@ function Connect({ waiting }: Readonly<{ waiting: WaitingProject | null }>) {
       if (!waiting) await api.createProject(projectKey, mainBranch.trim())
       const settings = await api.updateProjectSettings(projectKey, { githubRepository: repo })
       const created = await api.createToken({ name: `GitHub Actions (${repo})`, type: 'project_analysis', project: projectKey, expiresInDays: null })
-      setDone({ token: created.token, settings, runner, server: trimTrailing(server, '/') })
+      setDone({ token: created.token, settings, runner, server: trimTrailing(server, '/'), repository: repo })
     } catch (err) {
       setError((err as Error).message)
     }
@@ -113,6 +114,65 @@ function Connect({ waiting }: Readonly<{ waiting: WaitingProject | null }>) {
   }
 
   if (done) return <Steps done={done} />
+  return (
+    <ConnectForm
+      waiting={waiting}
+      repository={repository}
+      onRepository={setRepository}
+      projectKey={projectKey}
+      onKey={setKey}
+      mainBranch={mainBranch}
+      onMainBranch={setMainBranch}
+      runner={runner}
+      onRunner={chooseRunner}
+      server={server}
+      onServer={setServer}
+      problem={problem}
+      error={error}
+      busy={busy}
+      canSubmit={!!repo && !!projectKey && !!server && !problem}
+      onSubmit={(e) => void connect(e)}
+    />
+  )
+}
+
+type ConnectFormProps = Readonly<{
+  waiting: WaitingProject | null
+  repository: string
+  onRepository: (value: string) => void
+  projectKey: string
+  onKey: (value: string) => void
+  mainBranch: string
+  onMainBranch: (value: string) => void
+  runner: Runner
+  onRunner: (runner: Runner) => void
+  server: string
+  onServer: (value: string) => void
+  problem: string | null
+  error: string | null
+  busy: boolean
+  canSubmit: boolean
+  onSubmit: (event: SubmitEvent) => void
+}>
+
+function ConnectForm({
+  waiting,
+  repository,
+  onRepository,
+  projectKey,
+  onKey,
+  mainBranch,
+  onMainBranch,
+  runner,
+  onRunner,
+  server,
+  onServer,
+  problem,
+  error,
+  busy,
+  canSubmit,
+  onSubmit,
+}: ConnectFormProps) {
   return (
     <>
       <PageHeader
@@ -127,39 +187,19 @@ function Connect({ waiting }: Readonly<{ waiting: WaitingProject | null }>) {
           )
         }
       />
-      <Card title="Repository" subtitle="sonda creates the project and its upload token; you add them on GitHub's own pages next. sonda gets no access to the repository.">
-        <form onSubmit={(e) => void connect(e)} className="flex max-w-[560px] flex-col gap-4">
-          <label className="flex flex-col gap-1.5 text-[13px]">
-            <span>GitHub repository URL</span>
-            <input
-              className={input}
-              value={repository}
-              onChange={(e) => setRepository(e.target.value)}
-              placeholder="https://github.com/owner/name"
-              autoComplete="off"
-              inputMode="url"
-              required
-              disabled={!!waiting}
-            />
-          </label>
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
-            <label className="flex flex-col gap-1.5 text-[13px]">
-              <span>Project key</span>
-              <input className={`${input} font-mono`} value={projectKey} onChange={(e) => setKey(e.target.value)} autoComplete="off" required disabled={!!waiting} />
-            </label>
-            {!waiting && (
-              <label className="flex flex-col gap-1.5 text-[13px]">
-                <span>Main branch</span>
-                <input className={`${input} font-mono`} value={mainBranch} onChange={(e) => setMainBranch(e.target.value)} autoComplete="off" required />
-              </label>
-            )}
-          </div>
+      <Card
+        title="Repository"
+        subtitle="sonda creates the project and its upload token; you add them on GitHub's own pages next. sonda gets no access to the repository."
+      >
+        <form onSubmit={onSubmit} className="flex max-w-[560px] flex-col gap-4">
+          <RepositoryFields waiting={waiting} repository={repository} onRepository={onRepository}
+            projectKey={projectKey} onKey={onKey} mainBranch={mainBranch} onMainBranch={onMainBranch} />
           <div className="flex flex-col gap-1.5 text-[13px]">
             <span>Where its CI runs</span>
             <Segmented
               label="Where its CI runs"
               value={runner}
-              onChange={chooseRunner}
+              onChange={onRunner}
               options={[
                 { value: 'self-hosted', label: 'This machine' },
                 { value: 'github', label: 'GitHub-hosted' },
@@ -168,7 +208,7 @@ function Connect({ waiting }: Readonly<{ waiting: WaitingProject | null }>) {
           </div>
           <label className="flex flex-col gap-1.5 text-[13px]">
             <span>Server address the runner uploads to</span>
-            <input className={`${input} font-mono`} value={server} onChange={(e) => setServer(e.target.value)} autoComplete="off" required />
+            <input className={`${input} font-mono`} value={server} onChange={(e) => onServer(e.target.value)} autoComplete="off" required />
           </label>
           {problem && <p className="m-0 text-[13px] text-warn">{problem}</p>}
           {error && (
@@ -177,7 +217,7 @@ function Connect({ waiting }: Readonly<{ waiting: WaitingProject | null }>) {
             </p>
           )}
           <div>
-            <Button primary type="submit" disabled={busy || !repo || !projectKey || !server || !!problem}>
+            <Button primary type="submit" disabled={busy || !canSubmit}>
               {busy ? 'Connecting…' : 'Connect'}
             </Button>
           </div>
@@ -187,15 +227,50 @@ function Connect({ waiting }: Readonly<{ waiting: WaitingProject | null }>) {
   )
 }
 
+function RepositoryFields({ waiting, repository, onRepository, projectKey, onKey, mainBranch, onMainBranch }:
+  Pick<ConnectFormProps, 'waiting' | 'repository' | 'onRepository' | 'projectKey' | 'onKey' | 'mainBranch' | 'onMainBranch'>) {
+  return (
+    <>
+      <label className="flex flex-col gap-1.5 text-[13px]">
+        <span>GitHub repository URL</span>
+        <input
+          className={input}
+          value={repository}
+          onChange={(e) => onRepository(e.target.value)}
+          placeholder="https://github.com/owner/name"
+          autoComplete="off"
+          inputMode="url"
+          required
+          disabled={!!waiting}
+        />
+      </label>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-4">
+        <label className="flex flex-col gap-1.5 text-[13px]">
+          <span>Project key</span>
+          <input className={`${input} font-mono`} value={projectKey} onChange={(e) => onKey(e.target.value)} autoComplete="off" required disabled={!!waiting} />
+        </label>
+        {!waiting && (
+          <label className="flex flex-col gap-1.5 text-[13px]">
+            <span>Main branch</span>
+            <input className={`${input} font-mono`} value={mainBranch} onChange={(e) => onMainBranch(e.target.value)} autoComplete="off" required />
+          </label>
+        )}
+      </div>
+    </>
+  )
+}
+
+type StepDefinition = { title: string; body: ReactNode; confirm?: string }
+
 function Steps({ done }: Readonly<{ done: Connected }>) {
   const { settings, token, runner, server } = done
   const [finished, setFinished] = useState(false)
   // One step at a time, in order: the workflow runs CI as soon as it's
   // committed, so the secret (and a runner's CLI) must be there first.
   const [current, setCurrent] = useState(0)
-  const repository = settings.githubRepository!
+  const repository = done.repository
   const yaml = workflowYaml({ project: settings.key, mainBranch: settings.mainBranch, server, runner })
-  const steps: { title: string; body: ReactNode; confirm?: string }[] = [
+  const steps: StepDefinition[] = [
     {
       title: 'Add the upload token as a repository secret',
       confirm: "I've added the secret",
@@ -257,22 +332,37 @@ function Steps({ done }: Readonly<{ done: Connected }>) {
           <Link to="/admin/github">Create one under Administration</Link>.
         </output>
       )}
+      <StepList steps={steps} current={current} finished={finished} onCurrent={setCurrent} onFinish={() => setFinished(true)} />
+      {finished && <FirstAnalysis project={settings.key} n={steps.length + 1} />}
+    </>
+  )
+}
+
+function StepList({
+  steps,
+  current,
+  finished,
+  onCurrent,
+  onFinish,
+}: Readonly<{ steps: StepDefinition[]; current: number; finished: boolean; onCurrent: (index: number) => void; onFinish: () => void }>) {
+  return (
+    <>
       {steps.map((step, i) => {
         const state = stepState(i, current)
         return (
-          <Step key={step.title} n={i + 1} title={step.title} state={state} onReopen={() => setCurrent(i)}>
+          <Step key={step.title} n={i + 1} title={step.title} state={state} onReopen={() => onCurrent(i)}>
             {step.body}
             {state === 'current' &&
               (i < steps.length - 1 ? (
                 <div>
-                  <Button primary onClick={() => setCurrent(i + 1)}>
+                  <Button primary onClick={() => onCurrent(i + 1)}>
                     {step.confirm}
                   </Button>
                 </div>
               ) : (
                 !finished && (
                   <div className="flex flex-wrap items-center gap-3">
-                    <Button primary onClick={() => setFinished(true)}>
+                    <Button primary onClick={onFinish}>
                       Done
                     </Button>
                     <span className="text-[13px] text-fg-muted">sonda then waits for the workflow's first analysis, to confirm it's connected.</span>
@@ -282,7 +372,6 @@ function Steps({ done }: Readonly<{ done: Connected }>) {
           </Step>
         )
       })}
-      {finished && <FirstAnalysis project={settings.key} n={steps.length + 1} />}
     </>
   )
 }
@@ -319,7 +408,7 @@ function FirstAnalysis({ project, n }: Readonly<{ project: string; n: number }>)
   if (first)
     return (
       <Card id="connected" title="Connected">
-        <div role="status" className="flex max-w-[720px] flex-col gap-3">
+        <output className="flex max-w-[720px] flex-col gap-3">
           <p className="m-0 flex flex-wrap items-center gap-2 text-[13px]">
             The first analysis arrived, from <Mono className="text-xs text-fg">{branchLabel(first)}</Mono>: <GateStatus state={first.gate} />
           </p>
@@ -334,12 +423,12 @@ function FirstAnalysis({ project, n }: Readonly<{ project: string; n: number }>)
           >
             View the analysis
           </Link>
-        </div>
+        </output>
       </Card>
     )
   return (
     <Step n={n} title="Waiting for the first analysis">
-      <div role="status" className="flex flex-col gap-2.5">
+      <output className="flex flex-col gap-2.5">
         <div className="h-[3px] w-40 overflow-hidden rounded-sm bg-hover">
           <div className="h-full w-[58%] bg-brand motion-safe:animate-pulse" />
         </div>
@@ -348,7 +437,7 @@ function FirstAnalysis({ project, n }: Readonly<{ project: string; n: number }>)
           project stays listed on <Link to="/projects">Projects</Link> as waiting.
         </p>
         {error && <p className="m-0 text-[13px] text-crit">Could not check: {error}</p>}
-      </div>
+      </output>
     </Step>
   )
 }

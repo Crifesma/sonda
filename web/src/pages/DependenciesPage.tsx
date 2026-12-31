@@ -75,8 +75,6 @@ function Dependencies({ d: loaded }: Readonly<{ d: DependencyList }>) {
     )
   }, [d.dependencies, q, ecosystem, directOnly, vulnerableOnly])
   const s = d.summary
-  const th = 'border-b border-line px-2 py-2 text-left font-normal'
-  const td = 'border-b border-line px-2 py-[9px]'
   return (
     <>
       <PageHeader
@@ -99,124 +97,226 @@ function Dependencies({ d: loaded }: Readonly<{ d: DependencyList }>) {
           </span>
         </div>
       ) : (
-        <>
-          <AdvisoryData d={d} />
-          <MetricGrid label="Dependency counts" minCell={150}>
-            <Tile label="Packages" value={s.total} note={`in ${d.lockfiles.length} ${d.lockfiles.length === 1 ? 'lockfile' : 'lockfiles'}`} />
-            <Tile label="Vulnerable" value={vulnerable} note="with an open known vulnerability" alarm />
-            <Tile label="Direct" value={s.direct} note="declared by the project" />
-            {s.ecosystems.map((e) => (
-              <Tile key={e.id} label={ECOSYSTEM_LABEL[e.id] ?? e.id} value={e.count} note="packages" />
+        <DependencyOverview d={d} vulnerable={vulnerable} onReview={onReview} />
+      )}
+      {s.total > 0 && <PackageBrowser d={d} rows={rows} q={q} onQuery={setQ} ecosystem={ecosystem} onEcosystem={setEcosystem} directOnly={directOnly} onDirectOnly={setDirectOnly} vulnerableOnly={vulnerableOnly} onVulnerableOnly={setVulnerableOnly} />}
+    </>
+  )
+}
+
+function DependencyOverview({
+  d,
+  vulnerable,
+  onReview,
+}: Readonly<{ d: DependencyList; vulnerable: number; onReview: (name: string, advisory: string, review: DependencyReview) => void }>) {
+  const s = d.summary
+  return (
+    <>
+      <AdvisoryData d={d} />
+      <MetricGrid label="Dependency counts" minCell={150}>
+        <Tile label="Packages" value={s.total} note={`in ${d.lockfiles.length} ${d.lockfiles.length === 1 ? 'lockfile' : 'lockfiles'}`} />
+        <Tile label="Vulnerable" value={vulnerable} note="with an open known vulnerability" alarm />
+        <Tile label="Direct" value={s.direct} note="declared by the project" />
+        {s.ecosystems.map((e) => (
+          <Tile key={e.id} label={ECOSYSTEM_LABEL[e.id] ?? e.id} value={e.count} note="packages" />
+        ))}
+      </MetricGrid>
+      <Vulnerabilities d={d} onReview={onReview} />
+      <div className="grid grid-cols-1 gap-5 min-[900px]:grid-cols-3">
+        <Changes d={d} />
+        <LicenseList d={d} />
+        <LockfileList d={d} />
+      </div>
+    </>
+  )
+}
+
+function LicenseList({ d }: Readonly<{ d: DependencyList }>) {
+  return (
+    <Card id="licenses" title="Licenses" subtitle="As the lockfiles record them">
+      <ul className="m-0 flex list-none flex-col p-0">
+        {d.licenses.map((l) => (
+          <li key={l.license ?? ''} className="flex items-center justify-between gap-3 border-t border-line py-1.5 text-[13px] first:border-t-0">
+            {l.license ? <Mono className="truncate text-[12px]">{l.license}</Mono> : <span className="text-fg-faint">not recorded</span>}
+            <Mono className="text-xs text-fg-muted">{formatNumber(l.count)}</Mono>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
+function LockfileList({ d }: Readonly<{ d: DependencyList }>) {
+  return (
+    <Card id="lockfiles" title="Lockfiles" subtitle="Packages each pins">
+      <ul className="m-0 flex list-none flex-col p-0">
+        {d.lockfiles.map((l) => (
+          <li key={l.id} className="flex items-center justify-between gap-3 border-t border-line py-1.5 text-[13px] first:border-t-0">
+            <Mono className="truncate text-[12px]">{l.id}</Mono>
+            <Mono className="text-xs text-fg-muted">{formatNumber(l.count)}</Mono>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  )
+}
+
+function PackageBrowser({
+  d,
+  rows,
+  q,
+  onQuery,
+  ecosystem,
+  onEcosystem,
+  directOnly,
+  onDirectOnly,
+  vulnerableOnly,
+  onVulnerableOnly,
+}: Readonly<{
+  d: DependencyList
+  rows: DependencyRow[]
+  q: string
+  onQuery: (value: string) => void
+  ecosystem: string
+  onEcosystem: (value: string) => void
+  directOnly: boolean
+  onDirectOnly: (value: boolean) => void
+  vulnerableOnly: boolean
+  onVulnerableOnly: (value: boolean) => void
+}>) {
+  return (
+    <Card id="packages" padded={false} title="Packages" subtitle={`${formatNumber(rows.length)} of ${formatNumber(d.summary.total)}`}>
+      <PackageFilters
+        d={d}
+        q={q}
+        onQuery={onQuery}
+        ecosystem={ecosystem}
+        onEcosystem={onEcosystem}
+        directOnly={directOnly}
+        onDirectOnly={onDirectOnly}
+        vulnerableOnly={vulnerableOnly}
+        onVulnerableOnly={onVulnerableOnly}
+      />
+      <PackageTable rows={rows} />
+    </Card>
+  )
+}
+
+function PackageFilters({
+  d,
+  q,
+  onQuery,
+  ecosystem,
+  onEcosystem,
+  directOnly,
+  onDirectOnly,
+  vulnerableOnly,
+  onVulnerableOnly,
+}: Readonly<{
+  d: DependencyList
+  q: string
+  onQuery: (value: string) => void
+  ecosystem: string
+  onEcosystem: (value: string) => void
+  directOnly: boolean
+  onDirectOnly: (value: boolean) => void
+  vulnerableOnly: boolean
+  onVulnerableOnly: (value: boolean) => void
+}>) {
+  return (
+    <div className="flex flex-wrap items-center gap-2.5 px-5 pb-3">
+      <input
+        type="search"
+        aria-label="Search packages"
+        placeholder="Search by name, version, license or lockfile"
+        value={q}
+        onChange={(e) => onQuery(e.target.value)}
+        className="h-[30px] min-w-0 flex-1 rounded-md border-0 bg-canvas px-2.5 text-[13px] edge"
+      />
+      {d.summary.ecosystems.length > 1 && (
+        <Segmented
+          label="Ecosystem"
+          value={ecosystem}
+          onChange={onEcosystem}
+          options={[{ value: 'all', label: 'All' }, ...d.summary.ecosystems.map((e) => ({ value: e.id, label: ECOSYSTEM_LABEL[e.id] ?? e.id }))]}
+        />
+      )}
+      <Chip on={directOnly} onClick={() => onDirectOnly(!directOnly)}>
+        Direct only
+      </Chip>
+      <Chip on={vulnerableOnly} onClick={() => onVulnerableOnly(!vulnerableOnly)}>
+        Vulnerable only
+      </Chip>
+    </div>
+  )
+}
+
+function PackageTable({ rows }: Readonly<{ rows: DependencyRow[] }>) {
+  const th = 'border-b border-line px-2 py-2 text-left font-normal'
+  const td = 'border-b border-line px-2 py-[9px]'
+  return (
+    <>
+      <div className="relative overflow-x-auto">
+        <table className="w-full min-w-[640px] border-collapse text-[13px]">
+          <thead>
+            <tr className="font-mono text-[9.5px] tracking-[.06em] text-fg-faint uppercase">
+              <th scope="col" className={`${th} pl-5`}>
+                Package
+              </th>
+              <th scope="col" className={th}>
+                Version
+              </th>
+              <th scope="col" className={th}>
+                Dependency
+              </th>
+              <th scope="col" className={th}>
+                License
+              </th>
+              <th scope="col" className={`${th} pr-5`}>
+                Lockfile
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(0, SHOWN).map((r) => (
+              <PackageRow key={r.purl} row={r} td={td} />
             ))}
-          </MetricGrid>
-
-          <Vulnerabilities d={d} onReview={onReview} />
-          <div className="grid grid-cols-1 gap-5 min-[900px]:grid-cols-3">
-            <Changes d={d} />
-            <Card id="licenses" title="Licenses" subtitle="As the lockfiles record them">
-              <ul className="m-0 flex list-none flex-col p-0">
-                {d.licenses.map((l) => (
-                  <li key={l.license ?? ''} className="flex items-center justify-between gap-3 border-t border-line py-1.5 text-[13px] first:border-t-0">
-                    {l.license ? <Mono className="truncate text-[12px]">{l.license}</Mono> : <span className="text-fg-faint">not recorded</span>}
-                    <Mono className="text-xs text-fg-muted">{formatNumber(l.count)}</Mono>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-            <Card id="lockfiles" title="Lockfiles" subtitle="Packages each pins">
-              <ul className="m-0 flex list-none flex-col p-0">
-                {d.lockfiles.map((l) => (
-                  <li key={l.id} className="flex items-center justify-between gap-3 border-t border-line py-1.5 text-[13px] first:border-t-0">
-                    <Mono className="truncate text-[12px]">{l.id}</Mono>
-                    <Mono className="text-xs text-fg-muted">{formatNumber(l.count)}</Mono>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          </div>
-
-          <Card id="packages" padded={false} title="Packages" subtitle={`${formatNumber(rows.length)} of ${formatNumber(s.total)}`}>
-            <div className="flex flex-wrap items-center gap-2.5 px-5 pb-3">
-              <input
-                type="search"
-                aria-label="Search packages"
-                placeholder="Search by name, version, license or lockfile"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                className="h-[30px] min-w-0 flex-1 rounded-md border-0 bg-canvas px-2.5 text-[13px] edge"
-              />
-              {s.ecosystems.length > 1 && (
-                <Segmented
-                  label="Ecosystem"
-                  value={ecosystem}
-                  onChange={setEcosystem}
-                  options={[{ value: 'all', label: 'All' }, ...s.ecosystems.map((e) => ({ value: e.id, label: ECOSYSTEM_LABEL[e.id] ?? e.id }))]}
-                />
-              )}
-              <Chip on={directOnly} onClick={() => setDirectOnly(!directOnly)}>
-                Direct only
-              </Chip>
-              <Chip on={vulnerableOnly} onClick={() => setVulnerableOnly(!vulnerableOnly)}>
-                Vulnerable only
-              </Chip>
-            </div>
-            <div className="relative overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-[13px]">
-                <thead>
-                  <tr className="font-mono text-[9.5px] tracking-[.06em] text-fg-faint uppercase">
-                    <th scope="col" className={`${th} pl-5`}>
-                      Package
-                    </th>
-                    <th scope="col" className={th}>
-                      Version
-                    </th>
-                    <th scope="col" className={th}>
-                      Dependency
-                    </th>
-                    <th scope="col" className={th}>
-                      License
-                    </th>
-                    <th scope="col" className={`${th} pr-5`}>
-                      Lockfile
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.slice(0, SHOWN).map((r) => (
-                    <tr key={r.purl}>
-                      <td className={`${td} pl-5`}>
-                        <span className="flex items-center gap-1.5 font-medium">
-                          {r.advisories[0] && <SeverityGlyph severity={r.advisories[0].severity} />}
-                          {r.name}
-                          {r.advisories.length > 0 && (
-                            <span className="text-xs font-normal" style={{ color: SEVERITY[r.advisories[0].severity].color }}>
-                              {r.advisories.length} {r.advisories.length === 1 ? 'vulnerability' : 'vulnerabilities'}
-                            </span>
-                          )}
-                        </span>
-                        <span className="block truncate font-mono text-[10.5px] text-fg-faint" title={r.purl}>
-                          {r.purl}
-                        </span>
-                      </td>
-                      <td className={`${td} font-mono text-[12px]`}>{r.version}</td>
-                      <td className={`${td} text-fg-muted`}>{directness(r.direct)}</td>
-                      <td className={`${td} font-mono text-[12px] text-fg-muted`}>{r.license ?? '—'}</td>
-                      <td className={`${td} pr-5 font-mono text-[11.5px] text-fg-muted`}>{r.lockfiles.join(', ')}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {rows.length === 0 && <p className="m-0 px-5 py-4 text-[13px] text-fg-faint">No packages match.</p>}
-            {rows.length > SHOWN && (
-              <p className="m-0 px-5 py-3 text-xs text-fg-faint">
-                Showing the first {SHOWN} of {formatNumber(rows.length)}; search to narrow them.
-              </p>
-            )}
-          </Card>
-        </>
+          </tbody>
+        </table>
+      </div>
+      {rows.length === 0 && <p className="m-0 px-5 py-4 text-[13px] text-fg-faint">No packages match.</p>}
+      {rows.length > SHOWN && (
+        <p className="m-0 px-5 py-3 text-xs text-fg-faint">
+          Showing the first {SHOWN} of {formatNumber(rows.length)}; search to narrow them.
+        </p>
       )}
     </>
+  )
+}
+
+function PackageRow({ row: r, td }: Readonly<{ row: DependencyRow; td: string }>) {
+  const first = r.advisories[0]
+  return (
+    <tr>
+      <td className={`${td} pl-5`}>
+        <span className="flex items-center gap-1.5 font-medium">
+          {first && <SeverityGlyph severity={first.severity} />}
+          {r.name}
+          {first && (
+            <span className="text-xs font-normal" style={{ color: SEVERITY[first.severity].color }}>
+              {r.advisories.length} {r.advisories.length === 1 ? 'vulnerability' : 'vulnerabilities'}
+            </span>
+          )}
+        </span>
+        <span className="block truncate font-mono text-[10.5px] text-fg-faint" title={r.purl}>
+          {r.purl}
+        </span>
+      </td>
+      <td className={`${td} font-mono text-[12px]`}>{r.version}</td>
+      <td className={`${td} text-fg-muted`}>{directness(r.direct)}</td>
+      <td className={`${td} font-mono text-[12px] text-fg-muted`}>{r.license ?? '—'}</td>
+      <td className={`${td} pr-5 font-mono text-[11.5px] text-fg-muted`}>{r.lockfiles.join(', ')}</td>
+    </tr>
   )
 }
 
@@ -332,8 +432,6 @@ function Finding({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const status = a.review?.status ?? 'open'
-  // Who decided, once someone has.
-  const decided = status === 'open' ? null : a.review
   const set = async (next: DependencyReview['status'], why?: string) => {
     setBusy(true)
     setError(null)
@@ -348,94 +446,144 @@ function Finding({
     }
   }
   return (
-    <li
-      aria-label={`${a.id} in ${dep.name} ${dep.version}`}
-      className="grid grid-cols-[16px_minmax(0,1fr)_auto] items-baseline gap-3 border-t border-line px-5 py-2.5 text-[13.5px]"
-      style={{ opacity: status === 'accepted' ? 0.65 : 1 }}
-    >
+    <li aria-label={`${a.id} in ${dep.name} ${dep.version}`} className="grid grid-cols-[16px_minmax(0,1fr)_auto] items-baseline gap-3 border-t border-line px-5 py-2.5 text-[13.5px]" style={{ opacity: status === 'accepted' ? 0.65 : 1 }}>
       <SeverityGlyph severity={a.severity} />
-      <span className="flex min-w-0 flex-col gap-1">
-        <span>{a.summary}</span>
-        <span className="text-xs text-fg-faint">
-          <Mono className="text-[11.5px] text-fg-muted">
-            {dep.name} {dep.version}
-          </Mono>{' '}
-          ·{' '}
-          <a href={a.url} target="_blank" rel="noreferrer" className="font-mono text-[11.5px]">
-            {a.id}
-          </a>
-          {a.aliases
-            .filter((x) => x.startsWith('CVE-'))
-            .map((cve) => (
-              <span key={cve}> · {cve}</span>
-            ))}
-          {a.score != null && <span> · CVSS {a.score.toFixed(1)}</span>}
-          <span> · {a.source}</span>
-        </span>
-        {decided && (
-          <span className="text-xs text-fg-muted">
-            {REVIEW_LABEL[decided.status]} by {decided.reviewedBy}, {formatAge(decided.reviewedAt)} ago
-            {decided.reason && <>: “{decided.reason}”</>}
-          </span>
-        )}
-        {accepting && (
-          <form
-            className="flex flex-col gap-1.5"
-            onSubmit={(e) => {
-              e.preventDefault()
-              void set('accepted', reason)
-            }}
-          >
-            <label className="text-xs text-fg-muted" htmlFor={`reason-${dep.purl}-${a.id}`}>
-              Why is this acceptable? Shown to everyone with the finding.
-            </label>
-            <textarea
-              id={`reason-${dep.purl}-${a.id}`}
-              value={reason}
-              maxLength={500}
-              rows={2}
-              onChange={(e) => setReason(e.target.value)}
-              className="rounded-md border-0 bg-canvas px-2.5 py-1.5 text-[13px] edge"
-            />
-            <span className="flex gap-2">
-              <Button primary type="submit" disabled={busy || !reason.trim()}>
-                Accept
-              </Button>
-              <Button onClick={() => setAccepting(false)} disabled={busy}>
-                Cancel
-              </Button>
-            </span>
-          </form>
-        )}
-        {error && (
-          <span role="alert" className="text-xs text-crit">
-            {error}
-          </span>
-        )}
-      </span>
-      <span className="flex flex-col items-end gap-1.5 text-right text-xs whitespace-nowrap">
-        <span>
-          <span style={{ color: SEVERITY[a.severity].color }}>{SEVERITY[a.severity].label}</span>
-          <span className="text-fg-muted"> · {a.fixedIn ? `fixed in ${a.fixedIn}` : 'no fix yet'}</span>
-        </span>
-        <span className="flex gap-1.5">
-          {status === 'open' && (
-            <Button onClick={() => void set('confirmed')} disabled={busy}>
-              Confirm
-            </Button>
-          )}
-          {status !== 'accepted' && !accepting && (
-            <Button onClick={() => setAccepting(true)} disabled={busy}>
-              Accept…
-            </Button>
-          )}
-          {status !== 'open' && (
-            <Button onClick={() => void set('open')} disabled={busy}>
-              Reopen
-            </Button>
-          )}
-        </span>
-      </span>
+      <FindingDescription dep={dep} advisory={a} status={status} accepting={accepting} reason={reason} error={error} busy={busy} onReason={setReason} onAccept={() => void set('accepted', reason)} onCancel={() => setAccepting(false)} />
+      <FindingActions advisory={a} status={status} accepting={accepting} busy={busy} onSet={(next) => void set(next)} onAccept={() => setAccepting(true)} />
     </li>
+  )
+}
+
+function FindingDescription({
+  dep,
+  advisory: a,
+  status,
+  accepting,
+  reason,
+  error,
+  busy,
+  onReason,
+  onAccept,
+  onCancel,
+}: Readonly<{
+  dep: DependencyRow
+  advisory: DependencyRow['advisories'][number]
+  status: DependencyReview['status']
+  accepting: boolean
+  reason: string
+  error: string | null
+  busy: boolean
+  onReason: (value: string) => void
+  onAccept: () => void
+  onCancel: () => void
+}>) {
+  const decided = status === 'open' ? null : (a.review ?? null)
+  return (
+    <span className="flex min-w-0 flex-col gap-1">
+      <span>{a.summary}</span>
+      <FindingMetadata dep={dep} advisory={a} />
+      {decided && (
+        <span className="text-xs text-fg-muted">
+          {REVIEW_LABEL[decided.status]} by {decided.reviewedBy}, {formatAge(decided.reviewedAt)} ago{decided.reason && <>: “{decided.reason}”</>}
+        </span>
+      )}
+      {accepting && (
+        <form
+          className="flex flex-col gap-1.5"
+          onSubmit={(e) => {
+            e.preventDefault()
+            onAccept()
+          }}
+        >
+          <label className="text-xs text-fg-muted" htmlFor={`reason-${dep.purl}-${a.id}`}>
+            Why is this acceptable? Shown to everyone with the finding.
+          </label>
+          <textarea
+            id={`reason-${dep.purl}-${a.id}`}
+            value={reason}
+            maxLength={500}
+            rows={2}
+            onChange={(e) => onReason(e.target.value)}
+            className="rounded-md border-0 bg-canvas px-2.5 py-1.5 text-[13px] edge"
+          />
+          <span className="flex gap-2">
+            <Button primary type="submit" disabled={busy || !reason.trim()}>
+              Accept
+            </Button>
+            <Button onClick={onCancel} disabled={busy}>
+              Cancel
+            </Button>
+          </span>
+        </form>
+      )}
+      {error && (
+        <span role="alert" className="text-xs text-crit">
+          {error}
+        </span>
+      )}
+    </span>
+  )
+}
+
+function FindingMetadata({ dep, advisory: a }: Readonly<{ dep: DependencyRow; advisory: DependencyRow['advisories'][number] }>) {
+  return (
+    <span className="text-xs text-fg-faint">
+      <Mono className="text-[11.5px] text-fg-muted">
+        {dep.name} {dep.version}
+      </Mono>{' '}
+      ·{' '}
+      <a href={a.url} target="_blank" rel="noreferrer" className="font-mono text-[11.5px]">
+        {a.id}
+      </a>
+      {a.aliases
+        .filter((x) => x.startsWith('CVE-'))
+        .map((cve) => (
+          <span key={cve}> · {cve}</span>
+        ))}
+      {a.score != null && <span> · CVSS {a.score.toFixed(1)}</span>}
+      <span> · {a.source}</span>
+    </span>
+  )
+}
+
+function FindingActions({
+  advisory: a,
+  status,
+  accepting,
+  busy,
+  onSet,
+  onAccept,
+}: Readonly<{
+  advisory: DependencyRow['advisories'][number]
+  status: DependencyReview['status']
+  accepting: boolean
+  busy: boolean
+  onSet: (status: DependencyReview['status']) => void
+  onAccept: () => void
+}>) {
+  return (
+    <span className="flex flex-col items-end gap-1.5 text-right text-xs whitespace-nowrap">
+      <span>
+        <span style={{ color: SEVERITY[a.severity].color }}>{SEVERITY[a.severity].label}</span>
+        <span className="text-fg-muted"> · {a.fixedIn ? `fixed in ${a.fixedIn}` : 'no fix yet'}</span>
+      </span>
+      <span className="flex gap-1.5">
+        {status === 'open' && (
+          <Button onClick={() => onSet('confirmed')} disabled={busy}>
+            Confirm
+          </Button>
+        )}
+        {status !== 'accepted' && !accepting && (
+          <Button onClick={onAccept} disabled={busy}>
+            Accept…
+          </Button>
+        )}
+        {status !== 'open' && (
+          <Button onClick={() => onSet('open')} disabled={busy}>
+            Reopen
+          </Button>
+        )}
+      </span>
+    </span>
   )
 }

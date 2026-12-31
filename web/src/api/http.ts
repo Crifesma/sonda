@@ -5,6 +5,8 @@ import { AuthError, type AnalysisDetail, type ApiToken, type CreatedToken, type 
 /** Fired when a request finds the session missing or expired. */
 export const UNAUTHORIZED_EVENT = 'sonda:unauthorized'
 
+type HttpCall = <T>(method: string, path: string, body?: unknown) => Promise<T>
+
 /** `?name=value&…` for the parameters that have a value, or nothing. */
 function query(params: Record<string, string | null | undefined>): string {
   const p = new URLSearchParams()
@@ -13,13 +15,31 @@ function query(params: Record<string, string | null | undefined>): string {
   return s ? `?${s}` : ''
 }
 
+function errorMessage(payload: unknown): string | null {
+  if (typeof payload !== 'object' || payload === null || !('error' in payload)) return null
+  const { error } = payload
+  return typeof error === 'string' ? error : null
+}
+
+async function throwResponseError(response: Response): Promise<never> {
+  const payload: unknown = await response.json().catch(() => null)
+  throw new Error(errorMessage(payload) ?? `${response.status} ${response.statusText}`)
+}
+
+async function parseResponse<T>(response: Response): Promise<T> {
+  if (response.status === 204) return undefined as T
+  // Prompts are Markdown, not JSON.
+  if ((response.headers.get('Content-Type') ?? '').startsWith('text/')) return (await response.text()) as T
+  return (await response.json()) as T
+}
+
 /**
  * The contract over `sonda server`'s HTTP API (docs/server.md). The session
  * is a cookie the page cannot read; changes add `Sonda-Csrf`, which the
  * server requires of cookie-authenticated writes.
  */
-export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) => fetch(...args)): SondaApi {
-  async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
+function createCall(base: string, fetchFn: typeof fetch): HttpCall {
+  return async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
     const headers: Record<string, string> = {}
     if (body !== undefined) headers['Content-Type'] = 'application/json'
     if (method !== 'GET') headers['Sonda-Csrf'] = '1'
@@ -31,19 +51,31 @@ export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) =
     })
     if (response.status === 401) {
       // A wrong token at sign-in is the sign-in form's to report.
-      if (path !== '/session') window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+      if (path !== '/session') globalThis.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
       throw new AuthError(path === '/session' ? 'Invalid username or password' : undefined)
     }
-    if (!response.ok) {
-      const error = (await response.json().catch(() => null)) as { error?: string } | null
-      throw new Error(error?.error ?? `${response.status} ${response.statusText}`)
-    }
-    if (response.status === 204) return undefined as T
-    // A prompt is Markdown, not JSON.
-    if ((response.headers.get('Content-Type') ?? '').startsWith('text/')) return (await response.text()) as T
-    return (await response.json()) as T
+    if (response.ok) return parseResponse<T>(response)
+    return throwResponseError(response)
   }
+}
 
+function accountApi(call: HttpCall): Pick<
+  SondaApi,
+  | 'session'
+  | 'signIn'
+  | 'signOut'
+  | 'changePassword'
+  | 'myTokens'
+  | 'createToken'
+  | 'revokeMyToken'
+  | 'tokens'
+  | 'revokeToken'
+  | 'createTokenFor'
+  | 'users'
+  | 'createUser'
+  | 'updateUser'
+  | 'shell'
+> {
   return {
     session: () => call<Session>('GET', '/session'),
     signIn: (username, password) => call<void>('POST', '/session', { username, password }),
@@ -72,15 +104,28 @@ export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) =
         latestVersion: session.latestVersion ?? null,
       } satisfies Shell
     },
+  }
+}
+
+function overviewApi(call: HttpCall): Pick<
+  SondaApi,
+  | 'overview'
+  | 'drill'
+  | 'gates'
+  | 'createQualityGate'
+  | 'updateQualityGate'
+  | 'deleteQualityGate'
+  | 'security'
+  | 'securityReview'
+> {
+  return {
     // There are no teams yet (`teams: false`), so the scope is always "all".
     overview: (_scope, range) => call<Overview>('GET', `/overview?range=${range}`),
     drill: (metric) => call<Drill>('GET', `/drill/${metric}`),
     gates: () => call<GateList>('GET', '/gates'),
     createQualityGate: (name, conditions) => call<SavedGate>('POST', '/quality-gates', { name, conditions }),
     updateQualityGate: (id, name, conditions) => call<SavedGate>('PUT', `/quality-gates/${id}`, { name, conditions }),
-    deleteQualityGate: async (id) => {
-      await call<unknown>('DELETE', `/quality-gates/${id}`)
-    },
+    deleteQualityGate: async (id) => { await call<unknown>('DELETE', `/quality-gates/${id}`) },
     security: () => call<Security>('GET', '/security'),
     securityReview: (q) => {
       const p = new URLSearchParams()
@@ -93,14 +138,38 @@ export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) =
       if (q.isNew) p.set('new', 'true')
       return call<SecurityReview>('GET', `/security/review?${p}`)
     },
+  }
+}
+
+function projectApi(call: HttpCall): Pick<
+  SondaApi,
+  | 'components'
+  | 'component'
+  | 'dependencies'
+  | 'setNewCodePeriod'
+  | 'projectSettings'
+  | 'updateProjectSettings'
+  | 'deleteProject'
+  | 'deletedProjects'
+  | 'allowDeletedProject'
+  | 'githubApp'
+  | 'githubAppManifest'
+  | 'createGithubApp'
+  | 'githubAppInstallations'
+  | 'disconnectGithubApp'
+  | 'coverage'
+  | 'fileCoverage'
+  | 'reviewDependency'
+  | 'analyses'
+  | 'analysis'
+  | 'projects'
+  | 'createProject'
+  | 'project'
+> {
+  return {
     components: (project) => call<ComponentList>('GET', `/components${query({ project })}`),
-    component: (project, path, branch) =>
-      call<ComponentDetail>(
-        'GET',
-        `/projects/${encodeURIComponent(project)}/components/${encodeURIComponent(path)}${query({ branch })}`,
-      ),
-    dependencies: (project, branch) =>
-      call<DependencyList>('GET', `/projects/${encodeURIComponent(project)}/dependencies${query({ branch })}`),
+    component: (project, path, branch) => call<ComponentDetail>('GET', `/projects/${encodeURIComponent(project)}/components/${encodeURIComponent(path)}${query({ branch })}`),
+    dependencies: (project, branch) => call<DependencyList>('GET', `/projects/${encodeURIComponent(project)}/dependencies${query({ branch })}`),
     setNewCodePeriod: (project, analysis) => call<NewCodePeriod>('PUT', `/projects/${encodeURIComponent(project)}/new-code`, { analysis }),
     projectSettings: (project) => call<ProjectSettings>('GET', `/projects/${encodeURIComponent(project)}/settings`),
     updateProjectSettings: (project, patch) => call<ProjectSettings>('PATCH', `/projects/${encodeURIComponent(project)}/settings`, patch),
@@ -112,15 +181,9 @@ export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) =
     createGithubApp: (code, state) => call<GitHubApp>('POST', '/github/app', { code, state }),
     githubAppInstallations: () => call<GitHubInstallation[]>('GET', '/github/app/installations'),
     disconnectGithubApp: () => call<GitHubApp>('DELETE', '/github/app'),
-    coverage: (project, branch) =>
-      call<CoverageList>('GET', `/projects/${encodeURIComponent(project)}/coverage${query({ branch })}`),
-    fileCoverage: (project, path, branch) =>
-      call<FileCoverage>(
-        'GET',
-        `/projects/${encodeURIComponent(project)}/coverage/file${query({ path, branch })}`,
-      ),
-    reviewDependency: (project, patch) =>
-      call<DependencyReview>('PATCH', `/projects/${encodeURIComponent(project)}/dependencies/reviews`, patch),
+    coverage: (project, branch) => call<CoverageList>('GET', `/projects/${encodeURIComponent(project)}/coverage${query({ branch })}`),
+    fileCoverage: (project, path, branch) => call<FileCoverage>('GET', `/projects/${encodeURIComponent(project)}/coverage/file${query({ path, branch })}`),
+    reviewDependency: (project, patch) => call<DependencyReview>('PATCH', `/projects/${encodeURIComponent(project)}/dependencies/reviews`, patch),
     analyses: (q) => {
       const p = new URLSearchParams({ offset: String(q.offset), limit: String(q.limit) })
       if (q.project) p.set('project', q.project)
@@ -132,37 +195,59 @@ export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) =
     projects: () => call<ProjectList>('GET', '/projects'),
     createProject: (key, mainBranch) => call<{ key: string }>('POST', '/projects', { key, mainBranch }),
     project: (key, branch) => call<ProjectDetail>('GET', `/projects/${encodeURIComponent(key)}${query({ branch })}`),
-    issues: (query) => call<IssuePage>('GET', `/issues?${issueSearchParams(query)}`),
-    issuesPrompt: (query, ids) => {
-      const params = issueSearchParams({ ...query, offset: 0, limit: PROMPT_LIMIT })
+  }
+}
+
+function issueApi(call: HttpCall): Pick<SondaApi, 'issues' | 'issuesPrompt' | 'issue' | 'updateIssue'> {
+  return {
+    issues: (filters) => call<IssuePage>('GET', `/issues?${issueSearchParams(filters)}`),
+    issuesPrompt: (filters, ids) => {
+      const params = issueSearchParams({ ...filters, offset: 0, limit: PROMPT_LIMIT })
       params.delete('offset')
       if (ids?.length) params.set('ids', ids.join(','))
       return call<string>('GET', `/issues/prompt?${params}`)
     },
     issue: (id) => call<IssueDetail>('GET', `/issues/${id}`),
     updateIssue: (id, patch) => call<IssueDetail>('PATCH', `/issues/${id}`, patch),
+  }
+}
+
+function ruleApi(call: HttpCall): Pick<
+  SondaApi,
+  | 'rules'
+  | 'projectRules'
+  | 'ruleProfiles'
+  | 'setProjectProfile'
+  | 'ruleProfile'
+  | 'createRuleProfile'
+  | 'updateRuleProfile'
+  | 'deleteRuleProfile'
+  | 'setProfileRule'
+  | 'setRuleOff'
+  | 'setProjectRule'
+> {
+  return {
     rules: () => call<RuleCatalog>('GET', '/rules'),
     projectRules: (key) => call<ProjectRules>('GET', `/projects/${encodeURIComponent(key)}/rules`),
     ruleProfiles: () => call<RuleProfileSummary[]>('GET', '/rule-profiles'),
-    setProjectProfile: async (key, profile) => {
-      await call<unknown>('PUT', `/projects/${encodeURIComponent(key)}/rule-profile`, { profile })
-    },
+    setProjectProfile: async (key, profile) => { await call<unknown>('PUT', `/projects/${encodeURIComponent(key)}/rule-profile`, { profile }) },
     ruleProfile: (id) => call<RuleProfileDetail>('GET', `/rule-profiles/${id}`),
-    createRuleProfile: (name, copyFrom) => call<{ id: number; name: string }>('POST', '/rule-profiles', { name, ...(copyFrom !== undefined ? { copyFrom } : {}) }),
-    updateRuleProfile: async (id, patch) => {
-      await call<unknown>('PATCH', `/rule-profiles/${id}`, patch)
-    },
-    deleteRuleProfile: async (id) => {
-      await call<unknown>('DELETE', `/rule-profiles/${id}`)
-    },
-    setProfileRule: async (id, rule, state, severity, note) => {
-      await call<unknown>('PUT', `/rule-profiles/${id}/rules`, { rule, state, ...(severity ? { severity } : {}), ...(note ? { note } : {}) })
-    },
-    setRuleOff: async (rule, off, note) => {
-      await call<unknown>('PUT', '/rule-settings', { rule, off, ...(note ? { note } : {}) })
-    },
-    setProjectRule: async (key, rule, state, note) => {
-      await call<unknown>('PUT', `/projects/${encodeURIComponent(key)}/rule-settings`, { rule, state, ...(note ? { note } : {}) })
-    },
+    createRuleProfile: (name, copyFrom) => call<{ id: number; name: string }>('POST', '/rule-profiles', { name, ...(copyFrom === undefined ? {} : { copyFrom }) }),
+    updateRuleProfile: async (id, patch) => { await call<unknown>('PATCH', `/rule-profiles/${id}`, patch) },
+    deleteRuleProfile: async (id) => { await call<unknown>('DELETE', `/rule-profiles/${id}`) },
+    setProfileRule: async (id, rule, state, severity, note) => { await call<unknown>('PUT', `/rule-profiles/${id}/rules`, { rule, state, ...(severity ? { severity } : {}), ...(note ? { note } : {}) }) },
+    setRuleOff: async (rule, off, note) => { await call<unknown>('PUT', '/rule-settings', { rule, off, ...(note ? { note } : {}) }) },
+    setProjectRule: async (key, rule, state, note) => { await call<unknown>('PUT', `/projects/${encodeURIComponent(key)}/rule-settings`, { rule, state, ...(note ? { note } : {}) }) },
+  }
+}
+
+export function createHttpApi(base = '/api', fetchFn: typeof fetch = (...args) => fetch(...args)): SondaApi {
+  const call = createCall(base, fetchFn)
+  return {
+    ...accountApi(call),
+    ...overviewApi(call),
+    ...projectApi(call),
+    ...issueApi(call),
+    ...ruleApi(call),
   }
 }

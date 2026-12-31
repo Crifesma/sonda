@@ -31,7 +31,7 @@ export function AdminPage({ tab = 'users' }: Readonly<{ tab?: AdminTab }>) {
   const shell = useAsync(() => api.shell(), [api])
   const moved = MOVED[useLocation().hash]
   if (moved) return <Navigate to={moved} replace />
-  const current = TABS.find((t) => t.tab === tab)!
+  const current = TABS.find((t) => t.tab === tab) ?? TABS[0]
   const isAdmin = shell.state === 'ready' && shell.data.isAdmin
   return (
     <AppShell
@@ -192,7 +192,7 @@ function AllTokens() {
 
 /** A name GitHub will take for a new App: at most 34 characters. */
 function proposedAppName(host: string): string {
-  return trimTrailing(`sonda-${host.replace(/[^A-Za-z0-9-]+/g, '-')}`.slice(0, 34), '-')
+  return trimTrailing(`sonda-${host.replaceAll(/[^A-Za-z0-9-]+/g, '-')}`.slice(0, 34), '-')
 }
 
 /**
@@ -241,6 +241,7 @@ function GitHubAppState({ app, onDisconnect }: Readonly<{ app: GitHubApp; onDisc
   ) : (
     <Button onClick={() => setConfirming(true)}>Disconnect…</Button>
   )
+  const appName = app.htmlUrl ? <a href={app.htmlUrl} target="_blank" rel="noreferrer"><Mono className="text-[12.5px]">{app.slug}</Mono></a> : <Mono className="text-[12.5px]">{app.slug}</Mono>
   switch (app.source) {
     case 'config':
       return (
@@ -256,10 +257,7 @@ function GitHubAppState({ app, onDisconnect }: Readonly<{ app: GitHubApp; onDisc
       return (
         <>
           <p className="m-0 text-[13px] text-fg-muted">
-            <a href={app.htmlUrl!} target="_blank" rel="noreferrer">
-              <Mono className="text-[12.5px]">{app.slug}</Mono>
-            </a>{' '}
-            is connected, created by {app.createdBy} on {shortDate(app.createdAt!)}.
+            {appName} is connected, created by {app.createdBy} on {app.createdAt ? shortDate(app.createdAt) : 'an unknown date'}.
           </p>
           <Installations installUrl={app.installUrl} />
           <div>{disconnect}</div>
@@ -604,33 +602,7 @@ function AddUserDrawer({ onCreated, onClose }: Readonly<{ onCreated: (username: 
     else setError('Could not copy; select the password and copy it.')
   }
 
-  if (added)
-    return (
-      <Drawer
-        eyebrow="Administration · Users"
-        title={`Added ${added.username}`}
-        subtitle="Share this password with them, then they can change it under Account. It won’t be shown again."
-        onClose={onClose}
-        footer={
-          <>
-            <span className="flex-1" />
-            <Button onClick={() => void copy(added.password)}>{copied ? 'Copied' : 'Copy'}</Button>
-            <Button primary onClick={onClose}>
-              Done
-            </Button>
-          </>
-        }
-      >
-        <output aria-label={`Password for ${added.username}`} className="block rounded-lg bg-canvas px-3.5 py-3 edge-strong">
-          <Mono className="text-[13px] select-all">{added.password}</Mono>
-        </output>
-        {error && (
-          <p role="alert" className="m-0 text-[13px] text-crit">
-            {error}
-          </p>
-        )}
-      </Drawer>
-    )
+  if (added) return <AddedUserDrawer added={added} copied={copied} error={error} onCopy={() => void copy(added.password)} onClose={onClose} />
 
   return (
     <Drawer
@@ -638,64 +610,140 @@ function AddUserDrawer({ onCreated, onClose }: Readonly<{ onCreated: (username: 
       title="Add a user"
       subtitle="Usernames are lowercase and permanent: they are what issues are assigned to."
       onClose={onClose}
+      footer={<DrawerActions form={formId} submit="Add user" busy={busy ? 'Adding…' : undefined} disabled={!service && user.password.length < MIN_PASSWORD_LENGTH} onCancel={onClose} />}
+    >
+      <AddUserForm formId={formId} user={user} service={service} generated={generated} error={error} onChange={set} onServiceChange={setService} onGenerate={generate} onSubmit={submit} />
+    </Drawer>
+  )
+}
+
+function AddedUserDrawer({
+  added,
+  copied,
+  error,
+  onCopy,
+  onClose,
+}: Readonly<{ added: { username: string; password: string }; copied: boolean; error: string; onCopy: () => void; onClose: () => void }>) {
+  return (
+    <Drawer
+      eyebrow="Administration · Users"
+      title={`Added ${added.username}`}
+      subtitle="Share this password with them, then they can change it under Account. It won’t be shown again."
+      onClose={onClose}
       footer={
-        <DrawerActions
-          form={formId}
-          submit="Add user"
-          busy={busy ? 'Adding…' : undefined}
-          disabled={!service && user.password.length < MIN_PASSWORD_LENGTH}
-          onCancel={onClose}
-        />
+        <>
+          <span className="flex-1" />
+          <Button onClick={onCopy}>{copied ? 'Copied' : 'Copy'}</Button>
+          <Button primary onClick={onClose}>
+            Done
+          </Button>
+        </>
       }
     >
-      <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
-        <Field label="Username">
-          <input required autoCapitalize="none" spellCheck={false} pattern="[a-z0-9][a-z0-9._\-]{1,63}" value={user.username} onChange={(e) => set({ username: e.target.value })} className={input} />
-        </Field>
-        <Field label="Display name">
-          <input required maxLength={100} value={user.displayName} onChange={(e) => set({ displayName: e.target.value })} className={input} />
-        </Field>
-        <label className="flex items-start gap-2 text-[13px]">
-          <input type="checkbox" checked={service} onChange={(e) => setService(e.target.checked)} className="mt-0.5 accent-brand" />
-          <span>
-            Service user <span className="block text-xs text-fg-faint">No password, can’t sign in: owns CI tokens.</span>
-          </span>
-        </label>
-        <Field label="Role">
-          <select value={service ? 'member' : user.role} disabled={service} onChange={(e) => set({ role: e.target.value as Role })} className={input}>
-            <option value="member">Member</option>
-            <option value="admin">Admin</option>
-          </select>
-        </Field>
-        {!service && (
-          <div className="flex flex-col gap-1.5 text-[13px]">
-            <label htmlFor={`${formId}-password`}>Initial password</label>
-            <div className="flex gap-2">
-              <input
-                id={`${formId}-password`}
-                // A generated password is shown, to copy; a typed one isn't.
-                type={generated !== null && generated === user.password ? 'text' : 'password'}
-                autoComplete="new-password"
-                spellCheck={false}
-                required
-                minLength={MIN_PASSWORD_LENGTH}
-                value={user.password}
-                onChange={(e) => set({ password: e.target.value })}
-                className={`${input} min-w-0 flex-1 font-mono`}
-              />
-              <Button onClick={generate} className="h-9">
-                Generate
-              </Button>
-            </div>
-            <span className="text-xs text-fg-faint">At least {MIN_PASSWORD_LENGTH} characters. They can change it under Account.</span>
-          </div>
-        )}
-        {error && (
-          <p role="alert" className="m-0 text-[13px] text-crit">
-            {error}
-          </p>
-        )}
-      </form>
+      <output aria-label={`Password for ${added.username}`} className="block rounded-lg bg-canvas px-3.5 py-3 edge-strong">
+        <Mono className="text-[13px] select-all">{added.password}</Mono>
+      </output>
+      {error && (
+        <p role="alert" className="m-0 text-[13px] text-crit">
+          {error}
+        </p>
+      )}
     </Drawer>
+  )
+}
+
+function AddUserForm({
+  formId,
+  user,
+  service,
+  generated,
+  error,
+  onChange,
+  onServiceChange,
+  onGenerate,
+  onSubmit,
+}: Readonly<{
+  formId: string
+  user: { username: string; displayName: string; role: Role; password: string }
+  service: boolean
+  generated: string | null
+  error: string
+  onChange: (patch: Partial<typeof user>) => void
+  onServiceChange: (service: boolean) => void
+  onGenerate: () => void
+  onSubmit: (event: SubmitEvent) => void
+}>) {
+  return (
+    <form id={formId} onSubmit={onSubmit} className="flex flex-col gap-4">
+      <Field label="Username">
+        <input
+          required
+          autoCapitalize="none"
+          spellCheck={false}
+          pattern="[a-z0-9][a-z0-9._\-]{1,63}"
+          value={user.username}
+          onChange={(e) => onChange({ username: e.target.value })}
+          className={input}
+        />
+      </Field>
+      <Field label="Display name">
+        <input required maxLength={100} value={user.displayName} onChange={(e) => onChange({ displayName: e.target.value })} className={input} />
+      </Field>
+      <label className="flex items-start gap-2 text-[13px]">
+        <input type="checkbox" checked={service} onChange={(e) => onServiceChange(e.target.checked)} className="mt-0.5 accent-brand" />
+        <span>
+          Service user <span className="block text-xs text-fg-faint">No password, can’t sign in: owns CI tokens.</span>
+        </span>
+      </label>
+      <Field label="Role">
+        <select value={service ? 'member' : user.role} disabled={service} onChange={(e) => onChange({ role: e.target.value as Role })} className={input}>
+          <option value="member">Member</option>
+          <option value="admin">Admin</option>
+        </select>
+      </Field>
+      {!service && <InitialPassword formId={formId} user={user} generated={generated} onChange={onChange} onGenerate={onGenerate} />}
+      {error && (
+        <p role="alert" className="m-0 text-[13px] text-crit">
+          {error}
+        </p>
+      )}
+    </form>
+  )
+}
+
+function InitialPassword({
+  formId,
+  user,
+  generated,
+  onChange,
+  onGenerate,
+}: Readonly<{
+  formId: string
+  user: { password: string }
+  generated: string | null
+  onChange: (patch: { password: string }) => void
+  onGenerate: () => void
+}>) {
+  return (
+    <div className="flex flex-col gap-1.5 text-[13px]">
+      <label htmlFor={`${formId}-password`}>Initial password</label>
+      <div className="flex gap-2">
+        <input
+          id={`${formId}-password`}
+          type={generated !== null && generated === user.password ? 'text' : 'password'}
+          autoComplete="new-password"
+          spellCheck={false}
+          required
+          minLength={MIN_PASSWORD_LENGTH}
+          value={user.password}
+          onChange={(e) => onChange({ password: e.target.value })}
+          className={`${input} min-w-0 flex-1 font-mono`}
+        />
+        <Button onClick={onGenerate} className="h-9">
+          Generate
+        </Button>
+      </div>
+      <span className="text-xs text-fg-faint">At least {MIN_PASSWORD_LENGTH} characters. They can change it under Account.</span>
+    </div>
   )
 }

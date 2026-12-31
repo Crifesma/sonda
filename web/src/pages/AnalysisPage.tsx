@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { useApi, useAsync } from '@/api/hooks'
-import type { AnalysisChanges, AnalysisDetail, Decoration, MeasureSet, Severity } from '@/api/types'
+import type { AnalysisChanges, AnalysisDetail, Decoration, MeasureSet } from '@/api/types'
 import { AppShell } from '@/components/shell/AppShell'
 import { Segmented } from '@/components/sonda/controls'
 import { GateConditions, GateSource } from '@/components/sonda/gate'
@@ -248,7 +248,7 @@ function ChangeList({
         <ul className="m-0 list-none p-0">
           {changes.items.map((i) => (
             <li key={i.id} className="grid grid-cols-[16px_minmax(0,1fr)_auto] items-baseline gap-3 border-t border-line px-5 py-2.5 text-[13.5px]">
-              <SeverityGlyph severity={i.severity as Severity} />
+              <SeverityGlyph severity={i.severity} />
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span>{i.message}</span>
                 <span className="text-xs text-fg-faint">

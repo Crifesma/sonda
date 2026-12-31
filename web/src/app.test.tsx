@@ -100,7 +100,8 @@ describe('Issues: copying', () => {
     const detail = await screen.findByRole('article', { name: 'Issue detail' })
     await user.click(await within(detail).findByRole('button', { name: 'Copy as prompt' }))
     const dialog = await screen.findByRole('dialog', { name: 'Copy the prompt' })
-    const text = within(dialog).getByRole('textbox', { name: 'Prompt' }) as HTMLTextAreaElement
+    const text = within(dialog).getByRole('textbox', { name: 'Prompt' })
+    if (!(text instanceof HTMLTextAreaElement)) throw new Error('Expected a selectable prompt')
     expect(text.value).toMatch(/^# Fix 1 sonda issue in /)
     expect(text).toHaveFocus()
     await user.click(within(dialog).getByRole('button', { name: 'Done' }))
