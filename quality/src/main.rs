@@ -11,7 +11,7 @@ use serde_json::Value;
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{Command, ExitCode},
+    process::{Command, ExitCode, Stdio},
 };
 
 #[derive(Parser)]
@@ -203,11 +203,19 @@ fn scan(
     for file in coverage {
         cmd.arg("--coverage").arg(file.canonicalize()?);
     }
-    let output = cmd.output()?;
+    // Walk metadata while the isolated engine scans; keep file contents
+    // restricted to the hash-verified inventory returned by that engine.
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let gaps = limitations(&root);
+    let status = child.wait()?;
     ensure!(
-        matches!(output.status.code(), Some(0 | 1)) && json.is_file(),
+        matches!(status.code(), Some(0 | 1)) && json.is_file(),
         "No se pudo completar la ejecución aislada del motor ({})",
-        output.status
+        status
     );
     let mut report: Value = serde_json::from_reader(fs::File::open(&json)?)?;
     ensure!(
@@ -223,7 +231,7 @@ fn scan(
     let warnings = report["warnings"]
         .as_array_mut()
         .context("Faltan advertencias")?;
-    warnings.extend(limitations(&root).into_iter().map(Value::String));
+    warnings.extend(gaps.into_iter().map(Value::String));
     if empty {
         warnings.push(Value::String("Ningún archivo analizable".into()));
     }
