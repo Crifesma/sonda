@@ -254,3 +254,13 @@ The allowlist is for co-location, not full rule equivalence. Require an unambigu
 ### Integrated measurements (macOS arm64)
 
 Keep the native process on the calling thread, overlap semantic work in a separate thread and include persistence in the wall clock. Following the M3d.2 paired protocol, 24 observations per mode (four starts and 20 unchanged semantic reuses per fixture) measured 368.81 → 355.82 ms for 4 files and 429.54 → 430.92 ms for 200. The latest session medians fit +3%, but earlier graph-only attempts missed it and the native 4-file series had a 1.19 s outlier. Do not interpret the negative delta as a proven speedup. The four first-request medians were 385.80 and 451.89 ms: startup and changed-input speed remain risks. These are not standalone shell launch timings. With reuse disabled the worker peak was 175.27 MiB over 1,537 requests and three replacements on 200 files. No total-process-tree or large-solution guarantee.
+
+### M3d.4a — fresh processes
+
+With the same trusted environment as M3d.3, run `python3 -S roslyn/launch.py scan ROOT`
+from this directory. The native scan now overlaps adapter initialization; Roslyn
+still exits before returning. No daemon, persisted cache or change to native gates.
+For reproduction, rotate three commands per round: 7ab6ff2 semantic.py scan,
+the launcher above, and QUALITY_BIN scan. Time process creation through exit,
+verify status and compare both semantic JSON files excluding run IDs.
+Cold means fresh processes, not a flushed filesystem cache.

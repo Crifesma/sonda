@@ -68,3 +68,16 @@ Roslyn won the warm syntax-only comparison. No Roslyn runtime is shipped. The 20
 2. Map each new task to a milestone or label it supporting work. Record what changed, remaining gaps, evidence and the next open criterion here. Do not mark a milestone complete from a single fixture.
 3. For code milestones, run tests, compare both analyzers on the same revision and scope, verify overall issues and review status, and report incomplete coverage separately. Compare medians against the previous release (3% full CLI budget; 5% detector at equivalent scope). Push each tested milestone and verify the remote revision.
 4. Keep credentials, private evidence and source uploads outside the fork. No corporate connections, paid services, deployment or changes to existing services without separate authorization.
+
+### HU-SONDA-004 / M3d.4a — overlap cold startup
+
+12 rotating fresh runs per fixture on the evaluation Mac, elapsed median / max ms:
+
+| C# files | 7ab6ff2 | launcher | native only | isolated worker peak MiB |
+|---|---|---|---|---|
+|4|459 / 591|436 / 524|378 / 501|120.2|
+|200|533 / 574|503 / 565|437 / 483|127.3|
+
+Same graph and diagnostics excluding run IDs, same expected incomplete gate (3).
+Faster than the previous adapter; **not** within 3% of native-only cold latency.
+RSS is for Roslyn, not all concurrent processes. Next: dependency-aware sessions.

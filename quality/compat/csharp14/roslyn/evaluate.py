@@ -78,14 +78,18 @@ def controls(process):
 def native_scan(folder):
     result = subprocess.run([os.environ["QUALITY_BIN"], "scan", folder],
                             capture_output=True, text=True, timeout=120, check=False)
-    if result.returncode not in (0, 1, 3):
-        raise RuntimeError(f"CLI failed: {result.returncode}")
-    summary = next(line.removeprefix("Informe: ") for line in result.stderr.splitlines()
+    return read_report(folder, result.returncode, result.stderr)
+
+
+def read_report(folder, code, stderr):
+    if code not in (0, 1, 3):
+        raise RuntimeError(f"CLI failed: {code}")
+    summary = next(line.removeprefix("Informe: ") for line in stderr.splitlines()
                    if line.startswith("Informe: "))
     report = json.loads(Path(summary).with_name("result.json").read_bytes())
     if len(report["files"]) != len(sources(folder)):
         raise ValueError("Incomplete native inventory")
-    return result.returncode, report, Path(summary).parent
+    return code, report, Path(summary).parent
 
 
 def fields(report):

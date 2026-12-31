@@ -9,8 +9,10 @@ from pathlib import Path
 
 from bounded import Session
 from diagnostics import publish
-from evaluate import native_scan, fields
+from evaluate import native_scan, fields, read_report
 from relations import GRAPH, QUERIES, inventory, query, snapshot
+
+SUMMARY = "SEMANTIC.md"
 
 
 class GraphSession(Session):
@@ -48,7 +50,7 @@ def save(after, before, native, reply):
                f"- Errores del compilador: {len(reply['errors'])}\n"
                f"- Grafo {status}: [{GRAPH}]({GRAPH}) · {len(graph['edges'])} relaciones\n")
     summary += publish(directory, report["issues"], reply["diagnostics"])
-    with (directory / "SEMANTIC.md").open("x", encoding="utf8") as output:
+    with (directory / SUMMARY).open("x", encoding="utf8") as output:
         output.write(summary)
     return summary, directory
 
@@ -71,7 +73,7 @@ def analyze(root, command):
     with closing(GraphSession(command)) as session, ThreadPoolExecutor(max_workers=1) as pool:
         result, reply, summary, directory = parallel(pool, session, root)
         print(summary)
-        print(f"Informe: {directory / 'SEMANTIC.md'}", file=sys.stderr)
+        print(f"Informe: {directory / SUMMARY}", file=sys.stderr)
         return result[0] or int(bool(reply["errors"]))
 
 
@@ -104,10 +106,26 @@ def main():
     args = parser.parse_args()
     if args.action == "graph":
         return render(args)
+    return analyze(args.root.resolve(strict=True), worker_command())
+
+
+def worker_command():
     config = Path(os.environ["SDK_DIR"]) / "Roslyn/bincore/csc.runtimeconfig.json"
-    command = [os.environ["DOTNET_BIN"], "exec", "--runtimeconfig", config,
+    return [os.environ["DOTNET_BIN"], "exec", "--runtimeconfig", config,
                os.environ["WORKER_DLL"], os.environ["REF_DIR"], os.environ["ASP_REF_DIR"], "--graph"]
-    return analyze(args.root.resolve(strict=True), command)
+
+
+def one_shot(root, native):
+    folder = Path(root)
+    with closing(GraphSession(worker_command())) as session:
+        before, reply, after = semantic_pass(session, folder)
+    _, stderr = native.communicate(timeout=120)
+    result = read_report(folder, native.returncode, stderr)
+    summary, directory = save(after, before, result, reply)
+    print(summary)
+    print(f"Informe: {directory / SUMMARY}", file=sys.stderr)
+    return result[0] or int(bool(reply["errors"]))
+
 
 
 if __name__ == "__main__":
