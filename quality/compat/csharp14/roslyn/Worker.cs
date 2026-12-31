@@ -12,7 +12,11 @@ namespace Compatibility;
 
 internal static class Worker
 {
-    private sealed record Project(string Name, string[] Files, string[] References, bool Framework);
+    private sealed record Project(string Name, string[] Files, string[] References, bool Framework,
+        string[] Hashes = null);
+    private sealed record Options(MetadataReference[] Runtime, MetadataReference Injection, bool Graph);
+    private sealed record State(Project Input, Dictionary<string, SyntaxTree> Trees,
+        HashSet<MetadataReference> Assemblies, List<Finding> Findings, SemanticGraph Graph);
     private sealed record Finding(string Project, string Id, string File, int Line, int Column,
         int CharacterColumn, string Severity, string Message);
 
@@ -31,14 +35,24 @@ internal static class Worker
         var injection = args.Length >= 2 ? MetadataReference.CreateFromFile(
             Path.Combine(args[1], "Microsoft.Extensions.DependencyInjection.Abstractions.dll")) : null;
         using var process = Process.GetCurrentProcess();
+        var options = new Options(runtime, injection, graph);
+        var cache = new Dictionary<string, State>(StringComparer.Ordinal);
         Console.WriteLine("READY");
         while (Console.ReadLine() is string input)
         {
             Project[] projects = injection is null
                 ? [new Project("Corpus", Directory.GetFiles(input, "*.cs").Order(StringComparer.Ordinal).ToArray(), [], false)]
                 : JsonSerializer.Deserialize<Project[]>(input);
-            var edges = graph ? new SemanticGraph() : null;
-            var diagnostics = Analyze(projects, runtime, injection, edges);
+            var rebuilt = new HashSet<string>(StringComparer.Ordinal);
+            int parsed = 0;
+            var current = new Dictionary<string, State>(StringComparer.Ordinal);
+            foreach (var project in projects)
+            {
+                cache.TryGetValue(project.Name, out var previous);
+                current.Add(project.Name, Resolve(project, previous, current, options, rebuilt, ref parsed));
+            }
+            cache = current;
+            var diagnostics = current.Values.SelectMany(state => state.Findings).ToArray();
             process.Refresh();
             var report = new
             {
@@ -48,39 +62,67 @@ internal static class Worker
                 diagnostics,
                 rss_bytes = process.WorkingSet64
             };
-            Console.WriteLine(edges is null ? JsonSerializer.Serialize(report) :
+            Console.WriteLine(!graph ? JsonSerializer.Serialize(report) :
                 JsonSerializer.Serialize(new { report.files, report.projects, report.errors,
-                    report.diagnostics, report.rss_bytes, edges = edges.Items }));
+                    report.diagnostics, report.rss_bytes, rebuilt, parsed,
+                    edges = current.Values.SelectMany(state => state.Graph.Items) }));
         }
     }
 
-    private static List<Finding> Analyze(Project[] projects, MetadataReference[] runtime, MetadataReference injection, SemanticGraph edges)
+    // The validated ProjectReference graph arrives in topological order.
+    private static State Resolve(Project project, State previous, Dictionary<string, State> current,
+        Options options, HashSet<string> rebuilt,
+        ref int parsed)
     {
-        var assemblies = new Dictionary<string, HashSet<MetadataReference>>(StringComparer.Ordinal);
-        var findings = new List<Finding>();
-        foreach (var project in projects)
+        var (runtime, injection, graph) = options;
+        if (!graph || project.Hashes == null || previous?.Input.Hashes == null)
         {
-            var references = new HashSet<MetadataReference>(runtime);
-            if (project.Framework)
-            {
-                references.Add(injection);
-            }
-            foreach (var name in project.References)
-            {
-                references.UnionWith(assemblies[name]);
-            }
-            var trees = project.Files.Select(path => CSharpSyntaxTree.ParseText(File.ReadAllText(path), Syntax, path));
-            var compilation = CSharpCompilation.Create(project.Name, trees, references, Library);
-            edges?.Collect(compilation, project.Files[0], project.References);
-            references.Add(compilation.ToMetadataReference());
-            assemblies.Add(project.Name, references);
-            foreach (var error in compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error
-                || (edges != null && d.Severity == DiagnosticSeverity.Warning)))
-            {
-                findings.Add(Describe(project.Name, error));
-            }
+            previous = null;
         }
-        return findings;
+        if (previous != null && !project.References.Any(rebuilt.Contains)
+            && project.Files.SequenceEqual(previous.Input.Files)
+            && project.Hashes.SequenceEqual(previous.Input.Hashes))
+        {
+            return previous;
+        }
+        rebuilt.Add(project.Name);
+        var references = new HashSet<MetadataReference>(runtime);
+        if (project.Framework)
+        {
+            references.Add(injection);
+        }
+        foreach (var name in project.References)
+        {
+            references.UnionWith(current[name].Assemblies);
+        }
+        var trees = ReadTrees(project, previous, ref parsed);
+        var compilation = CSharpCompilation.Create(project.Name, trees.Values, references, Library);
+        var edges = graph ? new SemanticGraph() : null;
+        edges?.Collect(compilation, project.Files[0], project.References);
+        references.Add(compilation.ToMetadataReference());
+        var findings = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error
+                || (graph && d.Severity == DiagnosticSeverity.Warning))
+            .Select(d => Describe(project.Name, d)).ToList();
+        return new State(project, trees, references, findings, edges);
+    }
+
+    private static Dictionary<string, SyntaxTree> ReadTrees(Project project, State previous, ref int parsed)
+    {
+        var trees = new Dictionary<string, SyntaxTree>(StringComparer.Ordinal);
+        var known = previous?.Input.Files.Zip(previous.Input.Hashes)
+            .ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.Ordinal);
+        for (int i = 0; i < project.Files.Length; i++)
+        {
+            string path = project.Files[i];
+            if (known != null && known.TryGetValue(path, out string hash) && hash == project.Hashes[i])
+            {
+                trees.Add(path, previous.Trees[path]);
+                continue;
+            }
+            trees.Add(path, CSharpSyntaxTree.ParseText(File.ReadAllText(path), Syntax, path));
+            parsed++;
+        }
+        return trees;
     }
 
     private static Finding Describe(string project, Diagnostic diagnostic)

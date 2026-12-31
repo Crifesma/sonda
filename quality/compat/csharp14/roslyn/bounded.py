@@ -28,7 +28,7 @@ class Session:
         self.process = None
         self.stack.close()
 
-    def analyze(self, folder, expected):
+    def analyze(self, folder, expected, hashes=None):
         if self.process is None:
             env = dict(os.environ, DOTNET_GCHeapHardLimit=f"{HEAP_BYTES:X}")
             if "--graph" in self.command:
@@ -36,7 +36,7 @@ class Session:
             self.process, _ = self.stack.enter_context(worker(self.command, env=env))
             self.generation += 1
             self.count = 0
-        result = request(self.process, folder, expected)
+        result = request(self.process, folder, expected, hashes)
         self.count += 1
         rss = result["rss_bytes"]
         if rss <= 0 or rss > RSS_TARGET:

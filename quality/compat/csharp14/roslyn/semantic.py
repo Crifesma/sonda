@@ -16,7 +16,7 @@ SUMMARY = "SEMANTIC.md"
 
 
 class GraphSession(Session):
-    """One-entry cache for unchanged solutions within a single bounded session."""
+    """Keep one graph generation; discard it on any project manifest change."""
 
     previous = None
     response = None
@@ -25,20 +25,40 @@ class GraphSession(Session):
         self.previous = self.response = None
         super().close()
 
+    def analyze(self, folder, expected):
+        self.previous = self.response = None
+        return super().analyze(folder, expected)
+
     def inspect(self, root, hashes):
+        try:
+            return self._inspect(root, hashes)
+        except Exception:
+            self.close()
+            raise
+
+    def _inspect(self, root, hashes):
         key = (root, hashes)
-        if self.previous == key and self.process.poll() is None:
+        if self.previous:
+            prior, files = self.previous
+            if prior != root or manifests(files) != manifests(hashes) or self.process.poll() is not None:
+                self.close()
+        if self.previous == key:
             self.count += 1
-            result = {**self.response, "reused": True, "first": False, "request_ms": 0}
+            result = {**self.response, "reused": True, "first": False, "request_ms": 0,
+                      "parsed": 0, "rebuilt": []}
             if self.count >= self.lifetime:
                 result["retired"] = "age"
                 self.close()
             return result
-        result = self.analyze(root, None)
+        result = super().analyze(root, None, hashes)
         result["reused"] = False
         if self.process is not None:
             self.previous, self.response = key, result
         return result
+
+
+def manifests(files):
+    return {name: sha for name, sha in files.items() if not name.endswith(".cs")}
 
 
 def save(after, before, native, reply):
@@ -77,6 +97,20 @@ def analyze(root, command):
         return result[0] or int(bool(reply["errors"]))
 
 
+def interactive(root):
+    status = 0
+    with closing(GraphSession(worker_command())) as session, ThreadPoolExecutor(max_workers=1) as pool:
+        for line in sys.stdin:
+            if line.strip() != "scan":
+                raise ValueError("Se esperaba scan")
+            result, reply, summary, directory = parallel(pool, session, root)
+            status = result[0] or int(bool(reply["errors"]))
+            print(summary)
+            print(f"- Proyectos recompilados: {len(reply['rebuilt'])} · archivos procesados: {reply['parsed']}")
+            print(f"- Salida: {status} · informe: {directory / SUMMARY}", flush=True)
+    return status
+
+
 def render(args):
     graph = json.loads(args.snapshot.read_bytes())
     if graph["schema"] != 1 or (args.root and inventory(args.root) != graph["inputs"]):
@@ -96,6 +130,7 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     scan = sub.add_parser("scan")
     scan.add_argument("root", type=Path)
+    sub.add_parser("session").add_argument("root", type=Path)
     graph = sub.add_parser("graph")
     graph.add_argument("query", choices=QUERIES)
     graph.add_argument("symbol")
@@ -106,6 +141,8 @@ def main():
     args = parser.parse_args()
     if args.action == "graph":
         return render(args)
+    if args.action == "session":
+        return interactive(args.root.resolve(strict=True))
     return analyze(args.root.resolve(strict=True), worker_command())
 
 

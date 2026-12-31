@@ -47,11 +47,14 @@ def worker(command, *, env=None):
                 process.kill()
 
 
-def request(process, folder, expected):
+def request(process, folder, expected, hashes=None):
     start = perf_counter()
     projects = solution(folder) if has_solution(folder) else None
     if not projects and not list(folder.glob("*.cs")):
         raise ValueError("Missing solution or source files")
+    if projects and hashes is not None:
+        for project in projects:
+            project["Hashes"] = [hashes[Path(f).relative_to(folder).as_posix()] for f in project["Files"]]
     print(json.dumps(projects) if projects else folder, file=process.stdin, flush=True)
     result = json.loads(receive(process))
     result["request_ms"] = elapsed(start)

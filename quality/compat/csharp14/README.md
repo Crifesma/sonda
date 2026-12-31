@@ -264,3 +264,26 @@ For reproduction, rotate three commands per round: 7ab6ff2 semantic.py scan,
 the launcher above, and QUALITY_BIN scan. Time process creation through exit,
 verify status and compare both semantic JSON files excluding run IDs.
 Cold means fresh processes, not a flushed filesystem cache.
+
+### M3d.4b — local session
+
+Rebuild Worker.cs using build-worker.sh into a fresh directory and update
+WORKER_DLL. With the same environment as above, start
+`python3 -S roslyn/launch.py session ROOT` (local preview: `quality-semantic session ROOT`).
+Type `scan` then Enter, edit the trusted synthetic solution, and type `scan` again.
+Each response ends with a status and a private Markdown path. EOF closes the
+worker and returns the last scan status (zero for no requests). No network,
+background watcher or disk cache. Invalid commands terminate the session.
+
+The topologically sorted ProjectReference graph drives conservative invalidation,
+not call edges: even a new overload can change bindings without a previous call
+edge. Each request verifies content hashes; only changed or added files need
+parsing. Each changed project and all transitive consumers rebind, including
+after deletion. A manifest change, reset, failed request or retirement discards
+reuse. Only the latest generation is retained between requests. Native analysis
+and its gates run in full every time. Do not edit while a scan is running.
+
+From roslyn/, pass the same graph worker command as reproduce.py to
+`python3 check_incremental.py`. On macOS run `python3 edit_bench.py incremental`
+and `python3 edit_bench.py full` separately, each followed by that command.
+These measure inventory through recheck, not native scan or report writing.

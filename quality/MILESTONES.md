@@ -81,3 +81,36 @@ Roslyn won the warm syntax-only comparison. No Roslyn runtime is shipped. The 20
 Same graph and diagnostics excluding run IDs, same expected incomplete gate (3).
 Faster than the previous adapter; **not** within 3% of native-only cold latency.
 RSS is for Roslyn, not all concurrent processes. Next: dependency-aware sessions.
+
+### HU-SONDA-004 / M3d.4b — [project graph sessions](compat/csharp14/README.md#m3d4b--local-session)
+
+Local opt-in, synthetic SDK project subset only. Content fingerprints and the
+ProjectReference DAG bound parsing and rebinding. 1,539 genuine edits per mode,
+200 files, 4 sequential workers per mode, 513 observations per row (ms):
+
+| Edited project | Rebound | Full median / p95 | Incremental median / p95 |
+|---|---:|---:|---:|
+| Composition | 1 | 28.74 / 34.10 | 17.62 / 20.82 |
+| Infrastructure | 2 | 28.48 / 33.80 | 20.67 / 24.49 |
+| Domain | 4 | 28.44 / 33.50 | 26.36 / 30.57 |
+
+Isolated Roslyn peak 173.83 MiB incremental vs 180.69 full, below 256 MiB
+on this fixture, not a hard OS cap. Native scan remains full. With native
+reports, 15 paired passes: median 444.32 → 437.98 ms but maximum 486.79 →
+532.09 ms. Identical native fields, semantic graph and consolidated diagnostics
+except run IDs. Check additions/deletions, same-size/mtime edits, topology,
+inaccessible members, invalid DI, cycle rejection and recycling with
+`check_incremental.py`. SonarScanner CLI does not analyze C#; use a separate
+.NET scanner integration before claiming C# Sonar coverage.
+
+Final cold retest vs 7ab6ff2 (12 rotating runs): median 446.68 → 429.52 ms
+(4 files), 513.70 → 485.97 ms (200). Maxima 466.60 → 452.43 and 554.15 →
+509.05 ms. Still slower than native-only (359.13 and 430.40 ms). Remaining:
+realistic solutions, native full-scan cost and lower adapter startup overhead;
+no default rollout.
+
+Extended wall retest (60 alternating pairs on the same 200-file fixture,
+one edit per pair rotating the three projects; inventory, native gate and
+both JSON outputs compared): full vs incremental median 423.86 → 419.54 ms,
+nearest-rank p95 496.91 → 450.55 ms, max 787.02 → 670.61 ms. No mismatches.
+The 1% median difference is too small to infer a general CLI speedup.
