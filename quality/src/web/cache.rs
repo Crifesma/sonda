@@ -26,6 +26,7 @@ impl Cache {
                 "v1:",
                 include_str!("../web.rs"),
                 include_str!("markup.rs"),
+                include_str!("members.rs"),
                 include_str!("react.rs"),
                 include_str!("vue.rs"),
                 include_str!("typescript.rs"),

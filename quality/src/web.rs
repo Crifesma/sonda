@@ -4,6 +4,7 @@ mod cache;
 mod config;
 mod flow;
 mod markup;
+mod members;
 mod react;
 mod symbols;
 mod typescript;

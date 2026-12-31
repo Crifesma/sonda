@@ -856,3 +856,12 @@ the current inventory on every scan. At most 16 modules; cycles, ambiguous
 paths, missing sources, type-only and bare-package exports do not prove
 a type. Warm integration fixture changes the leaf while the consumer and
 barrel stay cached. No dependency execution, star exports or package lookup.
+
+### M3j.3 — local interface and generic member evidence
+
+Prove direct property returns on required primitive fields and single
+parameter interfaces instantiated with a primitive. Do not infer through
+nullable unions, optional access, merged declarations, inheritance or
+generic shadowing. Nine synthetic cases; M3j.2 and M3j.3 retained the
+same four-project counts (844/340/687). Still only 1/449 S4325; neither
+fixture gains nor explicit null settings justify guessing external types.

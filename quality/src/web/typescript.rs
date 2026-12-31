@@ -8,13 +8,21 @@ pub(super) fn check(
     out: &mut Vec<Finding>,
     pending: &mut Vec<usize>,
 ) {
+    let interfaces = super::members::Interfaces::collect(nodes, source);
     let shadowed =
         source.contains("undefined") && nodes.iter().any(|n| binds_undefined(*n, source));
     for &node in nodes {
         match node.kind() {
             "variable_declarator" => check_declaration(path, source, node, out),
             "as_expression" | "non_null_expression" => {
-                if super::flow::redundant(node, source, shadowed) {
+                if interfaces.redundant(node, source) {
+                    out.push(Finding::new(
+                        path,
+                        super::assertions::RULE,
+                        node.end_position().row + 1,
+                        "La propiedad obligatoria ya tiene el tipo indicado por la interfaz.",
+                    ));
+                } else if super::flow::redundant(node, source, shadowed) {
                     out.push(Finding::new(
                         path,
                         super::assertions::RULE,

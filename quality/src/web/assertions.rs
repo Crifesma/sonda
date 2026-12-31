@@ -83,7 +83,7 @@ fn generic_identity(value: Node<'_>, source: &str) -> Option<bool> {
     )
 }
 
-fn direct_parameter<'t>(value: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
+pub(super) fn direct_parameter<'t>(value: Node<'t>, source: &str) -> Option<(Node<'t>, Node<'t>)> {
     let expression = value.parent()?;
     let parent = expression.parent()?;
     let function = match parent.kind() {
@@ -97,6 +97,7 @@ fn direct_parameter<'t>(value: Node<'t>, source: &str) -> Option<(Node<'t>, Node
         }
         _ => return None,
     };
+    let value = value.child_by_field_name("object").unwrap_or(value);
     let parameters = function.child_by_field_name("parameters")?;
     let mut cursor = parameters.walk();
     let matches = parameters
