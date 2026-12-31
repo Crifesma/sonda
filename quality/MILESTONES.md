@@ -848,3 +848,11 @@ Offline only: pipe a JSON array of {project,path,source,lines} with
 one-based unmatched line numbers to
 `node compat/web/classify.cjs /trusted/typescript/lib/typescript.js`
 (5.9.3). No compiler in the standard scan or source in the output.
+
+### M3j.2 — relative module chains
+
+Resolve named, aliased re-exports of typed primitive constants against
+the current inventory on every scan. At most 16 modules; cycles, ambiguous
+paths, missing sources, type-only and bare-package exports do not prove
+a type. Warm integration fixture changes the leaf while the consumer and
+barrel stay cached. No dependency execution, star exports or package lookup.

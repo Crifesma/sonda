@@ -8,6 +8,7 @@ use tree_sitter::Node;
 pub(super) struct Facts {
     pub(super) pending: Vec<usize>,
     exported: HashMap<String, Option<String>>,
+    forwards: HashMap<String, Option<(String, String)>>,
     imports: HashMap<String, Option<(String, String)>>,
     uses: Vec<(String, Option<String>, usize)>,
 }
@@ -59,6 +60,10 @@ impl Facts {
     }
 
     fn export(&mut self, node: Node<'_>, text: &str) {
+        if node.child_by_field_name("source").is_some() {
+            self.import(node, text);
+            return;
+        }
         let Some(decl) = node.child_by_field_name("declaration") else {
             return;
         };
@@ -82,21 +87,32 @@ impl Facts {
         let Some(path) = raw.get(1..raw.len().saturating_sub(1)) else {
             return;
         };
-        if !path.starts_with('.') || node.child(1).is_some_and(|n| n.kind() == "type") {
+        if !(path.starts_with("./") || path.starts_with("../"))
+            || node.child(1).is_some_and(|n| n.kind() == "type")
+        {
             return;
         }
         let Some(clause) = node.named_child(0) else {
             return;
         };
+        if clause.kind() == "export_clause" {
+            Self::specifiers(&mut self.forwards, clause, text, path);
+            return;
+        }
         let mut cursor = clause.walk();
         for group in clause
             .named_children(&mut cursor)
             .filter(|n| n.kind() == "named_imports")
         {
-            self.specifiers(group, text, path);
+            Self::specifiers(&mut self.imports, group, text, path);
         }
     }
-    fn specifiers(&mut self, group: Node<'_>, text: &str, path: &str) {
+    fn specifiers(
+        bindings: &mut HashMap<String, Option<(String, String)>>,
+        group: Node<'_>,
+        text: &str,
+        path: &str,
+    ) {
         let mut cursor = group.walk();
         for spec in group.named_children(&mut cursor) {
             let Some(id) = spec.child_by_field_name("name") else {
@@ -107,7 +123,7 @@ impl Facts {
             }
             let local = spec.child_by_field_name("alias").unwrap_or(id);
             unique(
-                &mut self.imports,
+                bindings,
                 node_text(local, text),
                 (path.into(), node_text(id, text).into()),
             );
@@ -152,6 +168,31 @@ fn usage(node: Node<'_>, text: &str) -> Option<(String, Option<String>, usize)> 
     })
 }
 
+// Re-link on every publication. A depth budget also terminates cycles;
+// no filesystem probing, package resolution or stale transitive cache.
+fn follow<'a>(
+    files: &'a HashMap<String, Facts>,
+    inventory: &HashSet<String>,
+    from: &str,
+    module: &str,
+    original: &str,
+) -> Option<&'a str> {
+    let mut path = crate::graph::resolve_module(from, module, inventory)?;
+    let mut name = original;
+    for _ in 0..16 {
+        let facts = files.get(&path)?;
+        match (facts.exported.get(name), facts.forwards.get(name)) {
+            (Some(Some(ty)), None) => return Some(ty),
+            (None, Some(Some((next, remote)))) => {
+                path = crate::graph::resolve_module(&path, next, inventory)?;
+                name = remote;
+            }
+            _ => return None,
+        }
+    }
+    None
+}
+
 pub(super) fn resolve(files: &HashMap<String, Facts>, paths: &[String], out: &mut Vec<Finding>) {
     if !files.values().any(|f| !f.uses.is_empty()) {
         return;
@@ -162,11 +203,7 @@ pub(super) fn resolve(files: &HashMap<String, Facts>, paths: &[String], out: &mu
             let Some(Some((module, original))) = facts.imports.get(name) else {
                 continue;
             };
-            let Some(target) = crate::graph::resolve_module(path, module, &inventory) else {
-                continue;
-            };
-            let Some(Some(actual)) = files.get(&target).and_then(|f| f.exported.get(original))
-            else {
+            let Some(actual) = follow(files, &inventory, path, module, original) else {
                 continue;
             };
             if ty.as_ref().is_none_or(|t| t == actual) {

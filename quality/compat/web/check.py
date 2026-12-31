@@ -66,6 +66,29 @@ def imported_constant(root):
     assert not review()["findings"]
 
 
+def barrel(root):
+    provider = root / "provider.ts"
+    bridge = root / "index.ts"
+    provider.write_text("export const value: number = 5;")
+    bridge.write_text("export {value as remote} from './provider';")
+    (root / "use.ts").write_text("import {remote as x} from './index'; const y=x as number;")
+
+    def review():
+        return scan(root, "web")[1]["quality"]["web"]
+
+    assert len(review()["findings"]) == 1
+    provider.write_text("export const value: string = '5';")
+    changed = review()
+    assert changed["reused"] == 2 and not changed["findings"]
+    provider.write_text("export const value: number = 5;")
+    assert len(review()["findings"]) == 1
+    for source in ("export {remote} from './index';",
+                   "export type {value as remote} from './provider';",
+                   "export {value as remote} from 'external';"):
+        bridge.write_text(source)
+        assert not review()["findings"]
+
+
 def react(root):
     component = root / "Widget.tsx"
     component.write_text("import {useState} from 'react';\n"
@@ -160,6 +183,6 @@ def null_config(root):
 
 
 if __name__ == "__main__":
-    for test in (baseline, imported_constant, typescript, react, vue, api_graph, incremental, null_config):
+    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))
