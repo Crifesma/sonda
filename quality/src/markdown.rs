@@ -325,57 +325,62 @@ fn write_issues(output: &mut String, issues: &[Value]) -> Result<()> {
     if issues.is_empty() {
         output.push_str("No se encontraron hallazgos.\n");
     } else {
-        output.push_str("| Ubicación | Severidad | Categoría | Regla | Mensaje | ID |\n| --- | --- | --- | --- | --- | --- |\n");
-        let mut handlers = Vec::new();
-        for (index, issue) in issues.iter().enumerate() {
-            let issue = issue
-                .as_object()
-                .ok_or_else(|| anyhow!("issues[{index}] debe ser un objeto"))?;
-            let path = required_string(issue.get("path"), "issue path")?;
-            let rule = required_string(issue.get("rule"), "issue rule")?;
-            let message = required_string(issue.get("message"), "issue message")?;
-            let severity = required_string(issue.get("severity"), "issue severity")?;
-            if !matches!(
-                severity,
-                "info" | "minor" | "major" | "critical" | "blocker"
-            ) {
-                bail!("severidad no compatible en issues[{index}]");
-            }
-            let category = required_string(issue.get("category"), "issue category")?;
-            if !matches!(category, "bug" | "vulnerability" | "code_smell") {
-                bail!("categoría no compatible en issues[{index}]");
-            }
-            let line = positive_location(issue.get("line"), "issue line", index)?;
-            let column = positive_location(issue.get("column"), "issue column", index)?;
-            if (rule, category, severity) == (HANDLER, "code_smell", "major") {
-                handlers.push(format!(
-                    "{}:{line}:{column} · {}",
-                    escape_markdown(&redact(path)),
-                    fingerprint(issue.get("fingerprint"))?
-                ));
-                continue;
-            }
-            let category_label = match category {
-                "bug" => "Error",
-                "vulnerability" => "Vulnerabilidad",
-                "code_smell" => "Mantenibilidad",
-                _ => unreachable!("category was validated"),
-            };
-            output.push_str(&format!(
-                "| {}:{}:{} | {} | {} | {} | {} | {} |\n",
+        return write_issue_table(output, issues);
+    }
+    Ok(())
+}
+
+fn write_issue_table(output: &mut String, issues: &[Value]) -> Result<()> {
+    output.push_str("| Ubicación | Severidad | Categoría | Regla | Mensaje | ID |\n| --- | --- | --- | --- | --- | --- |\n");
+    let mut handlers = Vec::new();
+    for (index, issue) in issues.iter().enumerate() {
+        let issue = issue
+            .as_object()
+            .ok_or_else(|| anyhow!("issues[{index}] debe ser un objeto"))?;
+        let path = required_string(issue.get("path"), "issue path")?;
+        let rule = required_string(issue.get("rule"), "issue rule")?;
+        let message = required_string(issue.get("message"), "issue message")?;
+        let severity = required_string(issue.get("severity"), "issue severity")?;
+        if !matches!(
+            severity,
+            "info" | "minor" | "major" | "critical" | "blocker"
+        ) {
+            bail!("severidad no compatible en issues[{index}]");
+        }
+        let category = required_string(issue.get("category"), "issue category")?;
+        if !matches!(category, "bug" | "vulnerability" | "code_smell") {
+            bail!("categoría no compatible en issues[{index}]");
+        }
+        let line = positive_location(issue.get("line"), "issue line", index)?;
+        let column = positive_location(issue.get("column"), "issue column", index)?;
+        if (rule, category, severity) == (HANDLER, "code_smell", "major") {
+            handlers.push(format!(
+                "{}:{line}:{column} · {}",
                 escape_markdown(&redact(path)),
-                line,
-                column,
-                severity_label(severity),
-                category_label,
-                escape_markdown(&redact(rule)),
-                escape_markdown(&redact(message)),
-                fingerprint(issue.get("fingerprint"))?,
+                fingerprint(issue.get("fingerprint"))?
             ));
+            continue;
         }
-        if !handlers.is_empty() {
-            output.push_str(&format!("\n### React · {HANDLER} · {} avisos de mantenibilidad (major)\n\nReferencias nuevas en JSX. Comprueba el coste de renderizado antes de cambiar código. No son errores confirmados. Detalles en result.json.\n\n- {}\n", handlers.len(), handlers.join("\n- ")));
-        }
+        let category_label = match category {
+            "bug" => "Error",
+            "vulnerability" => "Vulnerabilidad",
+            "code_smell" => "Mantenibilidad",
+            _ => unreachable!("category was validated"),
+        };
+        output.push_str(&format!(
+            "| {}:{}:{} | {} | {} | {} | {} | {} |\n",
+            escape_markdown(&redact(path)),
+            line,
+            column,
+            severity_label(severity),
+            category_label,
+            escape_markdown(&redact(rule)),
+            escape_markdown(&redact(message)),
+            fingerprint(issue.get("fingerprint"))?,
+        ));
+    }
+    if !handlers.is_empty() {
+        output.push_str(&format!("\n### React · {HANDLER} · {} avisos de mantenibilidad (major)\n\nReferencias nuevas en JSX. Comprueba el coste de renderizado antes de cambiar código. No son errores confirmados. Detalles en result.json.\n\n- {}\n", handlers.len(), handlers.join("\n- ")));
     }
     Ok(())
 }
