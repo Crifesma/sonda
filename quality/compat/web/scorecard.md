@@ -53,3 +53,38 @@ changing rules: nesting alone accounts for 132 unmatched predictions.
 | ts/redundant-type-alias | 1 | 0 | 0 |
 | ts/redundant-union-constituent | 4 | 0 | 1 |
 | typescript/redundant-assertion | 1 | 0 | 27 |
+
+## M3i.5 — independent source-only replay
+
+Pinned plain .ts/.tsx/.vue exports, no package installs or target execution.
+Run `python3 compat/web/benchmark.py EXPORT PACK MANIFEST_SHA256` with a
+verified CLI and packs. Manifest = history.inventory serialized with sorted
+keys, indent 2 and final LF (paths relative to each export root).
+
+- react-hook-form/react-hook-form ef617fcb8bcb66e5f3ba11d0439280283ee18053,
+  src/ retained, react, 290 files,
+  ba0d8794fcbe1c004d4e8be98e70134966659b6cdfd89151e2b3cbfa6ddd60e9
+- element-plus/element-plus 58706992265f9b6a80a4fb61b79b584cf37e38e0,
+  packages/components/ retained, vue, 1068 files,
+  d09754f291addf6c91a0c6970a712850b31e39248987833ddb1588a70a18bc25
+
+Local SonarQube indexed and analyzed 1406 files (49 original + 1357 new).
+Excluded declarations from paired scoring; indexed membership inferred from
+scanner counts and inputs, not an API inventory. Dedicated fixture gate
+failed, separate from the fork. Same mappings as M3h; no matching by
+message. New exports only, tuples are matched / extra / missed:
+
+| Fixture | M3h | M3i.4 | M3i.5 |
+|---|---:|---:|---:|
+| React | 309/1164/190 | 310/1164/189 | 313/234/186 |
+| Vue | 385/291/481 | 396/97/470 | 396/97/470 |
+
+Global test environments need a runner signal, suite and assertion calls,
+and no discovered local binding of the candidate name. Memoize per source.
+Nesting ended at 5/0/0 on each export. The React fixture informed this
+correction and is now a regression set, not an untouched holdout.
+No matches on 120 + 301 S4325 labels. Supplemental observations (766
+React, 7 Vue) are not equivalent to mapped labels. All 766 React
+observations were on test paths; review hook context before enforcing.
+Cold/warm stable reports and graph edges equal, 1358/1358 web files
+reused, no skipped files. No source or scanner credentials checked in.

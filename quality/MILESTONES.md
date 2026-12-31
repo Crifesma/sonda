@@ -807,3 +807,11 @@ fixed-pattern policy. Unknown receiver, nested shadow and non-global controls.
 Native tests: 1358 passed, one timing test ignored. Matched S7781 0 → 5/5;
 paired 135/9/31 (93.75% precision, 81.33% recall). Remaining misses:
 27 S4325, one each S7787, S7721, S4144 and S6571.
+
+### M3i.5 — independent React and Vue
+
+[Reproduction and limitations](compat/web/scorecard.md#m3i5--independent-source-only-replay).
+Global test evidence resolved the additional React nesting gap without
+excluding test files. All 15 nesting labels matched across four exports.
+Native 1359 passed, one ignored timing test. Independent fixture gate red;
+do not equate the clean fork with benchmark quality or analyzer parity.

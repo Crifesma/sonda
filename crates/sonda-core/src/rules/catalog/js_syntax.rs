@@ -2005,7 +2005,7 @@ fn is_unshadowed_global(id: Node, src: &[u8]) -> bool {
 }
 
 // Conservatively suppress a name when the file contains a local binding.
-fn binds_global(n: Node, name: &[u8], src: &[u8]) -> bool {
+pub(super) fn binds_global(n: Node, name: &[u8], src: &[u8]) -> bool {
     let field = match n.kind() {
         "formal_parameters" | "import_clause" | "namespace_import" | "object_pattern"
         | "array_pattern" => return named(n).iter().any(|p| text(*p, src) == name),

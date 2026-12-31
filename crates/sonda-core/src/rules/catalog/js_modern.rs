@@ -2407,6 +2407,48 @@ fn runner_binding(import: Node, name: &[u8], src: &[u8]) -> bool {
         .any(|spec| spec.kind() == "import_specifier" && text(spec, src) == name)
 }
 
+// Global runner APIs need independent syntax evidence. Never infer them
+// from file names, bare describe calls, or strings in comments.
+fn global_test_api(root: Node, src: &[u8]) -> bool {
+    let mut runner = false;
+    let mut suite = false;
+    let mut assertion = false;
+    super::js_syntax::walk(root, &mut |node| {
+        if node.kind() == "import_statement" {
+            runner |= node
+                .child_by_field_name("source")
+                .is_some_and(|s| string_content(s, src).starts_with(b"@testing-library/"));
+        }
+        if node.kind() == "call_expression"
+            && let Some(callee) = node.child_by_field_name("function")
+        {
+            match text(callee, src) {
+                b"describe" => suite = true,
+                b"expect" => assertion = true,
+                b"jest.fn" | b"jest.mock" | b"vi.fn" | b"vi.mock" => runner = true,
+                _ => (),
+            }
+        }
+        !(runner && suite && assertion)
+    });
+    runner && suite && assertion
+}
+
+fn runner_wrapper(root: Node, name: &[u8], src: &[u8]) -> bool {
+    *super::js_index::memo(src, ("runner-wrapper", name), || {
+        let mut c = root.walk();
+        if root
+            .named_children(&mut c)
+            .take(256)
+            .any(|i| runner_binding(i, name, src))
+        {
+            return true;
+        }
+        *super::js_index::memo(src, ("global-test-api", b""), || global_test_api(root, src))
+            && find_below(root, true, |n| super::js_syntax::binds_global(n, name, src)).is_none()
+    })
+}
+
 fn nested_four_levels_deep(function: Node, src: &[u8]) -> bool {
     let mut depth = 0;
     let mut wrappers = Vec::new();
@@ -2428,12 +2470,7 @@ fn nested_four_levels_deep(function: Node, src: &[u8]) -> bool {
         return false;
     }
     for name in wrappers {
-        let mut c = root.walk();
-        if root
-            .named_children(&mut c)
-            .take(256)
-            .any(|i| runner_binding(i, name, src))
-        {
+        if runner_wrapper(root, name, src) {
             depth -= 1;
         }
     }
@@ -3227,6 +3264,25 @@ class G extends A { constructor() { super(...arguments); } }";
         );
         assert_eq!(flagged(rule, JS, &deep), [3]);
         assert_eq!(flagged(rule, JS, &test.replace("vitest", "app")), [2]);
+    }
+
+    #[test]
+    fn global_runner_needs_evidence_not_just_a_test_name() {
+        let body =
+            "describe('s',()=>it('c',()=>{function a(){function b(){function c(){expect(x)}}}}))";
+        let rule = "js/function-nesting";
+        assert_eq!(flagged(rule, JS, body), [1]);
+        assert!(flagged(rule, JS, &format!("jest.fn();{body}")).is_empty());
+        assert!(
+            flagged(
+                rule,
+                JS,
+                &format!("import {{render}} from '@testing-library/react';{body}")
+            )
+            .is_empty()
+        );
+        let local = format!("function describe(){{}} function it(){{}} jest.fn();{body}");
+        assert_eq!(flagged(rule, JS, &local), [1]);
     }
 
     #[test]
