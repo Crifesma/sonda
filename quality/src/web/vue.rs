@@ -112,21 +112,13 @@ fn script(path: &str, line: usize, body: &str, setup: bool, out: &mut Vec<Findin
     let mut nodes = vec![tree.root_node()];
     while let Some(node) = nodes.pop() {
         let at = line + node.start_position().row;
-        if setup && node.kind() == "call_expression" {
-            let Some(name) = node
-                .child_by_field_name("function")
-                .map(|n| &body[n.byte_range()])
-            else {
-                continue;
-            };
-            if matches!(name, "defineProps" | "defineEmits") && !seen.insert(name) {
-                out.push(Finding::new(
-                    path,
-                    "vue/composition-duplicate-macro",
-                    at,
-                    "Declara cada macro defineProps o defineEmits una sola vez.",
-                ));
-            }
+        if setup && macro_name(node, body).is_some_and(|name| !seen.insert(name)) {
+            out.push(Finding::new(
+                path,
+                "vue/composition-duplicate-macro",
+                at,
+                "Declara cada macro defineProps o defineEmits una sola vez.",
+            ));
         } else if !setup && data_object(node, body) {
             out.push(Finding::new(
                 path,
@@ -139,13 +131,21 @@ fn script(path: &str, line: usize, body: &str, setup: bool, out: &mut Vec<Findin
             node.kind(),
             "function_declaration" | "arrow_function" | "function_expression" | "method_definition"
         ) {
-            for i in (0..node.named_child_count()).rev() {
-                if let Some(child) = node.named_child(i) {
-                    nodes.push(child)
-                }
-            }
+            nodes.extend(
+                (0..node.named_child_count())
+                    .rev()
+                    .filter_map(|i| node.named_child(i)),
+            );
         }
     }
+}
+
+fn macro_name<'a>(node: Node<'_>, body: &'a str) -> Option<&'a str> {
+    if node.kind() != "call_expression" {
+        return None;
+    }
+    let name = &body[node.child_by_field_name("function")?.byte_range()];
+    matches!(name, "defineProps" | "defineEmits").then_some(name)
 }
 
 fn data_object(node: Node<'_>, body: &str) -> bool {
