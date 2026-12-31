@@ -54,6 +54,26 @@ def source_edits(root, other):
     return diagnostics, graph
 
 
+def independent_library(root):
+    folder = root / "Library"
+    folder.mkdir()
+    project = folder / "Library.csproj"
+    source = folder / "Call.cs"
+    xml = ('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
+           '<TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable>'
+           '</PropertyGroup></Project>')
+    project.write_text(xml, encoding="utf8")
+    source.write_text("class Probe { int Read() => Missing(); }", encoding="utf8")
+    report, diagnostics, graph = analyze(root, [5])
+    assert not changes(report)["refresh_required"] and b"CS0103" in diagnostics
+    assert analyze(root, [])[1:] == (diagnostics, graph)
+    project.write_text(xml.replace("enable", "disable"), encoding="utf8")
+    analyze(root, [5])
+    project.write_text(xml.replace("</Project>", "<Import Project='x'/></Project>"), encoding="utf8")
+    assert changes(scan(root, 3))["refresh_required"]
+    shutil.rmtree(folder)
+
+
 def verify():
     home = Path(os.environ["QUALITY_HOME"])
     runtime = json.loads((home / "roslyn/runtime.json").read_bytes())
@@ -62,6 +82,8 @@ def verify():
         root = Path(temp).resolve() / "fixture"
         root.mkdir()
         manifest = fixture(root, runtime)
+        for library in Path(runtime["reference"]).resolve().glob("*.dll"):
+            manifest["files"][str(library)] = hashlib.sha256(library.read_bytes()).hexdigest()
         path = catalog_path(root, home)
         other = root / "Other"
         new_project = root / "NewProject"
@@ -71,6 +93,7 @@ def verify():
             base_report, base_diagnostics, base_graph = analyze(root, [0, 1, 2, 3, 4])
             base_counts = json.loads((base_report / RESULT_FILE).read_bytes())["quality"]["snapshot"]["counts"]
             assert source_edits(root, other) == (base_diagnostics, base_graph)
+            independent_library(root)
             new_project.mkdir()
             (new_project / "NewProject.csproj").write_text(
                 '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'

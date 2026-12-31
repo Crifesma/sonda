@@ -159,8 +159,10 @@ impl Plan {
                 changed.insert(id);
             }
             let upstream: Vec<_> = edges[id].iter().map(|&n| &keys[n]).collect();
+            let discovered = m.projects[id].discovered.then_some(&m.projects[id]);
             keys[id] = hex_digest(&serde_json::to_vec(&(
-                "project-v2",
+                "project-v3",
+                discovered,
                 membership,
                 base,
                 id,

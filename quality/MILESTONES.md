@@ -394,3 +394,19 @@ pairs was 253.88 MiB, not a hard cap. Project addition, renaming, removal
 and solution removal requested a refresh; restoring the original structure
 restored reuse. Evaluated compiler inputs, generators and full build
 equivalence are still open; do not close M3d.9.
+
+### HU-SONDA-004 / M3d.15 — bounded verification and new libraries
+
+[Standard scans](compat/csharp14/README.md#new-offline-libraries-m3d15)
+can add independent SDK net10.0 libraries using already pinned framework
+references. Fixed inputs are still hashed, with up to three workers.
+A twelfth project with an unresolved call rebuilt alone in 993 ms /
+155.66 MiB versus 34204 ms / 253.42 MiB with an explicit fresh inventory.
+Ordered diagnostics, graph and compared native fields matched. Repair,
+nullable changes, reuse, unsupported package fallback and removal passed.
+
+Unchanged mixed-target median: 365 -> 352 ms (seven alternating pairs).
+Strict timing remains open: synthetic 256 edits +2.73 ms and 512 cold
++14.97 ms; 256 cold and 512 edits improved. Neither sampled RSS nor
+these timings guarantee a cap. M3d.9 remains open: evaluated solution
+changes, implicit usings, dependencies and generators need trusted inputs.

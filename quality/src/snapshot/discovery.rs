@@ -119,14 +119,16 @@ pub(super) fn reconcile(m: &mut Manifest, before: &Files, now: &Files) -> Result
     if before
         .iter()
         .any(|(p, h)| structural(p) && now.get(p) != Some(h))
-        || now.keys().any(|p| structural(p) && !before.contains_key(p))
+        || now
+            .keys()
+            .any(|p| structural(p) && !m.files.contains_key(p))
     {
         return Ok(false);
     }
-    let added: Vec<_> = now.keys().filter(|p| !before.contains_key(*p)).collect();
+    let added: Vec<_> = now.keys().filter(|p| !m.files.contains_key(*p)).collect();
     let removed: Vec<_> = before.keys().filter(|p| !now.contains_key(*p)).collect();
     if added.is_empty() && removed.is_empty() {
-        return Ok(true);
+        return Ok(m.projects.iter().all(|p| !p.sources.is_empty()));
     }
     if before
         .keys()

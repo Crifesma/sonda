@@ -55,6 +55,10 @@ fn runtime(home: &Path) -> Result<Runtime> {
     Ok(runtime)
 }
 
+pub(crate) fn snapshot_reference(home: &Path) -> Result<PathBuf> {
+    Ok(runtime(home)?.reference.canonicalize()?)
+}
+
 pub(crate) fn snapshot_key(home: &Path, digest: &str) -> Result<String> {
     let runtime = runtime(home)?;
     let sdk = runtime.sdk.join("Roslyn/bincore");

@@ -531,3 +531,35 @@ native-only without a stale graph. Restore the pinned structure or
 provision updated, reviewed compiler inputs. Legacy exports without
 `outputs` remain locked. No MSBuild evaluation, generator or project
 execution is performed. See [synthetic controls](roslyn/check_discovery.py).
+
+### New offline libraries (M3d.15)
+
+Run the usual `quality scan ROOT` again after adding an independent
+library **outside** the exported project folders. No switch or manifest
+edit is needed. In a graph-enabled workspace with the installed .NET 10
+reference DLLs already pinned, the following example and at least one
+ordinary C# source in the new directory qualify:
+
+```xml
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+</Project>
+```
+
+Check the project and rebuild counts in SUMMARY.md, the paths and
+`refresh_required` in changes.json, and the separate snapshot streams.
+The loader uses the local reference pack, C# 14, Debug symbols and
+optional nullable enable/disable. It does not run build scripts or fetch
+packages. Automatic membership is reconstructed on every scan. Cache
+identity includes the effective project, references, sources and edits;
+the new cache schema requires a one-time cold scan.
+
+This is a partial compiler view, not a restored build. Enabled implicit
+usings, custom items, project or package references, shared build files,
+nested projects, changed solutions and edits to exported projects still
+require reviewed inputs. Do not remove real dependencies or change a
+project just to qualify. Keep the original solution intact; a refresh
+request means native results only.

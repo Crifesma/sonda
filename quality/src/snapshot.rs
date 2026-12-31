@@ -2,6 +2,7 @@
 //! This is additional evidence, not an evaluated build or a passing semantic gate.
 mod dependencies;
 mod discovery;
+mod sdk;
 use crate::{graph::hex_digest, private_dir, supervisor};
 use anyhow::{Context, Result, ensure};
 pub(crate) use discovery::{commit_inventory, describe};
@@ -44,6 +45,8 @@ struct Project {
     sources: Vec<PathBuf>,
     #[serde(skip)]
     membership: bool,
+    #[serde(skip)]
+    discovered: bool,
 }
 
 pub(crate) fn hash(path: &Path) -> Result<String> {
@@ -57,6 +60,31 @@ fn inventory(files: &discovery::Files, now: &discovery::Files) -> Result<()> {
         "Inventario modificado"
     );
     Ok(())
+}
+
+// Hash fixed SDK, package and generated inputs on bounded workers. No
+// timestamp shortcut: every file is still read before and after a miss.
+fn verify_fixed(files: &[(&PathBuf, &String)]) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    std::thread::scope(|scope| {
+        let mut checks = Vec::new();
+        for chunk in files.chunks(files.len().div_ceil(3).max(32)) {
+            checks.push(scope.spawn(move || -> Result<()> {
+                for &(file, expected) in chunk {
+                    ensure!(hash(file)? == *expected, "Entrada fija modificada");
+                }
+                Ok(())
+            }));
+        }
+        for check in checks {
+            check
+                .join()
+                .map_err(|_| anyhow::anyhow!("Error verificando entradas"))??;
+        }
+        Ok(())
+    })
 }
 
 impl Manifest {
@@ -84,11 +112,15 @@ impl Manifest {
             .flat_map(|p| &p.sources)
             .collect::<std::collections::BTreeSet<_>>();
         let mut changed = BTreeMap::new();
+        let mut fixed = Vec::new();
         for (file, expected) in &self.files {
             ensure!(file.is_absolute(), "Ruta relativa no admitida");
             let actual = match now.get(file) {
                 Some(digest) => digest.clone(),
-                None => hash(file)?,
+                None => {
+                    fixed.push((file, expected));
+                    continue;
+                }
             };
             if actual != *expected {
                 ensure!(
@@ -101,6 +133,7 @@ impl Manifest {
                 changed.insert(file.clone(), actual);
             }
         }
+        verify_fixed(&fixed)?;
         Ok(changed)
     }
 }
@@ -281,7 +314,10 @@ fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Option<Summ
     ensure!(manifest.root == root, "Raíz no válida");
     let now = discovery::scan(root)?;
     let before = discovery::baseline(&manifest);
-    if manifest.outputs.is_some() && !discovery::reconcile(&mut manifest, &before, &now)? {
+    if manifest.outputs.is_some()
+        && (!sdk::discover(home, &mut manifest, &before, &now)?
+            || !discovery::reconcile(&mut manifest, &before, &now)?)
+    {
         discovery::record(home, run, root, &before, &now, true)?;
         return Ok(None);
     }

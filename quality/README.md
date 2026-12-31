@@ -208,3 +208,7 @@ For graph-enabled workspaces, [automatic inventory discovery](compat/csharp14/RE
 reports project and source changes in `changes.json`. Ordinary SDK source
 moves rebind affected projects. A project configuration change requests
 a fresh export rather than showing obsolete compiler results.
+
+Exception: [new independent .NET 10 libraries](compat/csharp14/README.md#new-offline-libraries-m3d15)
+can join a trusted graph automatically when the SDK inputs are already
+pinned. Other configurations still require an updated export.
