@@ -38,3 +38,40 @@ bash quality/compat/csharp14/check.sh "$(mktemp -d)"
 ```
 
 No engine download in this mode. The report retains wire version 0.4.1; quality.packs.engine and Markdown identify 0.4.1-m3. Run the stock CLI again to switch back. Both the fork engine and optional graph use tree-sitter-c-sharp 0.25.1. File-scoped namespaces now own declarations; conditional invocations and documentation comments have new tree shapes. Cache format 2 prevents reuse of old syntax warnings. No compiler, extension method binding, semantic type inference or complete .NET project support is implied.
+
+## M3b: syntax benchmark
+
+Use the evidence folder printed by check.sh as INPUT and the SDK variables above. With tree-sitter 0.27.2 and both grammar crates in your local Cargo cache:
+
+```bash
+mkdir "$INPUT/classic" "$INPUT/modern"
+cases=(control field extension conditional)
+for ((i=0; i<200; i++)); do
+  for group in classic modern; do
+    n=2; if [[ $group = modern ]]; then n=4; fi
+    sed "s/namespace Compatibility;/namespace Compatibility.N$i;/" \
+      "$INPUT/${cases[i%n]}/Probe.cs" > "$INPUT/$group/$(printf 'Probe%03d.cs' "$i")"
+  done
+done
+for group in classic modern; do
+  for grammar in 0.23.5 0.25.1; do
+    bash quality/compat/csharp14/native.sh "$grammar" "$INPUT/$group" > "$INPUT/$group.$grammar.csv"
+  done
+  bash quality/compat/csharp14/roslyn/run.sh "$INPUT/$group" > "$INPUT/$group.json"
+done
+```
+
+Classic is the previous scanner's compatible subset (including field, not a C# 13 corpus). Modern adds the two regressions. Both probes preload sorted top-level files, warm up once and measure 31 full fresh-tree passes in one process. Native CSV: round (discard zero), files, files with syntax errors, nanoseconds. Roslyn JSON counts error diagnostics, not files. Compare medians, not error units. Neither benchmark includes process startup, I/O, compilation, semantic checks, scanner rules, graph construction or report generation. The SDK compiler can emit CS1701 building the helper against net10 reference assemblies; this is not a corpus diagnostic.
+
+### Local decision (macOS arm64, 10 cores)
+
+| 200-file corpus | Native 0.23.5 | Native 0.25.1 | Roslyn C# 14 | Old / new CLI |
+| --- | ---: | ---: | ---: | ---: |
+| Classic | 2.474 ms | 2.684 ms | 1.082 ms | 430.71 / 433.97 ms |
+| Modern | 6.119 ms (100 erroneous trees) | 2.422 ms | 1.192 ms | 421.92 / 420.63 ms |
+
+The old parser slowed down on error recovery. On already accepted syntax the new parser alone was **8.5% slower** (+0.21 ms per 200 files); this is not a universal speedup. Roslyn won the in-process syntax benchmark. That is not proof of faster end-to-end analysis: the .NET host, transfer and equivalent rule execution were not measured. Retain the native default for offline operation and reuse of rule and graph nodes. Next investigate an optional persistent Roslyn component only for semantic checks, measuring cold startup and peak memory before adoption.
+
+CLI timings include verified packs, process startup, sandbox, rules and private reports. One warm-up pair plus 12 alternating pairs per corpus with the previous M2 CLI and the local M3 preview, no graph or coverage. Each scanned all 200 files with no issues. Missing coverage kept both runs incomplete (exit 3); modern syntax warnings fell from 100 to zero. The initial fork missed the classic CLI budget (+6.33%). The final preview streams SHA-256 through the existing ring dependency and allows five rather than four workers on hosts advertising at least ten logical CPUs. This trades potential CPU and memory for elapsed time, not an equal-worker engine benchmark. No integrity check, rule or sandbox was disabled.
+
+Frozen M2 self-scan (353 files, four coverage inputs, six alternating pairs after warm-up): 4.090 s to 3.800 s (−7.09%). Same file hashes, zero issues, four identical web hotspot records and the same incomplete HTML/CSS scope. No claim of full web coverage. The self-scan and the C# language probes test different things.

@@ -1,10 +1,10 @@
 use crate::catalog::{self, Asset, Catalog};
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Subcommand};
-use sha2::{Digest, Sha256};
+use ring::digest;
 use std::{
     fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
     process::Command,
 };
@@ -48,10 +48,18 @@ fn verify(path: &Path, a: &Asset) -> Result<()> {
         meta.is_file() && meta.len() == a.bytes,
         "Tamaño o tipo inválido"
     );
-    let mut hash = Sha256::new();
-    io::copy(&mut fs::File::open(path)?, &mut hash)?;
+    let mut file = fs::File::open(path)?;
+    let mut hash = digest::Context::new(&digest::SHA256);
+    let mut buffer = [0; 64 * 1024];
+    loop {
+        let count = file.read(&mut buffer)?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&buffer[..count]);
+    }
     ensure!(
-        format!("{:x}", hash.finalize()) == a.digest,
+        crate::graph::hex_bytes(hash.finish().as_ref()) == a.digest,
         "SHA-256 inválido"
     );
     Ok(())

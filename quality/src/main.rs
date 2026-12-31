@@ -220,6 +220,14 @@ fn scan(
     let json = run.path().join("analysis.json");
     let config = run.path().join("policy.toml");
     fs::write(&config, &policy)?;
+    // Leave at least half the cores available on the local preview host.
+    let jobs = if cfg!(feature = "local-m3")
+        && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
+    {
+        "5"
+    } else {
+        "4"
+    };
     let mut cmd = Command::new(engine);
     cmd.env_clear()
         .args([
@@ -227,7 +235,7 @@ fn scan(
             "--sandbox",
             "require",
             "--jobs",
-            "4",
+            jobs,
             "--no-baseline",
             "--new-code",
             "none",

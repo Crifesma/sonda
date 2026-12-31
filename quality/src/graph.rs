@@ -1294,7 +1294,10 @@ fn markdown_escape(value: &str) -> String {
 }
 
 pub(crate) fn hex_digest(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
+    hex_bytes(&Sha256::digest(bytes))
+}
+
+pub(crate) fn hex_bytes(digest: &[u8]) -> String {
     let mut result = String::with_capacity(digest.len() * 2);
     for byte in digest {
         use std::fmt::Write as _;
