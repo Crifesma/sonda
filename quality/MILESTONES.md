@@ -865,3 +865,13 @@ nullable unions, optional access, merged declarations, inheritance or
 generic shadowing. Nine synthetic cases; M3j.2 and M3j.3 retained the
 same four-project counts (844/340/687). Still only 1/449 S4325; neither
 fixture gains nor explicit null settings justify guessing external types.
+
+### M3j.4 — React hook context
+
+Use named testing-library renderHook imports and verified React memo /
+forwardRef bindings. Allow only the direct first callback. Retain nested,
+shadowed, conditional and dependency diagnostics. Distinguish Jest/Vitest
+fake/real timer controls without excluding other namespaced use* calls.
+React Hook Form: 762 → 8 hook-context observations; retain two order and
+two dependency observations. The eight require review (table callbacks
+and type tests). No blanket suppression or claim of confirmed defects.

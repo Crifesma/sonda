@@ -34,7 +34,11 @@ fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) -> 
         facts = Facts::collect(root, source);
         super::typescript::check(path, source, &nodes, findings, &mut facts.pending);
     }
-    if !react || !is_react_source(&nodes, source) {
+    if !react {
+        return facts;
+    }
+    let renderers = render_imports(&nodes, source);
+    if !renderers.imported && !is_react_source(&nodes, source) {
         return facts;
     }
     for node in nodes {
@@ -42,7 +46,7 @@ fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) -> 
             check_component(path, source, node, findings);
         }
         if is_hook_call(node, source) {
-            check_hook_context(path, source, node, findings);
+            check_hook_context(path, source, node, &renderers, findings);
             check_hook_dependencies(path, source, node, findings);
         }
         if is_call(node) && call_name(node, source) == Some("map") {
@@ -199,7 +203,133 @@ fn is_hook_name(name: &str) -> bool {
 }
 
 fn is_hook_call(node: Node<'_>, source: &str) -> bool {
-    is_call(node) && call_name(node, source).is_some_and(is_hook_name)
+    if !is_call(node) {
+        return false;
+    }
+    let Some(name) = call_name(node, source).filter(|name| is_hook_name(name)) else {
+        return false;
+    };
+    // Do not disable unrelated namespaced hooks.
+    !(matches!(name, "useFakeTimers" | "useRealTimers")
+        && node
+            .child_by_field_name("function")
+            .and_then(|callee| callee.child_by_field_name("object"))
+            .is_some_and(|object| matches!(node_text(object, source), "jest" | "vi")))
+}
+
+#[derive(Default)]
+struct Renderers<'s> {
+    imported: bool,
+    direct: HashSet<&'s str>,
+    namespaces: HashSet<&'s str>,
+}
+
+fn render_imports<'s>(nodes: &[Node<'_>], source: &'s str) -> Renderers<'s> {
+    let mut names = Renderers::default();
+    if !["renderHook", "memo", "forwardRef"]
+        .iter()
+        .any(|name| source.contains(name))
+    {
+        return names;
+    }
+    for &node in nodes {
+        if node.kind() == "import_specifier"
+            && let Some(name) = renderer_name(node, source)
+        {
+            names.direct.insert(name);
+        }
+        if node.kind() == "import_statement"
+            && let Some(name) = react_namespace(node, source)
+        {
+            names.namespaces.insert(name);
+        }
+    }
+    names.imported = !names.direct.is_empty() || !names.namespaces.is_empty();
+    if !names.imported {
+        return names;
+    }
+    for name in nodes.iter().filter_map(|n| binding_name(*n, source)) {
+        names.direct.remove(name);
+        names.namespaces.remove(name);
+    }
+    names
+}
+
+fn react_namespace<'s>(statement: Node<'_>, source: &'s str) -> Option<&'s str> {
+    let module = node_text(statement.child_by_field_name("source")?, source);
+    if !matches!(module, "'react'" | "\"react\"") || statement.child(1)?.kind() == "type" {
+        return None;
+    }
+    let first = statement.named_child(0)?.named_child(0)?;
+    match first.kind() {
+        "identifier" => Some(node_text(first, source)),
+        "namespace_import" => Some(node_text(first.named_child(0)?, source)),
+        _ => None,
+    }
+}
+
+fn renderer_name<'s>(spec: Node<'_>, source: &'s str) -> Option<&'s str> {
+    let statement = spec.parent()?.parent()?.parent()?;
+    let module = node_text(statement.child_by_field_name("source")?, source);
+    if statement.child(1)?.kind() == "type" || spec.child(0)?.kind() == "type" {
+        return None;
+    }
+    let name = spec.child_by_field_name("name")?;
+    let known = match module.trim_matches(['\'', '"']) {
+        "@testing-library/react"
+        | "@testing-library/react-hooks"
+        | "react-hooks-testing-library" => node_text(name, source) == "renderHook",
+        "react" => matches!(node_text(name, source), "memo" | "forwardRef"),
+        _ => false,
+    };
+    known.then(|| node_text(spec.child_by_field_name("alias").unwrap_or(name), source))
+}
+
+fn binding_name<'s>(node: Node<'_>, source: &'s str) -> Option<&'s str> {
+    let field = match node.kind() {
+        "variable_declarator"
+        | "function_declaration"
+        | "function_expression"
+        | "class_declaration" => "name",
+        "arrow_function" | "catch_clause" => "parameter",
+        "required_parameter" | "optional_parameter" => "pattern",
+        "pair_pattern" => "value",
+        "assignment_pattern" => "left",
+        "shorthand_property_identifier_pattern" => return Some(node_text(node, source)),
+        "identifier"
+            if node.parent().is_some_and(|p| {
+                matches!(
+                    p.kind(),
+                    "formal_parameters" | "array_pattern" | "rest_pattern"
+                )
+            }) =>
+        {
+            return Some(node_text(node, source));
+        }
+        _ => return None,
+    };
+    Some(node_text(node.child_by_field_name(field)?, source))
+}
+
+fn rendered(function: Node<'_>, source: &str, names: &Renderers<'_>) -> bool {
+    let Some(args) = function.parent().filter(|n| n.kind() == "arguments") else {
+        return false;
+    };
+    args.named_child(0) == Some(function)
+        && args
+            .parent()
+            .filter(|n| is_call(*n))
+            .and_then(|n| n.child_by_field_name("function"))
+            .is_some_and(|f| match f.kind() {
+                "identifier" => names.direct.contains(node_text(f, source)),
+                "member_expression" => {
+                    f.child_by_field_name("object")
+                        .is_some_and(|n| names.namespaces.contains(node_text(n, source)))
+                        && f.child_by_field_name("property")
+                            .is_some_and(|n| matches!(node_text(n, source), "memo" | "forwardRef"))
+                }
+                _ => false,
+            })
 }
 
 fn function_owner(node: Node<'_>) -> Option<Node<'_>> {
@@ -223,8 +353,16 @@ fn is_component_or_hook(function: Node<'_>, source: &str) -> bool {
         || is_hook_name(name)
 }
 
-fn check_hook_context(path: &str, source: &str, call: Node<'_>, findings: &mut Vec<Finding>) {
-    let valid_owner = function_owner(call).is_some_and(|owner| is_component_or_hook(owner, source));
+fn check_hook_context(
+    path: &str,
+    source: &str,
+    call: Node<'_>,
+    renderers: &Renderers<'_>,
+    findings: &mut Vec<Finding>,
+) {
+    let owner = function_owner(call);
+    let valid_owner =
+        owner.is_some_and(|o| is_component_or_hook(o, source) || rendered(o, source, renderers));
     if !valid_owner {
         findings.push(Finding::new(
             path,
@@ -233,7 +371,7 @@ fn check_hook_context(path: &str, source: &str, call: Node<'_>, findings: &mut V
             "Los hooks de React deben invocarse directamente desde un componente o hook personalizado.",
         ));
     }
-    if has_conditional_ancestor(call, function_owner(call)) {
+    if has_conditional_ancestor(call, owner) {
         findings.push(Finding::new(
             path,
             "react/hook-order",
@@ -569,6 +707,110 @@ function Counter({ items }) {
 }
 "#;
         assert!(rules(source, "src/counter.tsx").is_empty());
+    }
+
+    #[test]
+    fn imported_render_hook_callback_is_context_but_keeps_order_check() {
+        let source = r#"
+import { renderHook as mountHook } from "@testing-library/react";
+import { useState } from "react";
+mountHook(() => {
+  if (enabled) useState(0);
+});
+"#;
+        let found = rules(source, "src/form.test.tsx");
+        assert!(
+            !found.iter().any(|rule| rule == "react/hook-context"),
+            "{found:?}"
+        );
+        assert_eq!(
+            found
+                .iter()
+                .filter(|rule| rule.as_str() == "react/hook-order")
+                .count(),
+            1,
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn render_hook_name_without_trusted_import_is_not_exempt() {
+        let source = r#"
+import React from "react";
+function renderHook(callback) { return callback(); }
+renderHook(() => useForm());
+"#;
+        let found = rules(source, "src/form.test.tsx");
+        assert!(
+            found.iter().any(|rule| rule == "react/hook-context"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn shadowed_render_hook_alias_is_not_exempt() {
+        let source = r#"
+import { renderHook as mountHook } from "@testing-library/react";
+import React from "react";
+function test(mountHook) { mountHook(() => useForm()); }
+"#;
+        let found = rules(source, "src/form.test.tsx");
+        assert!(
+            found.iter().any(|rule| rule == "react/hook-context"),
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn timer_methods_are_not_react_hooks_and_other_hook_violations_remain() {
+        let source = r#"
+import React from "react";
+function helper() {
+  jest.useFakeTimers();
+  React.useState(0);
+}
+"#;
+        let found = rules(source, "src/form.test.tsx");
+        assert_eq!(
+            found
+                .iter()
+                .filter(|rule| rule.as_str() == "react/hook-context")
+                .count(),
+            1,
+            "{found:?}"
+        );
+    }
+
+    #[test]
+    fn only_direct_render_callback_is_a_hook_context() {
+        let source = r#"import {renderHook} from '@testing-library/react';
+renderHook(()=>{useState(); queue(()=>useForm());},()=>useWatch());"#;
+        assert_eq!(
+            rules(source, "suite.tsx"),
+            ["react/hook-context", "react/hook-context"]
+        );
+    }
+
+    #[test]
+    fn react_wrappers_require_verified_binding() {
+        let source = r#"import R, {memo as wrap} from 'react';
+R.forwardRef(()=>useForm());
+wrap(()=>useForm());
+other.memo(()=>useForm());"#;
+        assert_eq!(rules(source, "fixture.tsx"), ["react/hook-context"]);
+    }
+
+    #[test]
+    fn destructured_render_hook_shadow_is_not_exempt() {
+        let source = r#"
+import { renderHook as mountHook } from "@testing-library/react";
+function test({ mountHook }) { mountHook(() => useForm()); }
+"#;
+        let found = rules(source, "src/form.test.tsx");
+        assert!(
+            found.iter().any(|rule| rule == "react/hook-context"),
+            "{found:?}"
+        );
     }
 
     #[test]
