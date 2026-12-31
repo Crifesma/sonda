@@ -244,6 +244,27 @@ fn scope_report(
     (gaps, compatibility)
 }
 
+fn supplemental_analysis(
+    home: &Path,
+    root: &Path,
+    dir: &Path,
+    partial_solution: bool,
+    gaps: &mut Vec<String>,
+) -> Result<Option<snapshot::Summary>> {
+    if !partial_solution {
+        return Ok(None);
+    }
+    let snapshot = snapshot::run(home, root, dir)
+        .context("No se pudo validar la instantánea semántica local")?;
+    let reason = if snapshot.is_some() {
+        "Roslyn parcial: entradas reconstruidas sin equivalencia de compilación verificada."
+    } else {
+        "Solución no compatible con Roslyn: solo análisis nativo. Consulta DOTNET.md."
+    };
+    gaps.push(reason.to_owned());
+    Ok(snapshot)
+}
+
 struct ScanOptions<'a> {
     graph: bool,
     cache: &'a Path,
@@ -340,12 +361,7 @@ fn scan(
         "No se pudo completar la ejecución aislada del motor ({})",
         status
     );
-    let snapshot = if partial_solution {
-        snapshot::run(home, &root, run.path())
-            .context("No se pudo validar la instantánea semántica local")?
-    } else {
-        None
-    };
+    let snapshot = supplemental_analysis(home, &root, run.path(), partial_solution, &mut gaps)?;
     let mut report: Value = serde_json::from_slice(&fs::read(&json)?)?;
     ensure!(
         report["tool"] == "sonda" && report["version"] == "0.4.1" && report["report_version"] == 1,
@@ -360,16 +376,6 @@ fn scan(
         .to_string_lossy()
         .into_owned();
     review::register(home, &id, &mut report)?;
-    if partial_solution {
-        gaps.push(
-            if snapshot.is_some() {
-                "Roslyn parcial: entradas reconstruidas sin equivalencia de compilación verificada."
-            } else {
-                "Solución no compatible con Roslyn: solo análisis nativo. Consulta DOTNET.md."
-            }
-            .to_owned(),
-        );
-    }
     let exit = contract::finish(&mut report, &id, &policy, gaps)?;
     report["quality"]["packs"] = serde_json::json!({"engine":catalog::ENGINE,"catalog":catalog::fingerprint(),"revision":1,"policies":selected});
     let (exit, detail) = match semantic {

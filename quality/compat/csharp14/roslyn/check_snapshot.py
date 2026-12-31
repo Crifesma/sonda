@@ -27,11 +27,15 @@ def manifest(root, home):
     runtime = json.loads((home / "roslyn/runtime.json").read_bytes())
     reference = Path(runtime["reference"]).resolve() / "System.Runtime.dll"
     inputs = [*root.iterdir(), reference]
-    project_data = dict(Name="Sample", Folder=str(root), Language="12", Exe=False,
-                        Nullable=False, Defines=[], NoWarn=[], References=[str(reference)],
-                        Sources=[str(source)])
-    return dict(root=str(root), projects=[project_data],
-                files={str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs})
+    project_data = {
+        "Name": "Sample", "Folder": str(root), "Language": "12", "Exe": False,
+        "Nullable": False, "Defines": [], "NoWarn": [],
+        "References": [str(reference)], "Sources": [str(source)],
+    }
+    return {
+        "root": str(root), "projects": [project_data],
+        "files": {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs},
+    }
 
 
 def verify():
