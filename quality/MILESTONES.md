@@ -243,3 +243,28 @@ matched. No claim of parity for arbitrary repositories or MSBuild.
 Next validation: representative larger source bodies, sustained edits,
 realistic project layouts and repeatable cold-start regression checks
 before broader distribution. No change to M4/M5 scope.
+
+### HU-SONDA-004 / M3d.8 — [nested .NET sources and regression checks](compat/csharp14/README.md#m3d8--nested-source-regression-checks)
+
+Standard scan only. Keep exact project-relative locations, reject obsolete
+workers and unknown diagnostic paths. Overlap signed native pack verification
+and source preparation with trusted worker startup, not the two analysis
+processes. Disable dynamic PGO for the short-lived worker. No rule changes.
+
+macOS arm64 synthetic .NET 10, three alternating cold pairs and six edit
+pairs per size, same native pack. Each extra class calls a pricing dependency
+and branches on discounts and delivery. Wall medians in ms vs 763883d2:
+
+| Files | Cold before → after | Edit before → after | Candidate peak MiB |
+|---:|---:|---:|---:|
+|260|1178 → 1143|733 → 708|171.91|
+|1,004|1832 → 1773|1057 → 1035|183.09|
+
+18 paired results matched. Six further fresh-vs-cache pairs on nested code
+with async checkout, DI and 64 same-named files covered breaking edits,
+deletion, restoration and repair. Offline SDK confirmed clean and CS1061.
+All scanner comparisons intentionally lacked coverage (exit 3). Short runs
+and sampled tree RSS cannot establish a universal SLA or a hard memory cap.
+First iterations missed cold medians; retain both speed and quality guards.
+Next: sustained larger applications and SDK input fidelity. Keep M3 web
+and M4/M5 acceptance separate; no corporate checkout or rollout implied.

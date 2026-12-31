@@ -120,6 +120,48 @@ fn trusted_root(root: &Path) -> Result<PathBuf> {
         .context("No se pudo resolver la raíz del proyecto")
 }
 
+fn project_sources(folder: &Path, manifest: &Path) -> Result<Vec<PathBuf>> {
+    let mut pending = vec![folder.to_owned()];
+    let mut sources = Vec::new();
+    let mut found = false;
+    while let Some(dir) = pending.pop() {
+        for item in fs::read_dir(dir)? {
+            let item = item?;
+            let kind = item.file_type()?;
+            let path = item.path();
+            let name = file_name(&path)?;
+            ensure!(!name.contains('\\'), "Ruta ambigua en el proyecto");
+            if kind.is_dir() {
+                ensure!(
+                    !matches!(name.to_ascii_lowercase().as_str(), "bin" | "obj" | ".git"),
+                    "No se admiten directorios generados en la solución"
+                );
+                pending.push(path);
+                continue;
+            }
+            ensure!(
+                kind.is_file(),
+                "No se permiten enlaces ni archivos especiales"
+            );
+            match path.extension().and_then(|x| x.to_str()) {
+                Some("cs") => sources.push(path),
+                Some("csproj") if path == manifest => found = true,
+                Some(ext)
+                    if matches!(
+                        ext.to_ascii_lowercase().as_str(),
+                        "csproj" | "cs" | "slnx" | "sln" | "props" | "targets"
+                    ) =>
+                {
+                    anyhow::bail!("Entrada de compilación no compatible")
+                }
+                _ => (),
+            }
+        }
+    }
+    ensure!(found, "Falta el manifiesto de proyecto");
+    Ok(sources)
+}
+
 fn read_project(folder: &Path, names: &[String]) -> Result<Project> {
     let metadata = fs::symlink_metadata(folder).context("No se pudo inspeccionar el proyecto")?;
     ensure!(
@@ -127,40 +169,9 @@ fn read_project(folder: &Path, names: &[String]) -> Result<Project> {
         "Directorio de proyecto no válido"
     );
 
-    let entries = fs::read_dir(folder)
-        .context("No se pudo enumerar el directorio del proyecto")?
-        .collect::<std::io::Result<Vec<_>>>()
-        .context("No se pudo enumerar el directorio del proyecto")?;
-    for entry in &entries {
-        let metadata = fs::symlink_metadata(entry.path())
-            .context("No se pudo inspeccionar una entrada del proyecto")?;
-        ensure!(
-            !metadata.file_type().is_symlink() && metadata.is_file(),
-            "El proyecto contiene una entrada no compatible o insegura"
-        );
-    }
-
     let expected_name = file_name(folder)?;
     let expected_manifest = folder.join(format!("{expected_name}.csproj"));
-    let project_manifests = entries
-        .iter()
-        .filter(|entry| {
-            entry
-                .path()
-                .extension()
-                .is_some_and(|extension| extension == "csproj")
-        })
-        .collect::<Vec<_>>();
-    ensure!(
-        project_manifests.len() == 1 && project_manifests[0].path() == expected_manifest,
-        "El proyecto debe contener exactamente su manifiesto .csproj esperado"
-    );
-
-    let source_paths = entries
-        .iter()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|extension| extension == "cs"))
-        .collect::<Vec<_>>();
+    let source_paths = project_sources(folder, &expected_manifest)?;
     ensure!(
         !source_paths.is_empty(),
         "El proyecto no contiene archivos C#"
@@ -222,6 +233,7 @@ fn read_project(folder: &Path, names: &[String]) -> Result<Project> {
     );
     let json = serde_json::json!({
         "Name": expected_name,
+        "Folder": folder,
         "Files": files,
         "References": references.clone(),
         "Framework": framework,
@@ -510,6 +522,37 @@ mod tests {
         )
         .unwrap();
         fs::write(folder.join(format!("{name}.cs")), source).unwrap();
+    }
+
+    #[test]
+    fn nested_sources_remain_distinct_and_fail_closed() {
+        let temporary = tempfile::tempdir().unwrap();
+        let root = temporary.path();
+        make_project(root, "App", &[], "class Entry{}");
+        fs::write(
+            root.join("App.slnx"),
+            r#"<Solution><Project Path="App/App.csproj"/></Solution>"#,
+        )
+        .unwrap();
+        for feature in ["Orders", "Quotes"] {
+            let dir = root.join("App").join(feature);
+            fs::create_dir(&dir).unwrap();
+            fs::write(
+                dir.join("Service.cs"),
+                format!("namespace {feature}; class Service{{}}"),
+            )
+            .unwrap();
+        }
+        let (projects, snapshot) = load(root).unwrap();
+        assert_eq!(projects[0]["Files"].as_array().unwrap().len(), 3);
+        assert_ne!(
+            snapshot["App/Orders/Service.cs"],
+            snapshot["App/Quotes/Service.cs"]
+        );
+        fs::write(root.join("App/Orders/Service.cs"), "").unwrap();
+        assert_ne!(snapshot, inventory(root).unwrap());
+        fs::write(root.join("App/Orders/Other.csproj"), "").unwrap();
+        assert!(load(root).is_err());
     }
 
     #[test]

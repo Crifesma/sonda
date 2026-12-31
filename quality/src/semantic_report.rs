@@ -61,7 +61,7 @@ pub(crate) fn publish(
         "partial": partial,
     });
 
-    let findings = consolidate(native_issues, compiler_diagnostics)?;
+    let findings = consolidate(native_issues, compiler_diagnostics, inputs)?;
     let diagnostics = json!({
         "schema": 1,
         "run": run,
@@ -199,7 +199,11 @@ fn mapped_rule(severity: &str, id: &str) -> String {
     }
 }
 
-fn consolidate(native: &[Value], compiler: &[Value]) -> Result<Vec<Value>> {
+fn consolidate(
+    native: &[Value],
+    compiler: &[Value],
+    inputs: &BTreeMap<String, String>,
+) -> Result<Vec<Value>> {
     let native = distinct(native)?;
     let compiler = distinct(compiler)?;
     let mut groups: BTreeMap<FindingKey, Vec<Evidence>> = BTreeMap::new();
@@ -228,6 +232,11 @@ fn consolidate(native: &[Value], compiler: &[Value]) -> Result<Vec<Value>> {
         let path = format!("{project}/{file}");
         let line = integer_field(&row, "Line", &context)?;
         let column = integer_field(&row, "CharacterColumn", &context)?;
+        ensure!(
+            (file.is_empty() && line == 0 && column == 0)
+                || (line > 0 && column > 0 && path.ends_with(".cs") && inputs.contains_key(&path)),
+            "Diagnóstico fuera del inventario: {path}"
+        );
         let id = nonempty_string_field(&row, "Id", &context)?;
         let severity = string_field(&row, "Severity", &context)?;
         string_field(&row, "Message", &context)?;
@@ -515,6 +524,10 @@ mod tests {
         assert!(publish(&directory, &inputs(), &native, &reply, 0).is_err());
         assert!(!directory.join(GRAPH).exists());
 
+        (native, reply) = reports();
+        reply["diagnostics"][0]["File"] = json!("Other/Probe.cs");
+        assert!(publish(&directory, &inputs(), &native, &reply, 0).is_err());
+        assert!(!directory.join(GRAPH).exists());
         (native, reply) = reports();
         reply["edges"][0]["line"] = json!(0);
         assert!(publish(&directory, &inputs(), &native, &reply, 0).is_err());

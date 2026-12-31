@@ -229,7 +229,27 @@ fn scan(
         "Selecciona un proyecto, no el directorio de datos"
     );
     let (label, base) = profile.settings();
-    let Some((engine, policy, selected)) = provision(home, pack, base)? else {
+    let installed = home.try_exists()?;
+    ensure!(
+        !installed || !home.canonicalize()?.starts_with(&root),
+        "Los informes deben quedar fuera del proyecto"
+    );
+    let needs_worker = installed && (options.semantic || solution::has_solution(&root)?);
+    let (verified, semantic) = if needs_worker {
+        // Hash the signed native pack while the separately verified, offline
+        // .NET worker starts. No native engine is executed before verification.
+        std::thread::scope(|scope| -> Result<_> {
+            let checking = scope.spawn(|| provision(home, pack, base));
+            let semantic = supervisor::Analysis::run(home, &root);
+            let verified = checking
+                .join()
+                .map_err(|_| anyhow::anyhow!("Error verificando el motor"))??;
+            Ok((verified, semantic.map(Some)))
+        })?
+    } else {
+        (provision(home, pack, base)?, Ok(None))
+    };
+    let Some((engine, policy, selected)) = verified else {
         println!(
             "# Análisis incompleto\n\nFalta el motor o una política verificada. Informa al usuario y solicita autorización antes de instalar.\n\n`quality packs plan {}`",
             if pack.is_empty() {
@@ -241,13 +261,7 @@ fn scan(
         return Ok(3);
     };
 
-    ensure!(
-        !home.canonicalize()?.starts_with(&root),
-        "Los informes deben quedar fuera del proyecto"
-    );
-    let semantic = (options.semantic || solution::has_solution(&root)?)
-        .then(|| supervisor::Analysis::run(home, &root))
-        .transpose()?;
+    let semantic = semantic?;
     private_dir(&home.join("reports"))?;
     let run = tempfile::Builder::new()
         .prefix("run-")

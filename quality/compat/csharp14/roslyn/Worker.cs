@@ -13,7 +13,7 @@ namespace Compatibility;
 internal static class Worker
 {
     private sealed record Project(string Name, string[] Files, string[] References, bool Framework,
-        string[] Hashes = null);
+        string[] Hashes = null, string Folder = null);
     private sealed record Options(MetadataReference[] Runtime, MetadataReference Injection, bool Graph, bool Compact = false);
     private sealed record State(Project Input, Dictionary<string, SyntaxTree> Trees,
         HashSet<MetadataReference> Assemblies, List<Finding> Findings, SemanticGraph Graph);
@@ -67,7 +67,7 @@ internal static class Worker
             };
             Console.WriteLine(!graph ? JsonSerializer.Serialize(report) :
                 JsonSerializer.Serialize(new { report.files, report.projects, report.errors,
-                    report.diagnostics, report.rss_bytes, rebuilt, parsed,
+                    report.diagnostics, report.rss_bytes, rebuilt, parsed, relativePaths = true,
                     edges = current.Values.SelectMany(state => state.Graph.Items) }));
         }
     }
@@ -100,12 +100,13 @@ internal static class Worker
         }
         var trees = ReadTrees(project, previous, ref parsed);
         var compilation = CSharpCompilation.Create(project.Name, trees.Values, references, Library);
-        var edges = graph ? new SemanticGraph() : null;
-        edges?.Collect(compilation, project.Files[0], project.References);
+        string folder = project.Folder ?? Path.GetDirectoryName(project.Files[0]);
+        var edges = graph ? new SemanticGraph(folder) : null;
+        edges?.Collect(compilation, project.References);
         references.Add((compact ? compilation.Clone() : compilation).ToMetadataReference());
         var findings = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error
                 || (graph && d.Severity == DiagnosticSeverity.Warning))
-            .Select(d => Describe(project.Name, d)).ToList();
+            .Select(d => Describe(project.Name, folder, d)).ToList();
         return new State(project, trees, references, findings, edges);
     }
 
@@ -128,7 +129,7 @@ internal static class Worker
         return trees;
     }
 
-    private static Finding Describe(string project, Diagnostic diagnostic)
+    private static Finding Describe(string project, string folder, Diagnostic diagnostic)
     {
         var location = diagnostic.Location;
         var span = location.GetLineSpan();
@@ -139,7 +140,7 @@ internal static class Worker
             var line = location.SourceTree.GetText().Lines[start.Line].ToString();
             characterColumn = line[..start.Character].EnumerateRunes().Count() + 1;
         }
-        return new Finding(project, diagnostic.Id, Path.GetFileName(span.Path) ?? "",
+        return new Finding(project, diagnostic.Id, location.IsInSource ? SemanticGraph.Relative(folder, span.Path) : "",
             location.IsInSource ? start.Line + 1 : 0, location.IsInSource ? start.Character + 1 : 0,
             characterColumn, diagnostic.Severity.ToString(), diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
     }

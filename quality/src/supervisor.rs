@@ -57,6 +57,7 @@ fn command(home: &Path) -> Result<Command> {
         .env_clear()
         .env("HOME", home)
         .env("DOTNET_NOLOGO", "1")
+        .env("DOTNET_TieredPGO", "0")
         .env("DOTNET_CLI_TELEMETRY_OPTOUT", "1")
         .env("DOTNET_GCHeapHardLimit", "6000000")
         .env("DOTNET_GCConserveMemory", "9")
@@ -92,14 +93,20 @@ fn exchange(input: ChildStdin, output: ChildStdout, request: &Value) -> Result<V
     Ok(serde_json::from_slice(&data)?)
 }
 
-fn invoke(mut cmd: Command, request: &Value) -> Result<Value> {
+fn invoke(mut cmd: Command, root: &Path) -> Result<Analysis> {
     let mut child = cmd.spawn().context("No se pudo iniciar Roslyn")?;
     let input = child.stdin.take().context("Falta entrada")?;
     let output = child.stdout.take().context("Falta salida")?;
     std::thread::scope(|scope| {
         let (tx, rx) = mpsc::sync_channel(1);
         scope.spawn(move || {
-            let _ = tx.send(exchange(input, output, request));
+            // Prepare verified inputs while the isolated worker warms up.
+            let result = solution::load(root).and_then(|(request, inputs)| {
+                let reply = exchange(input, output, &request)?;
+                validate(&request, &reply)?;
+                Ok(Analysis { inputs, reply })
+            });
+            let _ = tx.send(result);
         });
         let result = rx
             .recv_timeout(Duration::from_secs(30))
@@ -117,6 +124,10 @@ fn invoke(mut cmd: Command, request: &Value) -> Result<Value> {
 
 fn validate(request: &Value, reply: &Value) -> Result<()> {
     let projects = request.as_array().context("Solicitud sin proyectos")?;
+    ensure!(
+        !projects.iter().any(|p| p.get("Folder").is_some()) || reply["relativePaths"] == true,
+        "Actualiza el paquete local de Roslyn para conservar las rutas de origen"
+    );
     let names: Vec<_> = projects.iter().map(|p| &p["Name"]).collect();
     let count: usize = projects
         .iter()
@@ -163,10 +174,7 @@ pub(crate) struct Analysis {
 
 impl Analysis {
     pub(crate) fn run(home: &Path, root: &Path) -> Result<Self> {
-        let (request, inputs) = solution::load(root)?;
-        let reply = invoke(command(home)?, &request)?;
-        validate(&request, &reply)?;
-        Ok(Self { inputs, reply })
+        invoke(command(home)?, root)
     }
 
     pub(crate) fn publish(
@@ -208,6 +216,10 @@ mod tests {
         let mut reply = json!({"projects":["A"],"files":1,"rebuilt":["A"],"parsed":1,
             "rss_bytes":MAX_RSS,"errors":[],"diagnostics":[],"edges":[]});
         assert!(validate(&request, &reply).is_ok());
+        let nested = json!([{"Name":"A","Files":["A/Sub/a.cs"],"Folder":"A"}]);
+        assert!(validate(&nested, &reply).is_err());
+        reply["relativePaths"] = json!(true);
+        assert!(validate(&nested, &reply).is_ok());
         for (key, bad) in [
             ("rss_bytes", json!(MAX_RSS + 1)),
             ("parsed", json!(0)),

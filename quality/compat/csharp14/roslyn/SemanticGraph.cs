@@ -10,17 +10,17 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 namespace Compatibility;
 
-internal sealed class SemanticGraph
+internal sealed class SemanticGraph(string projectFolder)
 {
     internal sealed record Edge(string source, string target, string kind, string file, int line);
     internal List<Edge> Items { get; } = [];
 
-    internal void Collect(CSharpCompilation compilation, string firstFile, string[] references)
+    internal void Collect(CSharpCompilation compilation, string[] references)
     {
         string project = compilation.AssemblyName;
         if (references.Length != 0)
         {
-            ProjectEdges(project, Path.GetDirectoryName(firstFile), references);
+            ProjectEdges(project, projectFolder, references);
         }
         foreach (var tree in compilation.SyntaxTrees)
         {
@@ -115,6 +115,9 @@ internal sealed class SemanticGraph
         }
     }
 
+    internal static string Relative(string folder, string path) =>
+        Path.GetRelativePath(folder, path).Replace('\\', '/');
+
     private static string Key(ISymbol symbol) =>
         symbol.ContainingAssembly.Name + "::" +
         symbol.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
@@ -126,7 +129,7 @@ internal sealed class SemanticGraph
             return;
         }
         var span = evidence.GetLocation().GetLineSpan();
-        string file = Path.Join(Path.GetFileName(Path.GetDirectoryName(span.Path)), Path.GetFileName(span.Path)).Replace('\\', '/');
+        string file = Path.Join(Path.GetFileName(projectFolder), Relative(projectFolder, span.Path)).Replace('\\', '/');
         Items.Add(new Edge(Key(source), Key(target), kind, file, span.StartLinePosition.Line + 1));
     }
 }

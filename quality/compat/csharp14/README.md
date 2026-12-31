@@ -348,7 +348,7 @@ trusted account. No downloads or project scripts are needed during a scan.
 Rust XML parsing uses roxmltree 0.20.0 (MIT OR Apache-2.0).
 
 Use only the existing explicit .slnx subset: sibling SDK libraries, net10.0,
-flat C# files, direct ProjectReference items and optional ASP.NET Core
+C# files (also nested since M3d.8), direct ProjectReference items and optional ASP.NET Core
 FrameworkReference. No general MSBuild evaluation, NuGet restoration or
 dynamic imports. The compiler runs before native parsing, checks the full
 project inventory and cannot silently turn failure into a clean result.
@@ -356,3 +356,34 @@ The immutable run directory holds SUMMARY.md, SEMANTIC.md, result.json,
 semantic-graph.json and diagnostics.json. Native gate and compiler errors
 remain distinct. A missing-coverage gate is incomplete even for clean code.
 Relations supports consumers, dependencies, implementations and impact.
+
+### M3d.8 — nested source regression checks
+
+Use the standard CLI and a newly built local Roslyn pack. The older Python
+solution loader above remains a flat-layout reference, not the standard
+runtime. Keep the sibling SDK project layout but place .cs files in real
+subdirectories as needed. Project names and project references retain the
+M3d.7 limits. The Rust loader rejects symlinks, nested projects, generated
+bin/obj, .git in project folders and project-local props/targets rather than
+guessing their compilation semantics. Use clean trusted synthetic trees.
+This is not full MSBuild, NuGet or ASP.NET application support.
+
+The developer harness uses macOS libproc and Python, **not** on the user
+scan path. Supply absolute native binaries in REFERENCE_BIN (M3d.7) and
+QUALITY_BIN (current), plus REFERENCE_HOME and CANDIDATE_HOME pointing to
+private templates containing just trusted packs and corresponding roslyn
+directories. From this directory, with the local .NET 10 SDK on PATH:
+
+    python3 roslyn/check_nested.py
+    QUOTES=256 python3 roslyn/regression.py
+    QUOTES=1000 python3 roslyn/regression.py
+
+The first checks cold vs reused state for six steps including duplicated
+filenames, a deleted and restored source and exact CS1061 paths. Offline
+SDK builds operate only on generated copies. The paired runs alternate
+order, change 5% of quotes plus an API call, and require equal native
+fields, diagnostics and graph except run IDs. Missing test coverage must
+remain exit 3. Any slower candidate median (cold or edit), peak sampled
+RSS >=256 MiB, missing compiler transition, or mismatched result fails.
+Run on an idle machine, without coverage instrumentation for timings.
+This measures process start through exit, not installation or OS cold disk.
