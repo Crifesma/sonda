@@ -50,9 +50,13 @@ Roslyn won the warm syntax-only comparison. No Roslyn runtime is shipped. The 20
 
 [Memory and recycling checks](compat/csharp14/README.md#m3d1-bounded-optional-session) passed on the M3c fixtures. Child-only 96 MiB managed heap, retirement at 208 MiB sampled RSS or 512 requests. Measured peak 162.16 MiB over 1,537 requests and three retirements; median CLI change −1.70% to +1.72% with accelerated recycling. Small fixture p95 increased; no hard memory guarantee or always-on service. Native CLI remains unchanged.
 
+## M3d.2 multi-project .NET 10 analysis
+
+[Offline semantic prototype](compat/csharp14/README.md#m3d2-multi-project-net-10-semantic-experiment) validated on four SDK libraries: separate Roslyn assemblies, constructor injection, registration and cross-assembly accessibility. SDK agreement on clean input, CS0311, CS1061 and CS0122. Peak worker RSS 154.97 MiB in the endurance test, concurrent median +0.12% / +1.42% for 4 / 200 files. Only the documented synthetic project subset is supported. No package resolution, general MSBuild evaluation or production integration.
+
 ## Resume and close a milestone
 
-1. Read this register and the [CLI guide](README.md). Check the branch, working tree and latest verification before relying on historical results. Next: M3. Keep native syntax; M3d.2 should test actual .NET project reference resolution, repeat the memory checks on larger inputs and track restart tail latency before integration. For language work, resume M3 at C#/.NET 10 and web gaps. No change of priority is implied by an investigation.
+1. Read this register and the [CLI guide](README.md). Check the branch, working tree and latest verification before relying on historical results. Next: M3. Keep native syntax; M3d.3 should link semantic evidence to the optional graph and deduplicate compiler findings without changing native gate semantics. Recheck budgets on realistic project structures before integration. For language work, resume M3 at C#/.NET 10 and web gaps. No change of priority is implied by an investigation.
 2. Map each new task to a milestone or label it supporting work. Record what changed, remaining gaps, evidence and the next open criterion here. Do not mark a milestone complete from a single fixture.
 3. For code milestones, run tests, compare both analyzers on the same revision and scope, verify overall issues and review status, and report incomplete coverage separately. Compare medians against the previous release (3% full CLI budget; 5% detector at equivalent scope). Push each tested milestone and verify the remote revision.
 4. Keep credentials, private evidence and source uploads outside the fork. No corporate connections, paid services, deployment or changes to existing services without separate authorization.

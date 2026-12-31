@@ -11,6 +11,8 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter
 
+from projects import has_solution, solution, sources
+
 MODES = ("native", "fresh", "resident")
 REPORT_FIELDS = ("files", "issues", "warnings", "gate", "hotspots")
 
@@ -47,10 +49,15 @@ def worker(command, *, env=None):
 
 def request(process, folder, expected):
     start = perf_counter()
-    print(folder, file=process.stdin, flush=True)
+    projects = solution(folder) if has_solution(folder) else None
+    if not projects and not list(folder.glob("*.cs")):
+        raise ValueError("Missing solution or source files")
+    print(json.dumps(projects) if projects else folder, file=process.stdin, flush=True)
     result = json.loads(receive(process))
     result["request_ms"] = elapsed(start)
-    if result["files"] != len(list(folder.glob("*.cs"))) or result["errors"] != expected:
+    if projects and result["projects"] != [p["Name"] for p in projects]:
+        raise ValueError("Unexpected project order")
+    if result["files"] != len(sources(folder)) or result["errors"] != expected:
         raise ValueError(f"Unexpected diagnostics: {result}")
     return result
 
@@ -72,7 +79,7 @@ def scan(folder):
     summary = next(line.removeprefix("Informe: ") for line in result.stderr.splitlines()
                    if line.startswith("Informe: "))
     report = json.loads(Path(summary).with_name("result.json").read_bytes())
-    if len(report["files"]) != len(list(folder.glob("*.cs"))):
+    if len(report["files"]) != len(sources(folder)):
         raise ValueError("Incomplete native inventory")
     return result.returncode, {key: report[key] for key in REPORT_FIELDS}
 

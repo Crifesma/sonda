@@ -152,3 +152,62 @@ Three 500-request batches of the mixed 200-file corpus: unbounded M3c worker med
 24 observations per mode and fixture, blocks of 12 in native/bounded/bounded/native order. No resident during native blocks. Timed from before native submission to completion of both responses, including retirement and four starts per fixture. Nearest-rank p95 is descriptive only. Medians passed the +3% reference; small-project tail latency did not (maximum 556.53 ms bounded vs 385.03 ms native). The two paths kept identical native inventory hashes, warnings, issues, gate, exit and hotspots. Expected exit 3 from missing coverage is not a passing project scan.
 
 A separate 1,537-request endurance run (307,400 file visits) took 15.648 s across four sequential workers with three actual age retirements and reached a 162.16 MiB peak. All diagnostic expectations held. This is synthetic evidence for the optional prototype, not a guarantee for large solutions.
+
+## M3d.2: multi-project .NET 10 semantic experiment
+
+The optional worker accepts a second absolute argument, the local ASP.NET Core reference pack. The supervisor reads the synthetic solution and sends a topologically ordered manifest over private standard I/O. The worker builds a separate in-memory compilation per library, sharing direct and transitive compilation references without emitting assemblies. Results include compiler error IDs, project, file, line and column (one-based UTF-16). This tests compiler binding, not container execution, service lifetime analysis, security rule parity or the persistent graph.
+
+### Reproduce
+
+Run from the repository root using the M3c SDK, REF_DIR and QUALITY_BIN settings, plus ASP_REF_DIR pointing to Microsoft.AspNetCore.App.Ref/10.0.7/ref/net10.0. Use a trusted SDK with the installed net10.0 targeting packs. Build a fresh worker; the old M3c binary does not understand project manifests.
+
+```bash
+set -eu
+umask 077
+export PYTHONDONTWRITEBYTECODE=1 DOTNET_CLI_TELEMETRY_OPTOUT=1
+probe=quality/compat/csharp14/roslyn
+out=$(mktemp -d)
+bash "$probe/build-worker.sh" "$out/worker"
+worker=("$(command -v dotnet)" exec --runtimeconfig "$SDK_DIR/Roslyn/bincore/csc.runtimeconfig.json" "$out/worker/Worker.dll" "$REF_DIR")
+python3 "$probe/check_session.py" "${worker[@]}"
+worker+=("$ASP_REF_DIR")
+python3 "$probe/fixture.py" --verify
+python3 "$probe/check_projects.py" "${worker[@]}"
+python3 "$probe/fixture.py" "$out/small"
+python3 "$probe/fixture.py" "$out/large" 196
+for n in 1 2 3; do
+  python3 "$probe/reproduce.py" stress "$out/large" "${worker[@]}" > "$out/stress-$n.json"
+done
+for size in small large; do
+  python3 "$probe/reproduce.py" paired "$out/$size" "${worker[@]}" > "$out/$size.json"
+done
+```
+
+Only the independent --verify control runs dotnet build, on fresh self-generated inputs, with NuGet sources cleared and artifacts isolated. No output assembly is executed. The scanner does not load MSBuild, restore dependencies, invoke analyzers or run generators. Keep the same trusted local fixture boundary as M3c. This is not a general project loader or a sandbox.
+
+### Supported subset and controls
+
+One .slnx inventory with sibling Name/Name.csproj libraries (ASCII alphanumeric names), top-level .cs files only, Microsoft.NET.Sdk, net10.0, unconditional sibling ProjectReference items and optional Microsoft.AspNetCore.App. The worker loads only System.Runtime, System.ComponentModel and, for the framework reference, DependencyInjection.Abstractions. No general reference-pack resolution, .sln, nested sources, build output folders, packages, conditional items or multi-targeting. Unknown references, cycles, incompatible frameworks and unsupported project elements fail rather than returning a clean report. Flat synthetic fixtures retain the original one-argument protocol.
+
+Domain declares IPriceCatalog, Infrastructure implements it, Application consumes it through constructor injection and Composition registers the services. Both the SDK and the worker accepted the clean solution. Independent edits produced exactly the following errors; restoring each source on the same worker cleared the error.
+
+| Change | Diagnostic | Consumer location |
+| --- | --- | --- |
+| Register an incompatible implementation | CS0311 | Composition/Registration.cs:12:18 |
+| Call a missing catalog member | CS1061 | Application/PriceService.cs:7:51 |
+| Make the implementation internal to Infrastructure | CS0122 | Composition/Registration.cs:12:43 |
+
+The SDK control compares IDs, not positions; the worker supplies locations. The accessibility case would be missed by concatenating all projects into one assembly.
+
+### M3d.2 performance
+
+Same Apple Silicon host and SDK, 24 observations per mode per fixture with four starts, shortened lifetime of six, native-only blocks without an idle worker. The native CLI and optional diagnostics run concurrently and finish before stopping the clock. Native exit 3 (no coverage), hashes, issues, warnings, hotspots and gate preserved. No SDK build in timed runs.
+
+| Files across four projects | Native median | Concurrent median | Change | Native / concurrent p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 4 | 369.00 ms | 369.43 ms | +0.12% | 389.50 / 401.06 ms |
+| 200 | 433.59 ms | 439.77 ms | +1.42% | 455.84 / 465.90 ms |
+
+Both median comparisons passed the 3% reference, not a tail guarantee. The larger case adds 196 small record declarations, not 196 extra dependencies. Three isolated 500-request runs on the 200-file fixture reached at most 152.59 MiB worker RSS; median batch time 9.846 s. These are worker peaks, not total memory for native processes plus Roslyn.
+
+A separate reproduce.py endurance run reached 154.97 MiB across 1,537 requests on 200 files, including three retirements at the default 512-request boundary. There were no unexpected diagnostics. Repeat with actual solution sizes before changing the default scanner.

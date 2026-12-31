@@ -10,6 +10,7 @@ from time import perf_counter
 
 from bounded import MAX_REQUESTS, RSS_TARGET, Session
 from evaluate import elapsed, scan
+from projects import sources
 
 
 def stress(folder, command, count=500):
@@ -31,8 +32,8 @@ def endurance(folder, command):
 def reference_scan(folder):
     reference = scan(folder)
     status, report = reference
-    hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest()
-              for path in folder.glob("*.cs")}
+    hashes = {path.relative_to(folder).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+              for path in sources(folder)}
     if hashes != {item["path"]: item["sha256"] for item in report["files"]}:
         raise ValueError("Unexpected native inventory")
     if status != 3 or report["warnings"] or report["issues"] or not report["gate"]["passed"]:
@@ -67,6 +68,6 @@ def paired(folder, command):
 if __name__ == "__main__":
     run = {"stress": stress, "endurance": endurance, "paired": paired}[sys.argv[1]]
     corpus = Path(sys.argv[2]).resolve(strict=True)
-    if not Path(sys.argv[3]).is_absolute() or not list(corpus.glob("*.cs")):
+    if not Path(sys.argv[3]).is_absolute() or not sources(corpus):
         raise ValueError("Supply a nonempty fixture and absolute worker command")
     print(json.dumps(run(corpus, sys.argv[3:])))
