@@ -702,3 +702,20 @@ checks recovers 22/22 with one additional self receiver (Pinia file-saver.ts
 line 17). Do not tune to a fixture or automatically rewrite fallback code.
 Conservative file-wide suppression can miss mixed scopes. Rebuild the
 local engine and install its matching catalog in a fresh preview home.
+
+### M3h.2 — compiler reference, not a default dependency
+
+Run `node compat/web/compiler.cjs /trusted/typescript/lib/typescript.js EXPORT strict`
+(or loose) with an operator-provided, trusted 5.9.3 installation outside the
+target. Run `node compat/web/compiler_test.cjs compat/web/compiler.cjs /trusted/typescript/lib/typescript.js`
+for controls. Only plain TS exports; no project config, plugins or dependency
+installation. Type identity is a candidate, not proof of removable syntax.
+
+Three fresh processes per mode, Pinia / Zustand respectively: strictNullChecks
+on matched 0/17 and 2/11 S4325 locations (0/2 candidates); off 7/17 and
+9/11 (8/9 candidates). 90–110 compiler errors with dependencies missing.
+Median wall seconds on: 0.45/0.60, off: 0.44/0.62; process peak RSS up to
+279/340 MiB rounded up. Full native CLI with fresh caches: 0.74/1.17 s,
+CLI process RSS up to 21/29 MiB (not summed children), no assertion matches.
+Different workloads: adding the compiler would incur extra work and exceed
+the memory target alone. Keep it offline for experiments only.
