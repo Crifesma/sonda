@@ -312,3 +312,22 @@ Results compare locations only; see MILESTONES.md for limitations.
 See [offline distribution](distribution/README.md). Use the signed catalog
 matching the native build. Planning does not create the destination.
 No PATH changes. Always set QUALITY_HOME to the installed data directory.
+
+### Independent web rule replay
+Use Python 3.10+, QUALITY_BIN and QUALITY_HOME with verified web and React
+packs. Export plain sources without installing or executing project code:
+- vuejs/pinia at 2c2bb54f2c353b8451c3da053366019b685313a7: packages/pinia/src
+  under pinia/src, excluding global.d.ts.
+- pmndrs/zustand at 6fd8b3920fcfeab8d3b977db40e548ff66e5264b: src and
+  tests under zustand/, excluding src/types.d.ts.
+
+From quality/, run for each name:
+```sh
+python3 compat/web/history.py /path/to/pinia compat/web/history/pinia.json
+python3 compat/web/history.py /path/to/zustand compat/web/history/zustand.json
+python3 compat/web/test_metrics.py
+```
+The JSON agreement line compares named candidate mappings on exact path,
+line and multiplicity. Unmapped rules are separate. Undefined ratios are
+null. Results describe shipped profile behavior, including inactive rules,
+not true positives independently adjudicated by humans.

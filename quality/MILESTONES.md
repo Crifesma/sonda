@@ -666,3 +666,31 @@ custom and member component arrow/bind cases. Mark S6480 related, not
 exact. Release UI scan: 210 -> 120, all retained coordinates present
 before, same hotspots. No change to thresholds. Rebuild and verify the
 engine catalog: updating the wrapper alone cannot change native rules.
+
+### M3g.4 — independent web comparison
+Matched 49 TS/TSX files (Pinia src 18, Zustand src + tests 31; excluded
+two declaration files on both sides). Sonar local default compiler options,
+no dependency installation. CLI web for Pinia and React for Zustand.
+Frozen hashes and labels under compat/web/history. See README for replay.
+
+| Rule candidate | Same line and rule | Sonda only | Sonar only |
+|---|---:|---:|---:|
+| S7735 negated condition | 5 | 0 | 0 |
+| S3358 nested ternary | 9 | 0 | 0 |
+| S6582 optional chaining | 8 | 1 | 0 |
+| S1128 unused import | 4 | 0 | 0 |
+| S3504 var | 0 | 2 | 0 |
+| S7764 globalThis | 0 | 0 | 22 |
+| S4325 redundant assertion | 0 | 0 | 28 |
+
+Relative precision 26/29, recall 26/76 on mapped coordinates only.
+147 Sonar and 565 Sonda observations outside this mapping. Different
+profiles, missing dependencies and parser warnings constrain interpretation.
+These are not ground-truth precision or product-wide equivalence. The
+current assertion subset did not recover the 28 independent examples or
+56 on ae2bb6cf. Next: compiler-aware nullability and generic narrowing.
+
+Scaled M4 vs M3g release, 3 alternating runs per build, medians (ms):
+cold 5796.9 / 5786.0, warm 926.3 / 548.4, edit 1161.2 / 928.9,
+fresh edited 6049.9 / 6105.3. No universal speed guarantee. Same 624
+edges and 32 hotspots, 720 fewer intrinsic handlers on eight UI copies.
