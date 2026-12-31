@@ -1,5 +1,6 @@
-use super::*;
+use serde_json::{Value, json};
 use std::path::PathBuf;
+use std::{collections::BTreeMap, path::Path};
 
 #[derive(Default)]
 pub(super) struct Inputs {
@@ -89,7 +90,10 @@ impl Inputs {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::Inputs;
+    use anyhow::Result;
+    use serde_json::json;
+    use std::fs;
     #[test]
     fn counts_literals_once_without_following_dynamic_or_parent_paths() -> Result<()> {
         let tmp = tempfile::tempdir()?;
