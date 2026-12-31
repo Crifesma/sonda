@@ -39,6 +39,7 @@ pub fn scan(root: &Path, report: &mut Value) -> Result<()> {
             skipped += 1;
         }
     }
+    report["hotspot_complete"] = json!(skipped == 0);
     if skipped > 0 {
         report["warnings"]
             .as_array_mut()
@@ -63,11 +64,16 @@ pub fn render(report: &Value) -> Result<String> {
             markdown::escape_markdown(&markdown::redact(h["path"].as_str().context("Falta ruta")?));
         writeln!(
             text,
-            "- {}:{}:{} · {} · pendiente · `{}`",
+            "- {}:{}:{} · {} · {} · `{}`",
             path,
             h["line"],
             h["column"],
             h["protocol"].as_str().context("Falta protocolo")?,
+            match h["status"].as_str() {
+                Some("confirmed") => "vulnerabilidad confirmada (bloquea la CLI)",
+                Some("safe") => "seguro",
+                _ => "pendiente",
+            },
             h["id"].as_str().context("Falta ID")?
         )?;
     }

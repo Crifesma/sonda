@@ -3,6 +3,7 @@ mod hotspots;
 mod markdown;
 mod packs;
 mod protocol;
+mod review;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -39,6 +40,11 @@ impl Profile {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Revisa hotspots locales y consulta decisiones
+    Hotspots {
+        #[command(subcommand)]
+        action: review::Action,
+    },
     /// Consulta o instala el motor compartido
     Packs {
         #[command(subcommand)]
@@ -227,14 +233,15 @@ fn scan(
             .context("Faltan condiciones")?
             .iter()
             .any(|c| c["status"] == "no_data");
-    let mut md = markdown::render(&report)?;
-    md.push_str(&hotspots::render(&report)?);
     let id = run
         .path()
         .file_name()
         .unwrap()
         .to_string_lossy()
         .into_owned();
+    let confirmed = review::register(home, &id, &mut report)?;
+    let mut md = markdown::render(&report)?;
+    md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Perfil local: `{label}`\n- Motor: Sonda 0.4.1. Alcance: proyecto completo, sin línea base ni publicación.\n"));
     if with_graph {
         let db = run.path().join("graph.sqlite");
@@ -250,7 +257,9 @@ fn scan(
     fs::remove_file(json)?;
     eprintln!("Informe: {}", run.keep().join("SUMMARY.md").display());
     print!("{md}");
-    Ok(if incomplete {
+    Ok(if confirmed {
+        1
+    } else if incomplete {
         3
     } else if report["gate"]["passed"] == true {
         0
@@ -263,6 +272,10 @@ fn execute() -> Result<u8> {
     let cli = Cli::parse();
     let home = home()?;
     match cli.command {
+        Action::Hotspots { action } => {
+            review::run(&home, action)?;
+            Ok(0)
+        }
         Action::Packs { action } => {
             private_dir(&home)?;
             packs::run(&home, action)?;
