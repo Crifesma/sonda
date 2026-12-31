@@ -1,0 +1,17 @@
+{
+    "common/cognitive-complexity": "S3776",
+    "js/handler-on-plain-element": "S6848",
+    "js/negated-condition-with-else": "S7735",
+    "js/number-literal-format": "S7748",
+    "js/use-globalthis": "S7764",
+    "js/assignment-in-condition": "S1121",
+    "js/replace-all": "S7781",
+    "js/prefer-semantic-tag": "S6819",
+    "js/deprecated-api": "S1874",
+    "js/deprecated-buffer-constructor": "S1874",
+    "js/missing-to-string": "S6551",
+    "js/redundant-cast": "S4325",
+    "js/sort-assigned": "S4043",
+    "js/nullish-coalescing-preferred": "S6606",
+    "js/void-operator": "S3735"
+}
