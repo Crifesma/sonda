@@ -836,3 +836,15 @@ followed by unchanged replays. Cold 34.335/33.857/33.790 s, sampled peak
 251.72 MiB; warm 440/388/381 ms, peak 145.59 MiB. All six preserved native
 results and normalized ordered diagnostics/graph. Target gate still red.
 These observations are not a hard cap or a distribution certification.
+
+### M3j.1 — unresolved assertion inventory
+
+Replay M3i hashes, subtract matched coordinates as multisets. Of 449
+S4325 labels, 448 remained: 104 identifier, 95 call and 64 member/other
+postfix assertions; 70 generic, 57 named, 17 any, 5 compound, 18
+primitive/other casts and 18 mixed ranges. All intersected syntax nodes.
+These are evidence needs, not proven causes or permission to drop assertions.
+Offline only: pipe a JSON array of {project,path,source,lines} with
+one-based unmatched line numbers to
+`node compat/web/classify.cjs /trusted/typescript/lib/typescript.js`
+(5.9.3). No compiler in the standard scan or source in the output.
