@@ -514,3 +514,21 @@ The 32.659 s median compares with 35.867 s in M3d.20. Five warm runs:
 matched in every cold run. This is a local measurement, not a hard memory
 limit or a guarantee for other inputs. The reconstructed graph remains
 partial and M3d.9 is not closed by a performance result.
+
+### HU-SONDA-004 / M3d.22 — compact native platform catalog (partial)
+
+[Compact platform declarations](compat/csharp14/README.md#compact-platform-declarations-m3d22)
+avoid spare capacity in the immutable .NET 8 catalog of each sandbox.
+Three fresh homes: 31.970, 32.015, 32.224 s. Before offline restore:
+227.14, 230.16, 222.05 MiB; end-to-end sampled peaks: 251.92, 252.56,
+251.25 MiB. Five unchanged scans: 327–357 ms, median 333 ms.
+Native fields matched and both ordered streams were byte-identical to
+M3d.21. The aggregate 230 MiB goal is **open**. Lower managed heap
+limits broke Roslyn batches; no such settings shipped.
+
+The offline audit reconciled all 11 declared project edges, 3 emitted
+reference digests, 877 distinct external assembly input hashes and 836
+repository C# paths. No missing declared project edge was demonstrated.
+This is not evaluated build evidence; M3d.9 remains open. Next: profile
+Roslyn live memory during the largest batches and metadata emission;
+compare against trusted build inputs when available.

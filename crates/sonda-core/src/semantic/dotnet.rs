@@ -22,6 +22,8 @@ struct Summary {
     types: Vec<PlatformType>,
 }
 
+// The catalog is immutable after decoding. Boxed slices avoid retaining
+// spare capacity for each type, member and parameter in every worker.
 /// A public type of the platform.
 #[derive(Deserialize, Debug)]
 pub(crate) struct PlatformType {
@@ -34,12 +36,12 @@ pub(crate) struct PlatformType {
     pub(crate) base: Option<String>,
     /// The interfaces it declares, not those its bases do.
     #[serde(rename = "i", default)]
-    pub(crate) interfaces: Vec<String>,
+    pub(crate) interfaces: Box<[String]>,
     /// "abstract", "sealed", "static", "Flags", "Obsolete", "Serializable".
     #[serde(rename = "a", default)]
-    pub(crate) tags: Vec<String>,
+    pub(crate) tags: Box<[String]>,
     #[serde(rename = "m", default)]
-    pub(crate) members: Vec<PlatformMember>,
+    pub(crate) members: Box<[PlatformMember]>,
 }
 
 /// A public or protected member of a platform type.
@@ -54,7 +56,7 @@ pub(crate) struct PlatformMember {
     #[serde(rename = "t", default)]
     pub(crate) ty: String,
     #[serde(rename = "p", default)]
-    pub(crate) params: Vec<PlatformParam>,
+    pub(crate) params: Box<[PlatformParam]>,
     /// The method's own type parameters.
     #[serde(rename = "g", default)]
     pub(crate) generic: u32,
@@ -62,7 +64,7 @@ pub(crate) struct PlatformMember {
     /// "get", "set", "init", "Extension", "Obsolete", and "ns20" when
     /// .NET Standard 2.0 has it too, so every target framework does.
     #[serde(rename = "a", default)]
-    pub(crate) tags: Vec<String>,
+    pub(crate) tags: Box<[String]>,
     /// A constant field's value: "true", an integer, a float, `'c`, `"text`
     /// or "null".
     #[serde(rename = "v", default)]
@@ -79,7 +81,7 @@ pub(crate) struct PlatformParam {
     /// caller-information attribute), and `StringSyntax` values such as
     /// "syntax:Regex".
     #[serde(rename = "a", default)]
-    pub(crate) tags: Vec<String>,
+    pub(crate) tags: Box<[String]>,
     /// An optional parameter's default value, written as a field's `value`
     /// is; absent when .NET Standard 2.0 declares the member without it.
     #[serde(rename = "d", default)]
@@ -333,6 +335,27 @@ mod tests {
         let took = start.elapsed();
         assert!(p.types.len() > 5000);
         assert!(took.as_millis() < 50, "{took:?}");
+    }
+
+    #[test]
+    fn compact_catalog_preserves_net8_declarations() {
+        let types = &platform().types;
+        let members = types.values().flat_map(|t| &t.members);
+        let parameters = members.clone().flat_map(|m| &m.params);
+        // Counts from the pinned reference JSON, not the runtime index.
+        assert_eq!(types.len(), 6697);
+        assert_eq!(
+            types.values().map(|t| t.interfaces.len()).sum::<usize>(),
+            4301
+        );
+        assert_eq!(members.clone().count(), 63034);
+        assert_eq!(parameters.clone().count(), 71997);
+        let tags = types
+            .values()
+            .map(|t| t.tags.len())
+            .chain(members.map(|m| m.tags.len()))
+            .chain(parameters.map(|p| p.tags.len()));
+        assert_eq!(tags.sum::<usize>(), 104271);
     }
 
     #[test]

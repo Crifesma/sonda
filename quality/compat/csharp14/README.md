@@ -720,3 +720,21 @@ For a cold comparison use a fresh scanner home per run with only installed
 packs and worker, the same source revision, SDK and trusted NuGet cache.
 Time startup through exit and sample the process tree, not only the CLI.
 Compare ordered snapshot streams and native results with the prior build.
+
+### Compact platform declarations (M3d.22)
+
+Rebuild and install the paired binaries as above. No new switch or
+runtime dependency. Native workers now store immutable platform
+interfaces, members, parameters and tags in exact-length slices. The
+embedded .NET 8 catalog is the same; this does not extend it to .NET 10.
+Measure native and semantic phases separately **and** report the maximum
+across the entire process tree. Reducing a native peak need not reduce
+the total peak when the later Roslyn compilation dominates.
+
+For offline reconstruction, reconcile each declared ProjectReference
+with a known project and verify the generated reference assembly digest
+against its producing cache entry. Compare the compiler input list with
+the actual source inventory, not only the native omissions in dotnet.json.
+A path absent from native analysis may still be present in Roslyn. A
+matched NuGet directory, zero per-tree errors or equal ordered graph
+streams alone cannot establish equivalence with a real build.
