@@ -1580,9 +1580,16 @@ fn raises_one_of(n: Node, events: &[&[u8]], src: &[u8]) -> bool {
         return false;
     };
     let t = text(function, src);
-    events
-        .iter()
-        .any(|e| t == *e || t == [*e, b"?.Invoke"].concat() || t == [*e, b".Invoke"].concat())
+    if function.kind() == "member_binding_expression" {
+        return t == b".Invoke"
+            && n.parent()
+                .filter(|p| p.kind() == "conditional_access_expression")
+                .and_then(|p| p.child_by_field_name("condition"))
+                .is_some_and(|receiver| events.contains(&text(receiver, src)));
+    }
+    events.contains(&t)
+        || t.strip_suffix(b".Invoke")
+            .is_some_and(|receiver| events.contains(&receiver))
 }
 
 /// `(null, e)` outside a static member, whose events have no sender, or

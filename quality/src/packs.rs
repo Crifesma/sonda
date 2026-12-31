@@ -13,7 +13,7 @@ use std::{
 pub struct Selection {
     #[arg(required = true)]
     names: Vec<String>,
-    /// Copia local oficial del motor en lugar de descarga
+    /// Copia local verificada del motor en lugar de descarga
     #[arg(long)]
     from: Option<PathBuf>,
 }
@@ -59,7 +59,7 @@ fn verify(path: &Path, a: &Asset) -> Result<()> {
 
 fn directory(home: &Path) -> Result<PathBuf> {
     let packs = home.join("packs");
-    let dir = packs.join("sonda-0.4.1");
+    let dir = packs.join(format!("sonda-{}", catalog::ENGINE));
     for p in [home, &packs, &dir] {
         ensure!(!p.is_symlink(), "Ruta de paquetes no válida");
     }
@@ -125,10 +125,14 @@ fn prepare(home: &Path, c: &Catalog, selection: &Selection) -> Result<Plan> {
     let p = path(home)?;
     ensure!(!p.is_symlink(), "Destino del motor no válido");
     let ready = verify(&p, a).is_ok();
-    let url = format!(
-        "https://github.com/lvaoliveira/sonda/releases/download/v{}/sonda-0.4.1-{}",
-        c.engine, a.suffix
-    );
+    let url = if cfg!(feature = "local-m3") {
+        "Motor local M3 (requiere --from al instalar)".to_owned()
+    } else {
+        format!(
+            "https://github.com/lvaoliveira/sonda/releases/download/v{}/sonda-0.4.1-{}",
+            c.engine, a.suffix
+        )
+    };
     let source = match &selection.from {
         Some(file) => {
             verify(file, a)?;
@@ -162,7 +166,11 @@ fn prepare(home: &Path, c: &Catalog, selection: &Selection) -> Result<Plan> {
     ]);
     let id = crate::graph::hex_digest(&serde_json::to_vec(&facts)?);
     let disk = if ready { 0 } else { a.bytes };
-    let download = if selection.from.is_none() { disk } else { 0 };
+    let download = if selection.from.is_none() && !cfg!(feature = "local-m3") {
+        disk
+    } else {
+        0
+    };
     println!(
         "# Plan de paquetes\n\n- Motor compartido Sonda {} · {} · {} bytes · {}\n- Origen: {}\n- Destino: {}\n- Descarga: {download} bytes · escritura del motor: {disk} bytes · reutilización: {ready}\n- Políticas locales del catálogo firmado v{}; no son analizadores independientes.",
         c.engine,
@@ -217,6 +225,10 @@ fn install_engine(p: &Path, source: Option<&Path>, url: &str, a: &Asset) -> Resu
     if let Some(file) = source {
         io::copy(&mut fs::File::open(file)?, &mut tmp)?;
     } else {
+        ensure!(
+            !cfg!(feature = "local-m3"),
+            "Usa --from con el motor verificado M3"
+        );
         download(url, tmp.path(), a)?;
     }
     verify(tmp.path(), a)?;

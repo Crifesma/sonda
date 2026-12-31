@@ -271,15 +271,14 @@ fn scan(
         .into_owned();
     review::register(home, &id, &mut report)?;
     let exit = contract::finish(&mut report, &id, &policy, gaps)?;
-    report["quality"]["packs"] =
-        serde_json::json!({"catalog":catalog::fingerprint(),"revision":1,"policies":selected});
+    report["quality"]["packs"] = serde_json::json!({"engine":catalog::ENGINE,"catalog":catalog::fingerprint(),"revision":1,"policies":selected});
     let mut md = markdown::render(&report)?;
     md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!(
         "\nContrato local v1 · salida: {exit} · vulnerabilidades confirmadas: {}\n",
         report["confirmed_vulnerabilities"]
     ));
-    md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Perfil local: `{label}`\n- Motor: Sonda 0.4.1. Alcance: proyecto completo, sin línea base ni publicación.\n"));
+    md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Perfil local: `{label}`\n- Motor: Sonda {}. Alcance: proyecto completo, sin línea base ni publicación.\n",catalog::ENGINE));
     if !selected.is_empty() {
         md.push_str(&format!(
             "\n- Políticas del catálogo v1: {}. No limitan el inventario por lenguaje.\n",

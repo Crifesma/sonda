@@ -1,6 +1,6 @@
 # Product milestones | HU-SONDA-004
 
-Start here after a context switch. This register separates the [original prototype contract](README.md#milestone-contract) from the five approved product workstreams. Local prototype status after M1/M2 and the C# 14 compatibility probe; not a release declaration. M1–M5 are shorthand for the original backlog order, not new approvals.
+Start here after a context switch. This register separates the [original prototype contract](README.md#milestone-contract) from the five approved product workstreams. Local prototype status during M3; not a release declaration. M1–M5 are shorthand for the original backlog order, not new approvals.
 
 ## Product boundary
 
@@ -21,7 +21,7 @@ Build a small Rust CLI that developers and Codex can use offline. AI-first means
 | --- | --- | --- |
 | M1 | Stable CLI, canonical JSON, lossless Markdown and distinct exit states. Check missing coverage, hostile text, large reports and no source writes. | Local v1 implemented: [schema](schema/result-v1.json), 7/7 issue round-trip, exit states, Unicode, hostile and large reports. Incremental parity remains an M3 gate. |
 | M2 | Signed on-demand packs shared per OS user. Show source, size, license, destination and reuse before consent. Verify clean installation, tamper rejection, invalidation and offline reuse across two projects. | Local acceptance: [signed preview catalog and on-demand policies](README.md#m2-local-package-lifecycle), shared digest-verified core, tested offline across two projects. Production key management, rolling distribution and independent engine downloads remain outside the prototype. |
-| M3 | C#/.NET 10 and web base first, then React and Vue. Verify C# 14, JS/TS, JSX/TSX, Vue script/template/style, HTML and CSS/SCSS with positive and negative cases. Compare cold, warm and one-edit runs, including full versus incremental parity. | Partial: web operators and profiles exist. [C# 14 probes](compat/csharp14/README.md) reproduced extension block and null-conditional assignment warnings; parser fixes, framework-specific coverage, markup/styles and end-to-end incremental validation remain open. A compiled rule cache is not an incremental scan cache. |
+| M3 | C#/.NET 10 and web base first, then React and Vue. Verify C# 14, JS/TS, JSX/TSX, Vue script/template/style, HTML and CSS/SCSS with positive and negative cases. Compare cold, warm and one-edit runs, including full versus incremental parity. | Partial: web operators and profiles exist. [C# 14 probes](compat/csharp14/README.md) cover extension blocks and null-conditional assignment in the opt-in local fork (stock still warns); Roslyn timing, framework-specific coverage, markup/styles and end-to-end incremental validation remain open. A compiled rule cache is not an incremental scan cache. |
 | M4 | Distribute per OS and architecture, verify on clean macOS, Windows and Linux hosts, prepare website delivery and Spanish instructions for developers and agents. | Pending beyond local macOS arm64 preview. No live hosting implied. |
 | M5 | Later: preview redacted JSON locally; publish only a selected immutable analysis after explicit authenticated confirmation. Test authorization and rejection with mocks. | Deferred. No background sync, automatic upload, graph upload or cloud deployment. |
 
@@ -34,13 +34,13 @@ Build a small Rust CLI that developers and Codex can use offline. AI-first means
 - HU-SONDA-008/009: hybrid compiled catalogs and web operators (7e79072 through 85ca355). Direct nested calls only for data flow. The expanded example policy is opt-in.
 
 ## Current delivery
-- M3 compatibility tests (69ea112): Roslyn accepted all four inputs. Two parser warnings must remain incomplete, not green.
+- M3 compatibility tests (69ea112): Roslyn accepted all four inputs. Two stock parser warnings remain incomplete, not green. M3a upgrades both grammars to 0.25.1, adapts AST consumers, invalidates previous cache entries and keeps invalid syntax incomplete.
 - M1 (9d1c5da): seven synthetic findings, separate engine and local verdicts, 0 open issues in the same-revision dual scan.
 - M2 local preview: signed metadata and separate policy activation, not a new remote service. Recheck both analyzers on this revision.
 
 ## Resume and close a milestone
 
-1. Read this register and the [CLI guide](README.md). Check the branch, working tree and latest verification before relying on historical results. Next: M3. Fix the C# 14 parser gaps before claiming .NET 10 coverage. For language work, resume M3 at C#/.NET 10 and web gaps. No change of priority is implied by an investigation.
+1. Read this register and the [CLI guide](README.md). Check the branch, working tree and latest verification before relying on historical results. Next: M3. Measure Roslyn against both native grammars before choosing the next C# layer. For language work, resume M3 at C#/.NET 10 and web gaps. No change of priority is implied by an investigation.
 2. Map each new task to a milestone or label it supporting work. Record what changed, remaining gaps, evidence and the next open criterion here. Do not mark a milestone complete from a single fixture.
 3. For code milestones, run tests, compare both analyzers on the same revision and scope, verify overall issues and review status, and report incomplete coverage separately. Compare medians against the previous release (3% full CLI budget; 5% detector at equivalent scope). Push each tested milestone and verify the remote revision.
 4. Keep credentials, private evidence and source uploads outside the fork. No corporate connections, paid services, deployment or changes to existing services without separate authorization.

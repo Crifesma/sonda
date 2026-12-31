@@ -7,9 +7,24 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-const DATA: &[u8] = include_bytes!("../catalog/local-v1.json");
-const SIG: &[u8] = include_bytes!("../catalog/local-v1.sig");
-const KEY: &[u8] = include_bytes!("../catalog/local-v1.pub");
+#[cfg(feature = "local-m3")]
+pub const ENGINE: &str = "0.4.1-m3";
+#[cfg(not(feature = "local-m3"))]
+pub const ENGINE: &str = "0.4.1";
+
+macro_rules! catalog_file {
+    ($suffix:literal) => {{
+        #[cfg(feature = "local-m3")]
+        let bytes = include_bytes!(concat!(env!("QUALITY_M3_CATALOG"), "/local-v1.", $suffix));
+        #[cfg(not(feature = "local-m3"))]
+        let bytes = include_bytes!(concat!("../catalog/local-v1.", $suffix));
+        bytes
+    }};
+}
+
+const DATA: &[u8] = catalog_file!("json");
+const SIG: &[u8] = catalog_file!("sig");
+const KEY: &[u8] = catalog_file!("pub");
 
 #[derive(Deserialize)]
 pub struct Asset {
@@ -34,7 +49,7 @@ fn authenticate(data: &[u8], sig: &[u8]) -> Result<Catalog> {
         .map_err(|_| anyhow::anyhow!("Firma del catálogo inválida"))?;
     let catalog: Catalog = serde_json::from_slice(data)?;
     ensure!(
-        catalog.revision == 1 && catalog.engine == "0.4.1",
+        catalog.revision == 1 && catalog.engine == ENGINE,
         "Versión de catálogo no autorizada"
     );
     Ok(catalog)

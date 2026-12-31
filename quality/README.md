@@ -1,6 +1,6 @@
 # Quality | AI-first CLI — HU-SONDA-004
 
-Experimental downstream CLI on Sonda v0.4.1. The original Rust workspace and server remain independent. This directory is a standalone Cargo workspace: its dependency choices and release cadence must not change the upstream scanner.
+Experimental downstream CLI on Sonda v0.4.1. This standalone Cargo workspace defaults to the stock engine. The [M3 local build](compat/csharp14/README.md) pairs a separate CLI with the forked scanner for C# 14. It does not replace the upstream release or change a running server.
 
 [Resume here: product milestones, acceptance gaps and supporting work](MILESTONES.md)
 

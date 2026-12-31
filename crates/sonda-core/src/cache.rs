@@ -30,7 +30,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 /// Changes when what an entry holds does, so an older one is never read.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2; // C# 14 grammar changes syntax diagnostics and facts.
 /// Bytes of one token in `KEY.tok`: its hash, then its line, little-endian.
 const TOKEN_BYTES: usize = 12;
 

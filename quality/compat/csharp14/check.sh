@@ -63,3 +63,18 @@ probe conditional 1 'public class Counter
     public int Value { get; set; }
     public static void Reset(Counter? target) => target?.Value = 0;
 }' CS9260
+
+jq -es 'length == 4 and all(.[]; .warnings == [] and .issues == 0 and .cli == 0)' results.jsonl
+control_scan() {
+    local name=$1 expected=$2 status=0 report
+    mkdir "$name"
+    printf 'namespace Compatibility;\n%s\n' "$3" > "$name/Probe.cs"
+    "$QUALITY_BIN" scan "$name" --graph > "$name.md" 2> "$name.log" || status=$?
+    test "$status" -eq "$expected"
+    report=$(sed -n 's/^Informe: //p' "$name.log")
+    cp "$(dirname "$report")/result.json" "$name-cli.json"
+}
+control_scan invalid 3 'public class Broken { void Run( {'
+jq -e 'any(.warnings[]; contains("syntax errors"))' invalid-cli.json
+control_scan finding 1 'public static class Words { extension(string value) { public bool Same() => value == value; } }'
+jq -e '.warnings == [] and any(.issues[]; .rule == "cs/identical-operands")' finding-cli.json

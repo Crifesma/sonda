@@ -1024,7 +1024,7 @@ pub(super) static RULES: &[Rule] = &[
         sonar: &[exact("S4663")],
         check: Check::Query {
             langs: CSHARP,
-            query: "(comment) @match",
+            query: "[(comment) (documentation_comment)] @match",
             filter: Some(Keep(is_empty_comment)),
         },
         example: Some(Example {
@@ -1913,8 +1913,10 @@ fn non_public_exception_name<'t>(class: Node<'t>, src: &[u8]) -> Option<Node<'t>
     // Nested types are as visible as their container allows; only flag
     // top-level and namespace-level classes.
     let container = class.parent()?.parent();
-    let top_level = class.parent()?.kind() == "compilation_unit"
-        || container.is_some_and(|c| c.kind() == "namespace_declaration");
+    let top_level = matches!(
+        class.parent()?.kind(),
+        "compilation_unit" | "file_scoped_namespace_declaration"
+    ) || container.is_some_and(|c| c.kind() == "namespace_declaration");
     top_level.then(|| class.child_by_field_name("name"))?
 }
 
@@ -2139,7 +2141,7 @@ fn is_empty_comment(comment: Node, src: &[u8]) -> bool {
     let row = comment.start_position().row;
     let adjacent = |n: Option<Node>, delta: isize| {
         n.is_some_and(|n| {
-            n.kind() == "comment"
+            matches!(n.kind(), "comment" | "documentation_comment")
                 && (if delta < 0 {
                     n.end_position().row + 1 == row
                 } else {

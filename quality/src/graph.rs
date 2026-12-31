@@ -768,16 +768,6 @@ fn enclosing_namespace(node: Node<'_>, source: &str) -> String {
         {
             parts.push(node_text(name, source));
         }
-        if p.kind() == "compilation_unit" {
-            let mut cursor = p.walk();
-            for item in p.named_children(&mut cursor) {
-                if item.kind() == "file_scoped_namespace_declaration"
-                    && let Some(name) = item.child_by_field_name("name")
-                {
-                    parts.push(node_text(name, source));
-                }
-            }
-        }
         parent = p.parent();
     }
     parts.reverse();
