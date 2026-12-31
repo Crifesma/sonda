@@ -6608,6 +6608,31 @@ h = <A>{x ? `${y ? 1 : 2}` : null}</A>;";
     }
 
     #[test]
+    fn global_references_and_shadowed_names() {
+        let rule = "js/use-globalthis";
+        let mut cfg = Config::default();
+        cfg.rules.enabled.push(rule.into());
+        let rules = RuleSet::new(&cfg.rules).unwrap();
+        for (src, expected) in [
+            (
+                "typeof window; self; global.foo; obj.window; globalThis;",
+                3,
+            ),
+            ("const f = window => window.location;", 0),
+            ("import {foo as self} from './x'; self.foo;", 0),
+            ("const {global} = context; global.foo;", 0),
+            ("function f(window: Window) { return window; }", 0),
+        ] {
+            let file = analyze("t", TS, src, None, &rules, &cfg, far_deadline()).unwrap();
+            assert_eq!(
+                file.issues.iter().filter(|i| i.rule == rule).count(),
+                expected,
+                "{src}"
+            );
+        }
+    }
+
+    #[test]
     fn react_handler_rule_ignores_intrinsic_tags_and_keeps_components() {
         let src = "const nativeArrow = <button onClick={() => f()} />;
 const nativeBind = <div onClick={f.bind(this)} />;

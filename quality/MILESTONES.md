@@ -694,3 +694,11 @@ Scaled M4 vs M3g release, 3 alternating runs per build, medians (ms):
 cold 5796.9 / 5786.0, warm 926.3 / 548.4, edit 1161.2 / 928.9,
 fresh edited 6049.9 / 6105.3. No universal speed guarantee. Same 624
 edges and 32 hotspots, 720 fewer intrinsic handlers on eight UI copies.
+
+### M3h.1 — globalThis
+Enable S7764 in the locally signed web pack. Enabling the old member-only
+query recovered 5/22. Matching identifier references with memoized binding
+checks recovers 22/22 with one additional self receiver (Pinia file-saver.ts
+line 17). Do not tune to a fixture or automatically rewrite fallback code.
+Conservative file-wide suppression can miss mixed scopes. Rebuild the
+local engine and install its matching catalog in a fresh preview home.

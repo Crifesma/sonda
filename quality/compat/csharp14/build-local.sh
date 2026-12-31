@@ -18,7 +18,7 @@ esac
 base="$QUALITY_M3_CATALOG/local-v1"
 jq --arg platform "$platform" --arg digest "$(shasum -a 256 "$out/sonda"|cut -d' ' -f1)" \
    --argjson bytes "$(wc -c < "$out/sonda")" \
-   '.engine="0.4.1-m3" | .assets={($platform):{suffix:"local",digest:$digest,bytes:$bytes}}' \
+   '.engine="0.4.1-m3" | .policies.web += ["js/use-globalthis"] | .assets={($platform):{suffix:"local",digest:$digest,bytes:$bytes}}' \
    quality/catalog/local-v1.json > "$base.json"
 key=$(mktemp)
 trap 'rm -f "$key"' EXIT

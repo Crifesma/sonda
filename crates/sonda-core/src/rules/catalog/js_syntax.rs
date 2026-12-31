@@ -752,7 +752,7 @@ pub(super) static RULES: &[Rule] = &[
         sonar: &[exact("S7764")],
         check: Check::Query {
             langs: JS_TS,
-            query: r#"(member_expression object: (identifier) @match (#any-of? @match "window" "self" "global"))"#,
+            query: r#"((identifier) @match (#any-of? @match "window" "self" "global"))"#,
             filter: Some(Keep(is_unshadowed_global)),
         },
         example: Some(Example {
@@ -1980,27 +1980,54 @@ fn element_read(n: Node, array_name: &[u8], src: &[u8]) -> bool {
 
 fn is_unshadowed_global(id: Node, src: &[u8]) -> bool {
     let name = text(id, src);
-    let mut declared = false;
-    walk(root_node(id), &mut |n| {
-        if matches!(
-            n.kind(),
-            "variable_declarator"
-                | "required_parameter"
-                | "optional_parameter"
-                | "function_declaration"
-        ) && n
-            .child_by_field_name("name")
-            .or_else(|| n.child_by_field_name("pattern"))
-            .is_some_and(|x| text(x, src) == name)
-        {
-            declared = true;
+    if id.parent().is_none_or(|p| {
+        matches!(
+            p.kind(),
+            "jsx_opening_element"
+                | "jsx_closing_element"
+                | "jsx_self_closing_element"
+                | "import_specifier"
+                | "export_specifier"
+                | "pair_pattern"
+                | "namespace_import"
+        )
+    }) {
+        return false;
+    }
+    !*js_index::memo(src, ("global-binding", name), || {
+        let mut declared = false;
+        walk(root_node(id), &mut |node| {
+            declared |= binds_global(node, name, src);
+            !declared
+        });
+        declared
+    })
+}
+
+// Conservatively suppress a name when the file contains a local binding.
+fn binds_global(n: Node, name: &[u8], src: &[u8]) -> bool {
+    let field = match n.kind() {
+        "formal_parameters" | "import_clause" | "namespace_import" | "object_pattern"
+        | "array_pattern" => return named(n).iter().any(|p| text(*p, src) == name),
+        "variable_declarator"
+        | "function_declaration"
+        | "function_expression"
+        | "class_declaration" => "name",
+        "assignment_pattern" => "left",
+        "required_parameter" | "optional_parameter" => "pattern",
+        "arrow_function" | "catch_clause" => "parameter",
+        "import_specifier" => {
+            if n.child_by_field_name("alias").is_some() {
+                "alias"
+            } else {
+                "name"
+            }
         }
-        if n.kind() == "formal_parameters" {
-            declared |= named(n).iter().any(|p| text(*p, src) == name);
-        }
-        !declared
-    });
-    !declared
+        "pair_pattern" => "value",
+        _ => return false,
+    };
+    n.child_by_field_name(field)
+        .is_some_and(|x| text(x, src) == name)
 }
 
 // ------------------------------------------------------------- more
