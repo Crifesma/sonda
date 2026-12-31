@@ -133,7 +133,31 @@ def incremental(root):
     assert review()["reused"] == 0
 
 
+def null_config(root):
+    child = root / "app"
+    child.mkdir()
+    (child / "test.ts").write_text("function f(x: string | null) { return x! + x!; }")
+    config = root / "tsconfig.json"
+
+    def review(count):
+        report = scan(root, "web")[1]["quality"]["web"]
+        assert len(report["findings"]) == count
+        return report["reused"]
+
+    review(0)
+    config.write_text('{"compilerOptions":{"strictNullChecks":false}}')
+    assert review(2) == 1
+    nested = child / config.name
+    nested.write_text("{}")
+    review(0)
+    nested.unlink()
+    config.write_text('{"compilerOptions":{"strictNullChecks":true}}')
+    review(0)
+    config.write_text('{"extends":"./base","compilerOptions":{"strictNullChecks":false}}')
+    review(0)
+
+
 if __name__ == "__main__":
-    for test in (baseline, imported_constant, typescript, react, vue, api_graph, incremental):
+    for test in (baseline, imported_constant, typescript, react, vue, api_graph, incremental, null_config):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))

@@ -175,6 +175,29 @@ impl Review {
     }
 }
 
+// Only a simple root configuration can establish this assumption. Never
+// infer compiler defaults from a source export or follow inherited configs.
+fn loose_root(root: &Path) -> bool {
+    let Some(config) = graph::read_reported_file(root, "tsconfig.json")
+        .ok()
+        .flatten()
+    else {
+        return false;
+    };
+    let Ok(Value::Object(object)) = serde_json::from_slice(&config) else {
+        return false;
+    };
+    object.len() == 1
+        && object
+            .get("compilerOptions")
+            .is_some_and(|options| options["strictNullChecks"] == false)
+}
+
+fn no_nested_config(root: &Path, path: &str) -> bool {
+    Path::new(path).ancestors().skip(1).take_while(|a|!a.as_os_str().is_empty())
+        .all(|dir|matches!(root.join(dir).join("tsconfig.json").symlink_metadata(),Err(e) if e.kind()==std::io::ErrorKind::NotFound))
+}
+
 pub(super) fn publish(
     home: &Path,
     root: &Path,
@@ -216,6 +239,13 @@ pub(super) fn publish(
         let _ = cache.finish();
     }
     if !review.facts.is_empty() {
+        if loose_root(root) {
+            for (path, facts) in &mut review.facts {
+                if !facts.pending.is_empty() && no_nested_config(root, path) {
+                    facts.apply_loose(path, &mut review.findings);
+                }
+            }
+        }
         let inventory: Vec<_> = report["files"]
             .as_array()
             .context("Inventario web ausente")?

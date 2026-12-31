@@ -6,6 +6,7 @@ use tree_sitter::Node;
 
 #[derive(Default, Debug, Serialize, Deserialize, PartialEq)]
 pub(super) struct Facts {
+    pub(super) pending: Vec<usize>,
     exported: HashMap<String, Option<String>>,
     imports: HashMap<String, Option<(String, String)>>,
     uses: Vec<(String, Option<String>, usize)>,
@@ -18,6 +19,20 @@ fn unique<T>(map: &mut HashMap<String, Option<T>>, name: &str, value: T) {
 }
 
 impl Facts {
+    pub(super) fn apply_loose(&mut self, path: &str, out: &mut Vec<Finding>) {
+        // The syntax pass already recorded each postfix assertion, including
+        // imports. Keep only casts for the cross-file pass.
+        self.uses.retain(|(_, target, _)| target.is_some());
+        out.extend(self.pending.iter().map(|line| {
+            Finding::new(
+                path,
+                RULE,
+                *line,
+                "Con strictNullChecks desactivado, esta aserción no elimina la nulabilidad.",
+            )
+        }));
+    }
+
     pub(super) fn collect(root: Node<'_>, text: &str) -> Self {
         let mut facts = Self::default();
         let mut cursor = root.walk();

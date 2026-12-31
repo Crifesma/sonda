@@ -32,7 +32,7 @@ fn visit(path: &str, source: &str, findings: &mut Vec<Finding>, react: bool) -> 
         "ts" | "tsx" | "mts" | "cts"
     ) {
         facts = Facts::collect(root, source);
-        super::typescript::check(path, source, &nodes, findings);
+        super::typescript::check(path, source, &nodes, findings, &mut facts.pending);
     }
     if !react || !is_react_source(&nodes, source) {
         return facts;

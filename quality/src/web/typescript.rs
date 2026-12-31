@@ -1,7 +1,13 @@
 use super::{Finding, react::node_text};
 use tree_sitter::Node;
 
-pub(super) fn check(path: &str, source: &str, nodes: &[Node<'_>], out: &mut Vec<Finding>) {
+pub(super) fn check(
+    path: &str,
+    source: &str,
+    nodes: &[Node<'_>],
+    out: &mut Vec<Finding>,
+    pending: &mut Vec<usize>,
+) {
     let shadowed =
         source.contains("undefined") && nodes.iter().any(|n| binds_undefined(*n, source));
     for &node in nodes {
@@ -16,7 +22,14 @@ pub(super) fn check(path: &str, source: &str, nodes: &[Node<'_>], out: &mut Vec<
                         "La condición ya descarta el valor nulo de esta aserción.",
                     ));
                 } else {
-                    super::assertions::check(path, source, node, out)
+                    let before = out.len();
+                    super::assertions::check(path, source, node, out);
+                    if before == out.len()
+                        && node.kind() == "non_null_expression"
+                        && !node.has_error()
+                    {
+                        pending.push(node.end_position().row + 1);
+                    }
                 }
             }
             _ => (),

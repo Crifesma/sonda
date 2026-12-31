@@ -728,3 +728,16 @@ older web cache entries, reject intervening mutations and shadowed undefined.
 Eight flow controls plus a shadowing case. Frozen 49-file replay: 1/28 S4325
 locations (Zustand devtools), no additional assertion locations. This is a
 local proof, not inference through arbitrary calls or declarations.
+
+### M3h.4 — configuration-sensitive assertions (partial recovery)
+
+Cache unresolved postfix locations separately and evaluate them on every
+publication, including warm scans. Require a plain root tsconfig.json with
+only compilerOptions and explicit strictNullChecks:false; do not infer it
+from missing config, JSONC, inheritance, scoped or nested projects. Controls
+toggle settings on the same source, preserving two occurrences on one line.
+
+Original exports remain at 1/28 S4325 with zero extras. Disposable copies
+with explicit loose semantics match 9/17 Pinia and 4/11 Zustand, with 9+4
+additional locations. This counterfactual is NOT the default score; reference
+settings are unknown. Full type/call resolution and parity remain open.
