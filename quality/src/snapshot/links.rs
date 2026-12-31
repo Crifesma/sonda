@@ -66,12 +66,12 @@ fn distinct(paths: &[PathBuf]) -> bool {
     })
 }
 
-pub(super) fn bind(m: &mut Manifest, links: &[(Framework, Links)]) -> Option<()> {
-    let offset = m.projects.len() - links.len();
-    let paths: Vec<_> = m.projects[offset..]
-        .iter()
-        .map(dependencies::project_path)
-        .collect();
+fn producer_edges(
+    m: &mut Manifest,
+    links: &[(Framework, Links)],
+    paths: &[PathBuf],
+    offset: usize,
+) -> Option<Vec<BTreeSet<usize>>> {
     let ids: BTreeMap<_, _> = paths.iter().enumerate().map(|(i, p)| (p, i)).collect();
     let mut edges = vec![BTreeSet::new(); links.len()];
     for (i, (tfm, link)) in links.iter().enumerate() {
@@ -84,6 +84,16 @@ pub(super) fn bind(m: &mut Manifest, links: &[(Framework, Links)]) -> Option<()>
             m.outputs.as_mut()?[offset + parent] = Some(path);
         }
     }
+    Some(edges)
+}
+
+pub(super) fn bind(m: &mut Manifest, links: &[(Framework, Links)]) -> Option<()> {
+    let offset = m.projects.len() - links.len();
+    let paths: Vec<_> = m.projects[offset..]
+        .iter()
+        .map(dependencies::project_path)
+        .collect();
+    let edges = producer_edges(m, links, &paths, offset)?;
     let mut upstream = vec![BTreeSet::<usize>::new(); links.len()];
     for i in dependencies::order(&edges).ok()? {
         let mut refs = m.projects[offset + i].references.clone();
