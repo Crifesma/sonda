@@ -303,3 +303,18 @@ Compare cold and unchanged scans on the same private tree; require
 identical findings, metrics, inventory, native gate and original skip
 warnings. Private results stay outside the fork. This optimization does
 not resolve missing compiler inputs or imply complete .NET semantics.
+
+### M3d.10b — local compiler input evidence (M3d.9 remains open)
+
+The fallback inventory now distinguishes visible assets, literal cache
+matches and unclassified declarations per project. See the [CLI
+guide](README.md#offline-net-input-checks). No build, restore, package
+execution or semantic success is inferred. Closing this milestone still
+requires verified target-specific references, generated and linked
+sources, complete diagnostics and graph parity within the scanner budget.
+
+Three further standard cold/repeat pairs with a populated isolated
+package cache: 11,877/217 ms median, 248.41/156.30 MiB maximum sampled
+process-tree RSS. All six retained native parity and explicitly reported
+incomplete analysis. These are local observations, not hard limits;
+dependency preparation and separate compiler experiments are excluded.

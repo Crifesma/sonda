@@ -1,6 +1,8 @@
 //! Read-only visibility for workspaces that cannot be compiled faithfully.
 //! Count declarations, never evaluate conditions or load NuGet/MSBuild code.
+mod inputs;
 use anyhow::{Context, Result, ensure};
+use inputs::Inputs;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -14,6 +16,7 @@ pub(crate) struct Inventory {
     projects: BTreeMap<String, Value>,
     sources: BTreeSet<String>,
     shared: usize,
+    inputs: Inputs,
     failed: usize,
 }
 
@@ -26,7 +29,7 @@ fn read(path: &Path) -> Result<String> {
     Ok(fs::read_to_string(path)?)
 }
 
-fn describe(path: &Path) -> Result<Value> {
+fn describe(path: &Path, inputs: &mut Inputs) -> Result<Value> {
     let text = read(path)?;
     let doc = roxmltree::Document::parse(&text)?;
     let root = doc.root_element();
@@ -40,7 +43,7 @@ fn describe(path: &Path) -> Result<Value> {
         .map(str::trim)
         .collect::<BTreeSet<_>>();
     Ok(
-        json!({"targets":targets,"sdk":root.attribute("Sdk"),"package_references":count("PackageReference"),
+        json!({"inputs":inputs.describe(root,path.parent().context("Falta directorio")?),"targets":targets,"sdk":root.attribute("Sdk"),"package_references":count("PackageReference"),
         "project_references":count("ProjectReference"),"compile_items":count("Compile"),
         "entity_framework":root.descendants().any(|n|n.has_tag_name("PackageReference")&&n.attribute("Include").is_some_and(|v|v.starts_with("Microsoft.EntityFrameworkCore")))}),
     )
@@ -58,7 +61,7 @@ impl Inventory {
                 self.sources.insert(key);
             }
             Some("csproj") => {
-                self.projects.insert(key, describe(path)?);
+                self.projects.insert(key, describe(path, &mut self.inputs)?);
             }
             Some("sln" | "slnx") if path.parent() == Some(root) => {
                 let text = read(path)?;
@@ -103,14 +106,25 @@ impl Inventory {
             missing.len(),
             self.sources.len()
         );
-        let data = json!({"schema":1,"semantic":false,"projects":self.projects,"declared":self.declared,"outside":outside,
+        let evidence = self.inputs.summary();
+        let data = json!({"schema":1,"inputs":evidence,"semantic":false,"projects":self.projects,"declared":self.declared,"outside":outside,
             "shared_files":self.shared,"unreadable":self.failed,"csharp_files":self.sources.len(),"omitted":missing});
         fs::write(dir.join("dotnet.json"), serde_json::to_vec(&data)?)?;
         fs::write(
             dir.join("DOTNET.md"),
             format!(
-                "# Compatibilidad .NET · incompleto\n\n{summary}\n\nArchivos props/targets: {}. Entradas no interpretadas: {}.\n\nSolo se inspeccionaron declaraciones visibles. No se ejecutó MSBuild ni se resolvieron paquetes, condiciones o referencias de SDK. Sin diagnósticos de Roslyn ni grafo semántico. [Inventario por proyecto y rutas omitidas](dotnet.json).\n",
-                self.shared, self.failed
+                "# Compatibilidad .NET · incompleto\n\n{summary}\n\nArchivos props/targets: {}. Entradas no interpretadas: {}.\n\nProyectos con obj/project.assets.json no vacío: {}. Directorios coincidentes en caché: {}/{} pares literales distintos. Caché visible: {}. Referencias sin clasificar: {}. La presencia no acredita restauración ni compatibilidad. Para verificar la compilación se necesitan las referencias resueltas y las fuentes generadas de esta revisión.\n\nSolo se inspeccionaron declaraciones visibles. No se ejecutó MSBuild ni se resolvieron paquetes, condiciones o referencias de SDK. Sin diagnósticos de Roslyn ni grafo semántico. [Inventario por proyecto y rutas omitidas](dotnet.json).\n",
+                self.shared,
+                self.failed,
+                self.inputs.assets,
+                evidence["matching_directories"],
+                evidence["literal_pairs"],
+                if evidence["cache_visible"] == true {
+                    "sí"
+                } else {
+                    "no"
+                },
+                self.inputs.unknown
             ),
         )?;
         report["quality"]["compatibility"] = json!({"semantic":false,"inventory":"dotnet.json"});
@@ -122,7 +136,10 @@ impl Inventory {
 }
 
 pub(crate) fn inspect(root: &Path) -> Inventory {
-    let mut inventory = Inventory::default();
+    let mut inventory = Inventory {
+        inputs: Inputs::local(),
+        ..Inventory::default()
+    };
     for entry in ignore::WalkBuilder::new(root).follow_links(false).build() {
         match entry {
             Ok(item) if item.file_type().is_some_and(|t| t.is_file()) => {

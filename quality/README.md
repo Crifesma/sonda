@@ -185,3 +185,16 @@ a different analysis. Each compatible solution request starts a fresh .NET
 worker and rechecks the inputs at publication. This does not enforce an OS
 memory cap. The older Python experiments remain comparison tools, not a
 runtime dependency of the standard CLI.
+
+### Offline .NET input checks
+
+For an unsupported workspace, open the local report's `DOTNET.md` and
+`dotnet.json`. The CLI counts nonempty default assets files by project
+and checks literal package/version directories under an absolute
+`NUGET_PACKAGES` or the default home cache when unset. Point it at a
+trusted local cache **before** scanning. No package download or build is
+performed. Matching is case-folded, not NuGet version normalization or
+resolution. Missing or inaccessible directories, alternate layouts,
+conditions and central versions can make counts incomplete. A match
+proves neither integrity nor compiler compatibility. The result remains
+native-only; strict semantic mode still rejects unsupported projects.
