@@ -175,3 +175,13 @@ are reanalyzed. EOF deletes that session directory, not reports or existing
 persistent caches. Forced process termination may leave temporary data.
 Use a trusted, private home. Existing scan and scan --incremental retain their
 respective uncached and persistent behavior. No automatic network access.
+
+### M3d.6b — memory-sensitive runs
+
+Add `--bounded` to native `scan` or `session` to limit the sandbox to two
+workers. With `scan --bounded --incremental` the packed cache persists in a
+separate catalog namespace. Without --incremental, scan retains no cache.
+The two-worker setting is not an OS memory limit. Use a short-lived session
+for ephemeral reuse; no cleanup of previous user data is performed.
+
+For a trusted .NET preview use [the bounded one-shot adapter](compat/csharp14/README.md#m3d6b--bounded-one-shot).

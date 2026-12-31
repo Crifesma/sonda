@@ -7,7 +7,7 @@ pub(crate) fn configure(
     cmd: &mut Command,
     home: &Path,
     root: &Path,
-    temporary: bool,
+    packed: bool,
 ) -> Result<Option<File>> {
     let base = home.join("incremental-v1");
     private_dir(&base)?;
@@ -25,9 +25,12 @@ pub(crate) fn configure(
         eprintln!("Caché ocupada; se ejecutará un análisis completo.");
         return Ok(None);
     }
-    let dir = namespace.join(catalog::fingerprint());
+    let mut dir = namespace.join(catalog::fingerprint());
+    if packed {
+        dir.set_extension("packed");
+    }
     private_dir(&dir)?;
-    if temporary {
+    if packed {
         cmd.env("SONDA_PRIVATE_SESSION", &dir);
     }
     cmd.arg(format!(
@@ -39,7 +42,7 @@ pub(crate) fn configure(
 }
 
 /// Only the coordinator stays resident. The engine remains isolated per request.
-pub(crate) fn session(home: &Path, root: &Path) -> Result<u8> {
+pub(crate) fn session(home: &Path, root: &Path, bounded: bool) -> Result<u8> {
     use std::io::Write;
     let root = root.canonicalize()?;
     ensure!(
@@ -63,6 +66,7 @@ pub(crate) fn session(home: &Path, root: &Path) -> Result<u8> {
             &[],
             crate::ScanOptions {
                 graph: false,
+                bounded,
                 cache: Some(scope.path()),
             },
             crate::Profile::Default,

@@ -302,3 +302,22 @@ It reads credentials via a private settings file outside the analyzed tree.
 WorkerReview.csproj is an analysis-only library, not the runtime build.
 Before accepting, verify Roslyn report import and indexed components for
 C#, Rust, Python and web; never upload only the C# subset to this key.
+
+### M3d.6b — bounded one-shot
+
+Rebuild Worker.cs and use the matching signed M3d.6 CLI and engine.
+Run `python3 -S roslyn/launch.py scan ROOT --bounded --incremental`.
+This explicit mode runs the semantic worker first, exits it, then launches
+native analysis with at most two isolated parsers. It rechecks inventory
+before publishing. Omit --incremental for the full reference. The command
+reuses native file facts only. It is not a persistent Roslyn session:
+fresh processes avoid retaining decoded JSON while compiling the next
+request. Never edit during a scan. An execution failure is not a clean gate.
+
+On graph requests with at least 4,000 source files, reference clones share
+syntax without pinning the provider's diagnostic caches. Conservative GC
+is local to the worker. The 96 MiB managed heap setting remains unchanged.
+Use the existing interactive mode for low-latency work when aggregate RSS
+is not constrained. The default parallel path is not covered by the 256
+MiB observation. The synthetic matrix uses short paths and small source
+files; do not extrapolate to arbitrary project sizes or platforms.

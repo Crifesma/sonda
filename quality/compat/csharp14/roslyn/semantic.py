@@ -97,6 +97,19 @@ def analyze(root, command):
         return result[0] or int(bool(reply["errors"]))
 
 
+def bounded_scan(root, incremental):
+    # End both Roslyn and the coordinator per request. Do not retain a
+    # decoded native JSON report alongside the next request's compiler.
+    with closing(GraphSession(worker_command())) as session:
+        before = inventory(root)
+        reply = session.inspect(root, before)
+    native = native_scan(root, incremental, bounded=True)
+    summary, directory = save(inventory(root), before, native, reply)
+    print(summary)
+    print(f"Informe: {directory / SUMMARY}", file=sys.stderr)
+    return native[0] or int(bool(reply["errors"]))
+
+
 def interactive(root, incremental):
     status = 0
     with closing(GraphSession(worker_command())) as session, ThreadPoolExecutor(max_workers=1) as pool:
@@ -133,6 +146,8 @@ def main():
     session = sub.add_parser("session")
     session.add_argument("root", type=Path)
     session.add_argument("--incremental", action="store_true", help="Usar caché privada del motor nativo")
+    scan.add_argument("--bounded", action="store_true", help="Separar Roslyn y el motor nativo")
+    scan.add_argument("--incremental", action="store_true", help="Reutilizar caché nativa con --bounded")
     graph = sub.add_parser("graph")
     graph.add_argument("query", choices=QUERIES)
     graph.add_argument("symbol")
@@ -145,6 +160,10 @@ def main():
         return render(args)
     if args.action == "session":
         return interactive(args.root.resolve(strict=True), args.incremental)
+    if args.bounded:
+        return bounded_scan(args.root.resolve(strict=True), args.incremental)
+    if args.incremental:
+        parser.error("--incremental requiere --bounded en scan")
     return analyze(args.root.resolve(strict=True), worker_command())
 
 

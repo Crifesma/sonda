@@ -172,3 +172,35 @@ inventory, issues, warnings, hotspots and gate. Expected incomplete exit 3
 First requests (one sample each) 410 → 752, 564 → 603 and 782 → 824 ms:
 cold guard not met. Keep opt-in. M3d.5 Roslyn failed at 10k under the 96 MiB
 managed heap; native results alone are not semantic acceptance.
+
+### HU-SONDA-004 / M3d.6b — bounded native and .NET preview
+
+Two isolated native workers instead of five. Repeat scale.py with --bounded
+on the session command only. Thirty pairs matched. Median full → bounded
+session ms, three edits per cell:
+
+| Files | 1% | 5% | 20% |
+|---|---|---|---|
+|1,000|405 → 343|405 → 343|427 → 353|
+|5,000|557 → 408|544 → 425|552 → 472|
+|10,000|709 → 494|735 → 526|734 → 618|
+
+Cold session vs full still regressed: 745 vs 407, 742 vs 566, 1126 vs
+712 ms respectively. This is an opt-in repeated-edit optimization.
+
+[Bounded integrated one-shot](compat/csharp14/README.md#m3d6b--bounded-one-shot):
+12 matched pairs including empty native cache. Wall ms (bounded full →
+bounded native reuse; both run complete Roslyn), one sample per condition.
+Peak sampled aggregate RSS across these requests, not just the .NET worker:
+
+| Files | 1% | 5% | 20% | Peak MiB |
+|---|---|---|---|---|
+|1,000|860 → 794|888 → 852|863 → 825|193.7|
+|5,000|1712 → 1466|1761 → 1494|1747 → 1631|233.9|
+|10,000|2938 → 2401|2974 → 2477|2994 → 2689|252.6|
+
+All 10k runs completed here; 3.4 MiB sampled headroom is narrow. Summed RSS
+may double-count shared pages or miss brief peaks. Serial isolation trades
+parallel speed for memory. Unbounded parallel remains outside the target.
+Do not enable by default. Next: cold sandbox startup, more representative
+source sizes and longer sustained measurements before rollout.

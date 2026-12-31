@@ -85,9 +85,16 @@ enum Action {
         /// Reutiliza resultados por archivo en una caché privada local
         #[arg(long)]
         incremental: bool,
+        /// Limita a dos procesos de análisis aislados
+        #[arg(long)]
+        bounded: bool,
     },
     /// Repite análisis con caché temporal hasta recibir EOF
-    Session { root: PathBuf },
+    Session {
+        root: PathBuf,
+        #[arg(long)]
+        bounded: bool,
+    },
     /// Consulta el índice histórico sin cargar el proyecto
     Graph {
         #[arg(long)]
@@ -188,6 +195,7 @@ fn provision(home: &Path, names: &[String], base: &str) -> Result<Option<Provisi
 
 struct ScanOptions<'a> {
     graph: bool,
+    bounded: bool,
     cache: Option<&'a Path>,
 }
 
@@ -232,7 +240,9 @@ fn scan(
     let config = run.path().join("policy.toml");
     fs::write(&config, &policy)?;
     // Leave at least half the cores available on the local preview host.
-    let jobs = if cfg!(feature = "local-m3")
+    let jobs = if options.bounded {
+        "2"
+    } else if cfg!(feature = "local-m3")
         && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
     {
         "5"
@@ -264,7 +274,7 @@ fn scan(
     // Walk metadata while the isolated engine scans; keep file contents
     // restricted to the hash-verified inventory returned by that engine.
     let cache_lock = if let Some(base) = options.cache {
-        incremental::configure(&mut cmd, base, &root, base != home)?
+        incremental::configure(&mut cmd, base, &root, base != home || options.bounded)?
     } else {
         None
     };
@@ -347,12 +357,13 @@ fn execute() -> Result<u8> {
             packs::run(&home, action)?;
             Ok(0)
         }
-        Action::Session { root } => incremental::session(&home, &root),
+        Action::Session { root, bounded } => incremental::session(&home, &root, bounded),
         Action::Scan {
             root,
             coverage,
             graph,
             incremental,
+            bounded,
             profile,
             rules,
             pack,
@@ -362,6 +373,7 @@ fn execute() -> Result<u8> {
             &coverage,
             ScanOptions {
                 graph,
+                bounded,
                 cache: incremental.then_some(home.as_path()),
             },
             profile,

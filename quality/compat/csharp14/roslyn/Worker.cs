@@ -14,7 +14,7 @@ internal static class Worker
 {
     private sealed record Project(string Name, string[] Files, string[] References, bool Framework,
         string[] Hashes = null);
-    private sealed record Options(MetadataReference[] Runtime, MetadataReference Injection, bool Graph);
+    private sealed record Options(MetadataReference[] Runtime, MetadataReference Injection, bool Graph, bool Compact = false);
     private sealed record State(Project Input, Dictionary<string, SyntaxTree> Trees,
         HashSet<MetadataReference> Assemblies, List<Finding> Findings, SemanticGraph Graph);
     private sealed record Finding(string Project, string Id, string File, int Line, int Column,
@@ -43,13 +43,16 @@ internal static class Worker
             Project[] projects = injection is null
                 ? [new Project("Corpus", Directory.GetFiles(input, "*.cs").Order(StringComparer.Ordinal).ToArray(), [], false)]
                 : JsonSerializer.Deserialize<Project[]>(input);
+            // Clone only the reference compilation on large requests. Share the
+            // syntax trees but do not pin the provider's diagnostic binding caches.
+            var request = options with { Compact = graph && projects.Sum(p => p.Files.Length) >= 4000 };
             var rebuilt = new HashSet<string>(StringComparer.Ordinal);
             int parsed = 0;
             var current = new Dictionary<string, State>(StringComparer.Ordinal);
             foreach (var project in projects)
             {
                 cache.TryGetValue(project.Name, out var previous);
-                current.Add(project.Name, Resolve(project, previous, current, options, rebuilt, ref parsed));
+                current.Add(project.Name, Resolve(project, previous, current, request, rebuilt, ref parsed));
             }
             cache = current;
             var diagnostics = current.Values.SelectMany(state => state.Findings).ToArray();
@@ -74,7 +77,7 @@ internal static class Worker
         Options options, HashSet<string> rebuilt,
         ref int parsed)
     {
-        var (runtime, injection, graph) = options;
+        var (runtime, injection, graph, compact) = options;
         if (!graph || project.Hashes == null || previous?.Input.Hashes == null)
         {
             previous = null;
@@ -99,7 +102,7 @@ internal static class Worker
         var compilation = CSharpCompilation.Create(project.Name, trees.Values, references, Library);
         var edges = graph ? new SemanticGraph() : null;
         edges?.Collect(compilation, project.Files[0], project.References);
-        references.Add(compilation.ToMetadataReference());
+        references.Add((compact ? compilation.Clone() : compilation).ToMetadataReference());
         var findings = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error
                 || (graph && d.Severity == DiagnosticSeverity.Warning))
             .Select(d => Describe(project.Name, d)).ToList();
