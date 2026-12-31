@@ -72,6 +72,26 @@ fn extension(path: &str) -> String {
 type Check = fn(&str, &str, &mut Vec<Finding>) -> symbols::Facts;
 
 impl Review {
+    fn resolve_types(&mut self, root: &Path, report: &Value) -> Result<()> {
+        if !self.facts.is_empty() {
+            if loose_root(root) {
+                for (path, facts) in &mut self.facts {
+                    if !facts.pending.is_empty() && no_nested_config(root, path) {
+                        facts.apply_loose(path, &mut self.findings);
+                    }
+                }
+            }
+            let inventory: Vec<_> = report["files"]
+                .as_array()
+                .context("Inventario web ausente")?
+                .iter()
+                .filter_map(|file| file["path"].as_str().map(String::from))
+                .collect();
+            symbols::resolve(&self.facts, &inventory, &mut self.findings);
+        }
+        Ok(())
+    }
+
     fn native(
         &mut self,
         root: &Path,
@@ -238,22 +258,7 @@ pub(super) fn publish(
     if let Some(cache) = review.cache.take() {
         let _ = cache.finish();
     }
-    if !review.facts.is_empty() {
-        if loose_root(root) {
-            for (path, facts) in &mut review.facts {
-                if !facts.pending.is_empty() && no_nested_config(root, path) {
-                    facts.apply_loose(path, &mut review.findings);
-                }
-            }
-        }
-        let inventory: Vec<_> = report["files"]
-            .as_array()
-            .context("Inventario web ausente")?
-            .iter()
-            .filter_map(|file| file["path"].as_str().map(String::from))
-            .collect();
-        symbols::resolve(&review.facts, &inventory, &mut review.findings);
-    }
+    review.resolve_types(root, report)?;
     review.files.sort();
     review.findings.sort();
     writeln!(
