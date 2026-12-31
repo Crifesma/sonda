@@ -80,7 +80,7 @@ Use `quality scan . --rules declarative` for the installed table or `quality sca
 
 ### Comparing the protocol implementations
 
-From this workspace in the full checkout, run `QUALITY_BENCH_RULES=1 cargo test --locked --release compare_web_rules -- --nocapture`. The check compares exact hits per JS/TS source in ../web/src before timing 40 alternating pairs. It measures just detection in memory (including syntax parsing), not install, disk, engine scans or report writes. Use the median ratio to check the 5% detector budget. Separately time release scans with identical input, coverage and warm-ups; compare the declarative median against the pre-change binary with a 3% end-to-end budget. Do not treat small variations as guaranteed speedups.
+From this workspace in the full checkout, run `QUALITY_BENCH_RULES=1 cargo test --locked --release compare_web_rules -- --nocapture`. The check compares exact hits per JS/TS source in ../web/src before timing 40 rotating rounds (native, baseline declarative, expanded declarative). It measures just detection in memory (including syntax parsing), not install, disk, engine scans or report writes. Use the median ratio at unchanged rule scope to check the 5% detector budget; measure the expanded policy separately, since it checks additional nodes. Separately time release scans with identical input, coverage and warm-ups; compare the declarative median against the pre-change binary with a 3% end-to-end budget. Do not treat small variations as guaranteed speedups.
 
 ### Reusable web operators — HU-SONDA-009
 

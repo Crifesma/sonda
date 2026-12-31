@@ -73,10 +73,25 @@ impl Pattern {
     }
 }
 
+// A name immediately followed by a quote is not a bare callee.
+// Keep whitespace, comments, optional chaining, TS type arguments and Unicode.
+fn candidate(rule: &Pattern, source: &[u8]) -> bool {
+    let target = rule.target.as_bytes();
+    let calls = matches!(
+        rule.operator,
+        Operator::FunctionCall | Operator::MethodCall | Operator::DataFlow
+    );
+    if !calls {
+        return memchr::memmem::find(source, target).is_some();
+    }
+    memchr::memmem::find_iter(source, target)
+        .any(|start| !matches!(source.get(start + target.len()), Some(b'"' | b'\'')))
+}
+
 pub fn select<'a>(patterns: &'a [Pattern], source: &str) -> Vec<&'a Pattern> {
     patterns
         .iter()
-        .filter(|rule| memchr::memmem::find(source.as_bytes(), rule.target.as_bytes()).is_some())
+        .filter(|rule| candidate(rule, source.as_bytes()))
         .collect()
 }
 
@@ -212,6 +227,29 @@ const pkg=import("legacy-sdk"); const tpl=`legacy-mode${other}`;"#;
         hotspots::scan(&root, &mut report, &load(&changed)?)?;
         assert!(report["hotspots"][0]["id"].is_string());
         assert_ne!(id, report["hotspots"][0]["id"]);
+        Ok(())
+    }
+    #[test]
+    fn prefilter_does_not_confuse_labels_with_calls() -> Result<()> {
+        let scanner = load(PACK)?;
+        let Engine::Declarative(table) = &scanner else {
+            unreachable!()
+        };
+        assert!(
+            select(
+                &table.patterns,
+                r#"<div role="alert" />; const x = 'alert'"#
+            )
+            .is_empty()
+        );
+        for code in [
+            "alert /* x */ (1)",
+            "alert<string>('ok')",
+            "alert?.('ok')",
+            "let x = 'alert'; alert('ok')",
+        ] {
+            assert_eq!(scanner.detect("a.ts", code)?.len(), 1, "{code}");
+        }
         Ok(())
     }
 }

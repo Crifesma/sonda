@@ -39,32 +39,47 @@ fn compare_web_rules() -> Result<()> {
         },
     )?;
     let declarative = Engine::load(Mode::Declarative, dir.path())?;
+    crate::rules::run(
+        dir.path(),
+        crate::rules::Action::Install {
+            file: "rules/web-expanded.yaml".into(),
+        },
+    )?;
+    let expanded = Engine::load(Mode::Declarative, dir.path())?;
     let native = Engine::Native;
+    let mut extras = 0;
     let files = corpus()?;
     assert!(!files.is_empty());
     let mut count = 0;
     for (name, text) in &files {
         let expected = native.detect(name, text)?;
         assert_eq!(declarative.detect(name, text)?, expected, "{name}");
+        let all = expanded.detect(name, text)?;
+        let baseline = all
+            .iter()
+            .filter(|h| h.pattern.is_none())
+            .collect::<Vec<_>>();
+        assert!(baseline.into_iter().eq(&expected), "{name}");
+        extras += all.len() - expected.len();
         count += expected.len();
     }
-    println!("files={} hits={count}", files.len());
+    println!("files={} hits={count} extra={extras}", files.len());
     let rounds = if std::env::var_os("QUALITY_BENCH_RULES").is_some() {
         40
     } else {
         2
     };
-    let engines = [native, declarative];
-    let mut samples = [Vec::new(), Vec::new()];
+    let engines = [native, declarative, expanded];
+    let mut samples = [Vec::new(), Vec::new(), Vec::new()];
     for i in 0..rounds {
-        for k in [i % 2, 1 - i % 2] {
+        for k in [i % 3, (i + 1) % 3, (i + 2) % 3] {
             samples[k].push(elapsed(&engines[k], &files)?);
         }
     }
-    for (engine, mut times) in engines.iter().zip(samples) {
+    for (name, mut times) in ["native", "declarative", "expanded"].iter().zip(samples) {
         times.sort_unstable();
         let median = (times[rounds / 2 - 1] + times[rounds / 2]) / 2;
-        println!("{} n={rounds} median_ns={median}", engine.label());
+        println!("{name} n={rounds} median_ns={median}");
     }
     Ok(())
 }
