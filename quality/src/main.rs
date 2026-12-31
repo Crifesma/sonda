@@ -16,6 +16,7 @@ mod relations;
 mod review;
 mod rules;
 mod semantic_report;
+mod snapshot;
 mod solution;
 mod supervisor;
 mod syntax;
@@ -238,16 +239,8 @@ fn scope_report(
     semantic: bool,
     partial_solution: bool,
 ) -> (Vec<String>, Option<compatibility::Inventory>) {
-    let mut gaps = limitations(root, semantic);
-    let compatibility = if partial_solution {
-        gaps.push(
-            "Solución no compatible con Roslyn: solo análisis nativo. Consulta DOTNET.md."
-                .to_owned(),
-        );
-        Some(compatibility::inspect(root))
-    } else {
-        None
-    };
+    let gaps = limitations(root, semantic || partial_solution);
+    let compatibility = partial_solution.then(|| compatibility::inspect(root));
     (gaps, compatibility)
 }
 
@@ -339,7 +332,7 @@ fn scan(
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    let (gaps, compatibility) = scope_report(&root, semantic.is_some(), partial_solution);
+    let (mut gaps, compatibility) = scope_report(&root, semantic.is_some(), partial_solution);
     let status = child.wait()?;
     drop(cache_lock);
     ensure!(
@@ -347,6 +340,12 @@ fn scan(
         "No se pudo completar la ejecución aislada del motor ({})",
         status
     );
+    let snapshot = if partial_solution {
+        snapshot::run(home, &root, run.path())
+            .context("No se pudo validar la instantánea semántica local")?
+    } else {
+        None
+    };
     let mut report: Value = serde_json::from_slice(&fs::read(&json)?)?;
     ensure!(
         report["tool"] == "sonda" && report["version"] == "0.4.1" && report["report_version"] == 1,
@@ -361,6 +360,16 @@ fn scan(
         .to_string_lossy()
         .into_owned();
     review::register(home, &id, &mut report)?;
+    if partial_solution {
+        gaps.push(
+            if snapshot.is_some() {
+                "Roslyn parcial: entradas reconstruidas sin equivalencia de compilación verificada."
+            } else {
+                "Solución no compatible con Roslyn: solo análisis nativo. Consulta DOTNET.md."
+            }
+            .to_owned(),
+        );
+    }
     let exit = contract::finish(&mut report, &id, &policy, gaps)?;
     report["quality"]["packs"] = serde_json::json!({"engine":catalog::ENGINE,"catalog":catalog::fingerprint(),"revision":1,"policies":selected});
     let (exit, detail) = match semantic {
@@ -369,7 +378,10 @@ fn scan(
     };
     let mut md = markdown::render(&report)?;
     if let Some(info) = compatibility {
-        info.publish(run.path(), &mut report, &mut md)?;
+        info.publish(run.path(), &mut report, &mut md, snapshot.is_some())?;
+        if let Some(summary) = snapshot {
+            summary.publish(&mut report, &mut md);
+        }
     }
     md.push_str(&hotspots::render(&report)?);
     md.push_str(&format!(

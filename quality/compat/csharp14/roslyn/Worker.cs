@@ -26,6 +26,11 @@ internal static class Worker
 
     public static void Main(string[] args)
     {
+        if (args is ["--snapshot"])
+        {
+            Snapshot.Run();
+            return;
+        }
         bool graph = args.Length == 3 && args[2] == "--graph";
         if (!graph && args.Length is not (1 or 2))
         {

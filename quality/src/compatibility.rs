@@ -76,7 +76,13 @@ impl Inventory {
         Ok(())
     }
 
-    pub(crate) fn publish(self, dir: &Path, report: &mut Value, md: &mut String) -> Result<()> {
+    pub(crate) fn publish(
+        self,
+        dir: &Path,
+        report: &mut Value,
+        md: &mut String,
+        snapshot: bool,
+    ) -> Result<()> {
         let files = report["files"].as_array().context("Falta inventario")?;
         let scanned = files
             .iter()
@@ -107,13 +113,24 @@ impl Inventory {
             self.sources.len()
         );
         let evidence = self.inputs.summary();
+        let (mode, note) = if snapshot {
+            (
+                "entradas reconstruidas",
+                "Roslyn parcial. Consulta los diagnósticos y el grafo en SUMMARY.md.",
+            )
+        } else {
+            (
+                "solo análisis nativo",
+                "Sin diagnósticos de Roslyn ni grafo semántico.",
+            )
+        };
         let data = json!({"schema":1,"inputs":evidence,"semantic":false,"projects":self.projects,"declared":self.declared,"outside":outside,
             "shared_files":self.shared,"unreadable":self.failed,"csharp_files":self.sources.len(),"omitted":missing});
         fs::write(dir.join("dotnet.json"), serde_json::to_vec(&data)?)?;
         fs::write(
             dir.join("DOTNET.md"),
             format!(
-                "# Compatibilidad .NET · incompleto\n\n{summary}\n\nArchivos props/targets: {}. Entradas no interpretadas: {}.\n\nProyectos con obj/project.assets.json no vacío: {}. Directorios coincidentes en caché: {}/{} pares literales distintos. Caché visible: {}. Referencias sin clasificar: {}. La presencia no acredita restauración ni compatibilidad. Para verificar la compilación se necesitan las referencias resueltas y las fuentes generadas de esta revisión.\n\nSolo se inspeccionaron declaraciones visibles. No se ejecutó MSBuild ni se resolvieron paquetes, condiciones o referencias de SDK. Sin diagnósticos de Roslyn ni grafo semántico. [Inventario por proyecto y rutas omitidas](dotnet.json).\n",
+                "# Compatibilidad .NET · incompleto\n\n{summary}\n\nArchivos props/targets: {}. Entradas no interpretadas: {}.\n\nProyectos con obj/project.assets.json no vacío: {}. Directorios coincidentes en caché: {}/{} pares literales distintos. Caché visible: {}. Referencias sin clasificar: {}. La presencia no acredita restauración ni compatibilidad. Para verificar la compilación se necesitan las referencias resueltas y las fuentes generadas de esta revisión.\n\nSolo se inspeccionaron declaraciones visibles. No se ejecutó MSBuild ni se resolvieron paquetes, condiciones o referencias de SDK. {note} [Inventario por proyecto y rutas omitidas](dotnet.json).\n",
                 self.shared,
                 self.failed,
                 self.inputs.assets,
@@ -129,7 +146,7 @@ impl Inventory {
         )?;
         report["quality"]["compatibility"] = json!({"semantic":false,"inventory":"dotnet.json"});
         md.push_str(&format!(
-            "\n## .NET · solo análisis nativo\n\n{summary} [Limitaciones](DOTNET.md).\n"
+            "\n## .NET · {mode}\n\n{summary} [Limitaciones](DOTNET.md).\n"
         ));
         Ok(())
     }
@@ -174,7 +191,7 @@ mod tests {
         fs::write(root.join("Other.cs"), "class Other {}")?;
         let mut report = json!({"files":[],"quality":{}});
         let mut md = String::new();
-        inspect(root).publish(root, &mut report, &mut md)?;
+        inspect(root).publish(root, &mut report, &mut md, false)?;
         let data: Value = serde_json::from_slice(&fs::read(root.join("dotnet.json"))?)?;
         assert_eq!(data["shared_files"], 1);
         assert_eq!(data["projects"]["App.csproj"]["entity_framework"], true);

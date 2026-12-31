@@ -26,7 +26,7 @@ struct Runtime {
     sha256: String,
 }
 
-fn command(home: &Path) -> Result<Command> {
+fn runtime(home: &Path) -> Result<Runtime> {
     let pack = home.join("roslyn");
     let bytes = fs::read(pack.join("runtime.json"))
         .context("Falta el paquete local de Roslyn. No se descargará automáticamente")?;
@@ -52,6 +52,44 @@ fn command(home: &Path) -> Result<Command> {
             "Referencia de Roslyn fuera del SDK configurado"
         );
     }
+    Ok(runtime)
+}
+
+pub(crate) fn snapshot_key(home: &Path, digest: &str) -> Result<String> {
+    let runtime = runtime(home)?;
+    let sdk = runtime.sdk.join("Roslyn/bincore");
+    let mut identity = format!("snapshot-v1:{}:{}", runtime.sha256, digest);
+    for path in [
+        runtime.dotnet,
+        sdk.join("Microsoft.CodeAnalysis.dll"),
+        sdk.join("Microsoft.CodeAnalysis.CSharp.dll"),
+        sdk.join("csc.runtimeconfig.json"),
+    ] {
+        identity.push_str(&crate::snapshot::hash(&path.canonicalize()?)?);
+    }
+    Ok(graph::hex_digest(identity.as_bytes()))
+}
+
+pub(crate) fn snapshot_command(home: &Path) -> Result<Command> {
+    let runtime = runtime(home)?;
+    let mut cmd = Command::new(runtime.dotnet);
+    cmd.current_dir(home.join("roslyn"))
+        .env_clear()
+        .env("DOTNET_PROCESSOR_COUNT", "1")
+        .env("DOTNET_GCConserveMemory", "8")
+        .env("DOTNET_GCHeapHardLimit", "6800000")
+        .env("DOTNET_EnableDiagnostics", "0")
+        .args(["exec", "--runtimeconfig"])
+        .arg(runtime.sdk.join("Roslyn/bincore/csc.runtimeconfig.json"))
+        .args(["Worker.dll", "--snapshot"]);
+    Ok(cmd)
+}
+
+fn command(home: &Path) -> Result<Command> {
+    let runtime = runtime(home)?;
+    let pack = home.join("roslyn");
+    let worker = pack.join("Worker.dll");
+    let libraries = runtime.sdk.join("Roslyn/bincore");
     let mut cmd = Command::new(runtime.dotnet);
     cmd.current_dir(&pack)
         .env_clear()

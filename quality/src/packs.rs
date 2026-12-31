@@ -48,6 +48,11 @@ fn verify(path: &Path, a: &Asset) -> Result<()> {
         meta.is_file() && meta.len() == a.bytes,
         "Tamaño o tipo inválido"
     );
+    ensure!(file_digest(path)? == a.digest, "SHA-256 inválido");
+    Ok(())
+}
+
+pub(crate) fn file_digest(path: &Path) -> Result<String> {
     let mut file = fs::File::open(path)?;
     let mut hash = digest::Context::new(&digest::SHA256);
     let mut buffer = [0; 64 * 1024];
@@ -58,11 +63,7 @@ fn verify(path: &Path, a: &Asset) -> Result<()> {
         }
         hash.update(&buffer[..count]);
     }
-    ensure!(
-        crate::graph::hex_bytes(hash.finish().as_ref()) == a.digest,
-        "SHA-256 inválido"
-    );
-    Ok(())
+    Ok(crate::graph::hex_bytes(hash.finish().as_ref()))
 }
 
 fn directory(home: &Path) -> Result<PathBuf> {

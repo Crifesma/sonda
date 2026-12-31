@@ -1,0 +1,386 @@
+//! Trusted, local compiler inputs. Never discover commands in the repository.
+//! This is additional evidence, not an evaluated build or a passing semantic gate.
+use crate::{graph::hex_digest, private_dir, supervisor};
+use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use std::{
+    collections::BTreeMap,
+    fs::{self, File},
+    io::{BufRead, BufReader, BufWriter, Write},
+    path::{Path, PathBuf},
+    process::Stdio,
+    time::{Duration, Instant},
+};
+
+const DIAGNOSTICS: &str = "snapshot-diagnostics.ndjson";
+const GRAPH: &str = "snapshot-graph.ndjson";
+const MAX_BYTES: u64 = 64 * 1024 * 1024;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Manifest {
+    root: PathBuf,
+    files: BTreeMap<PathBuf, String>,
+    projects: Vec<Project>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "PascalCase", deny_unknown_fields)]
+struct Project {
+    name: String,
+    folder: PathBuf,
+    language: String,
+    exe: bool,
+    nullable: bool,
+    defines: Vec<String>,
+    no_warn: Vec<String>,
+    references: Vec<PathBuf>,
+    sources: Vec<PathBuf>,
+}
+
+pub(crate) fn hash(path: &Path) -> Result<String> {
+    ensure!(path.symlink_metadata()?.is_file(), "Entrada no regular");
+    crate::packs::file_digest(path)
+}
+
+fn inventory(root: &Path, files: &BTreeMap<PathBuf, String>) -> Result<()> {
+    for e in ignore::WalkBuilder::new(root)
+        .standard_filters(false)
+        .follow_links(false)
+        .build()
+    {
+        let entry = e?;
+        let path = entry.path();
+        ensure!(!path.is_symlink(), "Enlace no admitido");
+        let ext = path
+            .extension()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if matches!(
+            ext.as_str(),
+            "cs" | "csproj" | "props" | "targets" | "sln" | "slnx"
+        ) {
+            ensure!(files.contains_key(path), "Inventario modificado");
+        }
+    }
+    Ok(())
+}
+
+impl Manifest {
+    fn verify(&self, root: &Path) -> Result<()> {
+        ensure!(
+            self.root == root && !self.projects.is_empty(),
+            "Raíz no válida"
+        );
+        inventory(root, &self.files)?;
+        for p in &self.projects {
+            ensure!(
+                p.folder.starts_with(root)
+                    && !p.sources.is_empty()
+                    && !p.references.is_empty()
+                    && matches!(p.language.as_str(), "12" | "14"),
+                "Proyecto incompleto"
+            );
+            for f in p.references.iter().chain(&p.sources) {
+                ensure!(self.files.contains_key(f), "Falta huella de entrada");
+            }
+        }
+        for (file, expected) in &self.files {
+            ensure!(
+                file.is_absolute() && hash(file)? == *expected,
+                "Entrada modificada"
+            );
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
+pub(crate) struct Summary {
+    projects: usize,
+    trees: usize,
+    errors: usize,
+    warnings: usize,
+    edges: usize,
+    cached: bool,
+}
+
+struct Streams {
+    diagnostics: BufWriter<File>,
+    graph: BufWriter<File>,
+    summary: Summary,
+}
+
+impl Streams {
+    fn row(&mut self, row: &Value, project: usize, name: &str) -> Result<()> {
+        for item in row["diagnostics"]
+            .as_array()
+            .context("Faltan diagnósticos")?
+        {
+            match item["Severity"].as_str() {
+                Some("Error") => self.summary.errors += 1,
+                Some("Warning") => self.summary.warnings += 1,
+                _ => anyhow::bail!("Severidad no válida"),
+            }
+            write_item(&mut self.diagnostics, item, project, name)?;
+        }
+        for item in row["edges"].as_array().context("Falta grafo")? {
+            write_item(&mut self.graph, item, project, name)?;
+            self.summary.edges += 1;
+        }
+        self.summary.trees += 1;
+        Ok(())
+    }
+
+    fn collect(
+        &mut self,
+        path: &Path,
+        root: &Path,
+        id: usize,
+        sources: &[PathBuf],
+        start: usize,
+    ) -> Result<()> {
+        ensure!(path.metadata()?.len() <= MAX_BYTES, "Salida excesiva");
+        let mut lines = BufReader::new(File::open(path)?).lines();
+        for (offset, source) in sources.iter().enumerate() {
+            let row: Value = serde_json::from_str(&lines.next().context("Lote incompleto")??)?;
+            ensure!(
+                row["i"].as_u64() == Some((start + offset) as u64),
+                "Orden incorrecto"
+            );
+            let name = source.strip_prefix(root).map_or_else(
+                |_| {
+                    format!(
+                        "generated/{}",
+                        source.file_name().unwrap_or_default().to_string_lossy()
+                    )
+                },
+                |p| p.to_string_lossy().replace('\\', "/"),
+            );
+            self.row(&row, id, &name)?;
+        }
+        ensure!(lines.next().is_none(), "Lote duplicado");
+        Ok(())
+    }
+}
+
+fn write_item(out: &mut impl Write, item: &Value, id: usize, file: &str) -> Result<()> {
+    let mut value = item.as_object().context("Fila no válida")?.clone();
+    value.insert("project".into(), json!(id));
+    value.insert("file".into(), json!(file));
+    serde_json::to_writer(&mut *out, &value)?;
+    writeln!(out)?;
+    Ok(())
+}
+
+fn batch(home: &Path, dir: &Path, p: &Project, start: usize, end: usize) -> Result<PathBuf> {
+    let input = dir.join("request");
+    let output = dir.join("reply");
+    #[derive(Serialize)]
+    #[serde(rename_all = "PascalCase")]
+    struct Request<'a> {
+        #[serde(flatten)]
+        project: &'a Project,
+        start: usize,
+        end: usize,
+    }
+    let mut file = BufWriter::new(File::create(&input)?);
+    serde_json::to_writer(
+        &mut file,
+        &Request {
+            project: p,
+            start,
+            end,
+        },
+    )?;
+    file.flush()?;
+    drop(file);
+    let mut child = supervisor::snapshot_command(home)?
+        .stdin(File::open(&input)?)
+        .stdout(File::create(&output)?)
+        .stderr(Stdio::null())
+        .spawn()?;
+    let clock = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            ensure!(status.success(), "Error del motor de lotes");
+            return Ok(output);
+        }
+        if clock.elapsed() > Duration::from_secs(60)
+            || output.metadata().map_or(true, |m| m.len() > MAX_BYTES)
+        {
+            let _ = child.kill();
+            let _ = child.wait();
+            anyhow::bail!("Lote fuera de límites");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn evaluate(home: &Path, dir: &Path, m: &Manifest) -> Result<Summary> {
+    let mut out = Streams {
+        diagnostics: BufWriter::new(File::create(dir.join(DIAGNOSTICS))?),
+        graph: BufWriter::new(File::create(dir.join(GRAPH))?),
+        summary: Summary::default(),
+    };
+    for (id, p) in m.projects.iter().enumerate() {
+        let width = if p.sources.len() > 200 { 152 } else { 200 };
+        for (part, chunk) in p.sources.chunks(width).enumerate() {
+            let start = part * width;
+            let reply = batch(home, dir, p, start, start + chunk.len())?;
+            out.collect(&reply, &m.root, id, chunk, start)?;
+        }
+        out.summary.projects += 1;
+    }
+    out.diagnostics.flush()?;
+    out.graph.flush()?;
+    fs::remove_file(dir.join("request"))?;
+    fs::remove_file(dir.join("reply"))?;
+    Ok(out.summary)
+}
+
+fn results(dir: &Path) -> Result<[String; 2]> {
+    Ok([hash(&dir.join(DIAGNOSTICS))?, hash(&dir.join(GRAPH))?])
+}
+
+fn cached(dir: &Path) -> Result<(Summary, [String; 2])> {
+    ensure!(!dir.is_symlink(), "Caché no válida");
+    let (mut summary, expected): (Summary, [String; 2]) =
+        serde_json::from_slice(&fs::read(dir.join("complete"))?)?;
+    ensure!(results(dir)? == expected, "Caché modificada");
+    summary.cached = true;
+    Ok((summary, expected))
+}
+
+fn load(home: &Path, root: &Path, run: &Path, path: &Path) -> Result<Summary> {
+    ensure!(
+        path.symlink_metadata()?.is_file() && path.metadata()?.len() <= MAX_BYTES,
+        "Manifiesto no válido"
+    );
+    let bytes = fs::read(path)?;
+    let manifest: Manifest = serde_json::from_slice(&bytes)?;
+    let key = supervisor::snapshot_key(home, &hex_digest(&bytes))?;
+    drop(bytes);
+    manifest.verify(root)?;
+    let cache = home.join("snapshot-cache");
+    private_dir(&cache)?;
+    let dir = cache.join(&key);
+    let (summary, expected) = if dir.try_exists()? {
+        cached(&dir)?
+    } else {
+        let temp = tempfile::tempdir_in(&cache)?;
+        let data = evaluate(home, temp.path(), &manifest)?;
+        manifest.verify(root)?;
+        ensure!(
+            supervisor::snapshot_key(home, &hash(path)?)? == key,
+            "Cambio durante el análisis"
+        );
+        let hashes = results(temp.path())?;
+        fs::write(
+            temp.path().join("complete"),
+            serde_json::to_vec(&(&data, &hashes))?,
+        )?;
+        fs::rename(temp.path(), &dir)?;
+        (data, hashes)
+    };
+    for name in [DIAGNOSTICS, GRAPH] {
+        fs::copy(dir.join(name), run.join(name))?;
+    }
+    ensure!(results(run)? == expected, "Informe incompleto");
+    Ok(summary)
+}
+
+pub(crate) fn run(home: &Path, root: &Path, dir: &Path) -> Result<Option<Summary>> {
+    let key = hex_digest(root.to_str().context("Raíz no válida")?.as_bytes());
+    let catalog = home.join("snapshots");
+    let path = catalog.join(format!("{key}.json"));
+    if !path.try_exists()? {
+        return Ok(None);
+    }
+    ensure!(!catalog.is_symlink(), "Catálogo no válido");
+    load(home, root, dir, &path).map(Some)
+}
+
+impl Summary {
+    pub(crate) fn publish(&self, report: &mut Value, md: &mut String) {
+        report["quality"]["snapshot"] =
+            json!({"complete":false,"counts":self,"diagnostics":DIAGNOSTICS,"graph":GRAPH});
+        md.push_str(&format!("\n## Roslyn · entradas reconstruidas (parcial)\n\n{} proyectos · {} árboles · {} errores · {} advertencias · {} relaciones. {}\n\n[Diagnósticos]({DIAGNOSTICS}) · [Grafo]({GRAPH}). No sustituye la compilación real ni valida todas las relaciones entre proyectos.\n",self.projects,self.trees,self.errors,self.warnings,self.edges,if self.cached{"Caché verificada."}else{"Análisis por lotes."}));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DIAGNOSTICS, GRAPH, Streams, Summary, cached, hash, inventory, results};
+    use anyhow::Result;
+    use serde_json::json;
+    use std::{
+        collections::BTreeMap,
+        fs::{self, File},
+        io::{BufWriter, Write},
+    };
+
+    #[test]
+    fn rejects_added_inputs_and_detects_changed_content() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let file = root.join("Input.cs");
+        fs::write(&file, "class A {}")?;
+        let files = BTreeMap::from([(file.clone(), hash(&file)?)]);
+        inventory(root, &files)?;
+        fs::write(&file, "class B {}")?;
+        assert_ne!(hash(&file)?, files[&file]);
+        fs::write(root.join("Other.CS"), "")?;
+        assert!(inventory(root, &files).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_duplicate_or_reordered_batches_are_invalid() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let reply = dir.join("rows");
+        let files = [dir.join("one.cs")];
+        let mut out = Streams {
+            diagnostics: BufWriter::new(File::create(dir.join(DIAGNOSTICS))?),
+            graph: BufWriter::new(File::create(dir.join(GRAPH))?),
+            summary: Summary::default(),
+        };
+        fs::write(&reply, "")?;
+        assert!(out.collect(&reply, dir, 1, &files, 0).is_err());
+        let first = json!({"i":1,"edges":[],"diagnostics":[]});
+        fs::write(&reply, first.to_string())?;
+        assert!(out.collect(&reply, dir, 1, &files, 0).is_err());
+        fs::write(&reply, format!("{first}\n{first}"))?;
+        assert!(out.collect(&reply, dir, 1, &files, 1).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn counts_errors_and_warnings_and_rejects_damaged_cache() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        let mut out = Streams {
+            diagnostics: BufWriter::new(File::create(dir.join(DIAGNOSTICS))?),
+            graph: BufWriter::new(File::create(dir.join(GRAPH))?),
+            summary: Summary::default(),
+        };
+        let row = json!({"edges":[{"source":"A","target":"B"}],"diagnostics":[{"Severity":"Warning"},{"Severity":"Error"}]});
+        out.row(&row, 0, "input.cs")?;
+        out.graph.flush()?;
+        out.diagnostics.flush()?;
+        fs::write(
+            dir.join("complete"),
+            serde_json::to_vec(&(&out.summary, results(dir)?))?,
+        )?;
+        let (summary, _) = cached(dir)?;
+        assert!(summary.cached);
+        assert_eq!((summary.errors, summary.warnings, summary.edges), (1, 1, 1));
+        fs::write(dir.join(GRAPH), "")?;
+        assert!(cached(dir).is_err());
+        Ok(())
+    }
+}

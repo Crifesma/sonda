@@ -334,3 +334,23 @@ parity. Do not close M3d.9 or promote the experiment to default.
 At 512 cases cold rose from 1358.55 to 1372.44 ms; edits measured
 822.64 vs 822.44 ms. Peak sampled candidate RSS was 174.56 MiB.
 Both sizes passed parity but missed one strict timing check each.
+
+### HU-SONDA-004 / M3d.12 — integrated Rust snapshot execution (partial)
+
+Standard scan now automatically supervises an offline Roslyn pass for
+an otherwise unsupported solution **only** with an operator-provisioned
+input snapshot. Native analysis and semantic batches run serially; every
+batch binds against the entire pinned project. Results are local, separate
+from native findings, and the scan remains incomplete. Exact-input cache
+reuse is not edit-aware recompilation. [Provisioning and failure modes](compat/csharp14/README.md#reconstructed-solution-snapshots-m3d12-local-preview).
+
+Release acceptance still requires an evaluated compiler export, generator
+and assembly diagnostics, cross-assembly graph parity, safe invalidation
+after edits and repeatable full-process performance. No private fixture,
+resolved package, source path or snapshot is distributed in this fork.
+
+One release trial after digest optimization: cold 32.589 s / 253.42 MiB,
+repeat 350 ms / 155.44 MiB. All native fields under comparison and every
+reconstructed diagnostic and graph record matched the earlier separate
+runs. Sampled RSS, not a hard cap. The prior native-only warm run was
+250 ms; it did not check the extra compiler inputs or produce this graph.

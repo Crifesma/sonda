@@ -439,3 +439,41 @@ performance check even when parity holds. The private experiment with
 resolved external assemblies and per-tree graph collection is **not**
 a supported project loader. The normal scanner must still report
 unsupported inputs as incomplete.
+
+### Reconstructed solution snapshots (M3d.12, local preview)
+
+The standard `quality scan ROOT` can attach partial Roslyn evidence when
+a solution is outside the regular loader and its input snapshot was
+provisioned in the trusted, private scanner home. It never accepts
+configuration from a project folder, restores packages, runs project
+targets or loads generators. No network connection or Python is needed
+for scanning. Strict `--semantic` still requires a fully supported project.
+
+The local file is `$QUALITY_HOME/snapshots/<key>.json`, keyed by lowercase
+SHA-256 of the UTF-8 canonical absolute root string. Only the operator
+provisions this file. Never install an unreviewed manifest. Use absolute
+paths to immutable local inputs; the worker reads those paths. Schema:
+
+- `root`: canonical root; `files`: map of absolute input paths to lowercase
+  SHA-256, including all solution/project files, props, targets, C# sources,
+  linked and generated sources and resolved reference assemblies.
+- `projects`: ordered records with string `Name`, absolute `Folder`,
+  `Language` ("12" or "14"), booleans `Exe` and `Nullable`, arrays
+  `Defines`, `NoWarn`, `References` and `Sources`. The last two hold
+  absolute paths. Preserve compiler input order. See the synthetic
+  [check](roslyn/check_snapshot.py) for a minimal example.
+
+Run that check with an isolated provisioned `QUALITY_HOME` and release
+`QUALITY_BIN`. It expects a compiler error, then a verified cache hit,
+then rejection after editing a pinned source. A mismatch requires a
+fresh trusted export; move the old manifest outside the catalog for the
+native fallback. Cache entries under `snapshot-cache` contain sensitive
+data and are never shared. Reuse is whole-snapshot, not per edited file.
+
+The scan runs sequentially with native analysis. Each batch binds against
+all project sources and references but only walks its assigned trees.
+Reports link separate diagnostics and graph streams. They count events,
+not unique issues; metadata-only dependencies do not preserve all source
+edges. This does not certify MSBuild parity, assembly diagnostics, source
+encoding, generator completeness or quality gate success. Exit 3 remains
+incomplete; rejected snapshots return an operational error (2).
