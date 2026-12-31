@@ -42,7 +42,7 @@ pub(crate) fn configure(
 }
 
 /// Only the coordinator stays resident. The engine remains isolated per request.
-pub(crate) fn session(home: &Path, root: &Path, bounded: bool) -> Result<u8> {
+pub(crate) fn session(home: &Path, root: &Path) -> Result<u8> {
     use std::io::Write;
     let root = root.canonicalize()?;
     ensure!(
@@ -67,8 +67,7 @@ pub(crate) fn session(home: &Path, root: &Path, bounded: bool) -> Result<u8> {
             crate::ScanOptions {
                 graph: false,
                 semantic: false,
-                bounded,
-                cache: Some(scope.path()),
+                cache: scope.path(),
             },
             crate::Profile::Default,
             crate::dispatch::Mode::Native,

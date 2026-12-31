@@ -202,7 +202,7 @@ Peak sampled aggregate RSS across these requests, not just the .NET worker:
 All 10k runs completed here; 3.4 MiB sampled headroom is narrow. Summed RSS
 may double-count shared pages or miss brief peaks. Serial isolation trades
 parallel speed for memory. Unbounded parallel remains outside the target.
-Do not enable by default. Next: cold sandbox startup, more representative
+At M3d.6 this remained opt-in. Next: cold sandbox startup, more representative
 source sizes and longer sustained measurements before rollout.
 
 ### HU-SONDA-004 / M3d.7a — [Rust supervisor](compat/csharp14/README.md#m3d7a--rust-supervisor)
@@ -212,3 +212,34 @@ CLI. Keep the M3d.6 worker, compiler diagnostics, exact reconciliation keys,
 source checks, native hotspots, gate and immutable reports. Rust replaces
 Python for execution, not the .NET runtime or the test oracle. Compare
 Unicode, API breaks, visibility, invalid DI and stale graphs before promotion.
+
+### HU-SONDA-004 / M3d.7b — [standard optimized scan](README.md#standard-optimized-analysis-m3d7)
+
+M3d.7a (d37f845b): Sonda and SonarQube passed with zero issues. M3d.7b
+promotes the Rust supervisor for compatible solutions without flags; no
+Python interpreter at runtime. Standard scan uses a persistent private
+packed cache. Session uses a temporary one. Both run all applicable checks,
+not a sampling profile. Hash the exact manifest bytes parsed and reuse the
+source inventory within each pass, **not** across the final freshness check.
+Unsupported C# cannot receive a clean native-only result.
+
+Cold process and empty scanner cache, alternating pairs on macOS arm64.
+Compare M3d.6 Python bounded incremental with plain Rust scan, same engine
+and .NET worker sources. OS page cache not cleared. Medians:
+
+| Synthetic C# files | Pairs | Wall ms before → after | Tree RSS MiB before → after |
+|---:|---:|---:|---:|
+|4|5|966 → 922|187.5 → 166.4|
+|1,000|5|1212 → 1124|194.5 → 170.3|
+|5,000|3|2208 → 1939|234.7 → 208.2|
+|10,000|3|3615 → 3153|252.9 → 233.1|
+
+All 16 pairs matched files, native gate, warnings, issues, hotspots,
+diagnostics and graph excluding run IDs; exit 3 (missing coverage), not a
+green gate. Sampled tree maximum 233.2 MiB, not a hard bound. Six separate
+parity cases include source edits, Unicode and deletion. Four query modes
+matched. No claim of parity for arbitrary repositories or MSBuild.
+
+Next validation: representative larger source bodies, sustained edits,
+realistic project layouts and repeatable cold-start regression checks
+before broader distribution. No change to M4/M5 scope.

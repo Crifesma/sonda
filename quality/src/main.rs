@@ -87,13 +87,13 @@ enum Action {
         #[arg(long)]
         graph: bool,
         /// Reutiliza resultados por archivo en una caché privada local
-        #[arg(long)]
+        #[arg(long, hide = true)]
         incremental: bool,
         /// Exige el análisis semántico local para soluciones .NET 10 compatibles
         #[arg(long)]
         semantic: bool,
         /// Limita a dos procesos de análisis aislados
-        #[arg(long)]
+        #[arg(long, hide = true)]
         bounded: bool,
     },
     /// Consulta un grafo semántico inmutable
@@ -101,7 +101,7 @@ enum Action {
     /// Repite análisis con caché temporal hasta recibir EOF
     Session {
         root: PathBuf,
-        #[arg(long)]
+        #[arg(long, hide = true)]
         bounded: bool,
     },
     /// Consulta el índice histórico sin cargar el proyecto
@@ -154,7 +154,7 @@ fn private_dir(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn limitations(root: &Path) -> Vec<String> {
+fn limitations(root: &Path, semantic: bool) -> Vec<String> {
     let mut missing = std::collections::BTreeSet::new();
     for entry in ignore::WalkBuilder::new(root).follow_links(false).build() {
         let Ok(entry) = entry else {
@@ -172,6 +172,10 @@ fn limitations(root: &Path) -> Vec<String> {
             .to_ascii_lowercase()
             .as_str()
         {
+            "cs" | "csproj" | "sln" | "slnx" if !semantic => {
+                missing
+                    .insert("C# sin análisis semántico; se requiere una solución .slnx compatible");
+            }
             "html" | "htm" | "css" | "scss" | "less" => {
                 missing.insert("HTML/CSS");
             }
@@ -204,8 +208,7 @@ fn provision(home: &Path, names: &[String], base: &str) -> Result<Option<Provisi
 
 struct ScanOptions<'a> {
     graph: bool,
-    bounded: bool,
-    cache: Option<&'a Path>,
+    cache: &'a Path,
     semantic: bool,
 }
 
@@ -242,8 +245,7 @@ fn scan(
         !home.canonicalize()?.starts_with(&root),
         "Los informes deben quedar fuera del proyecto"
     );
-    let semantic = options
-        .semantic
+    let semantic = (options.semantic || solution::has_solution(&root)?)
         .then(|| supervisor::Analysis::run(home, &root))
         .transpose()?;
     private_dir(&home.join("reports"))?;
@@ -253,16 +255,8 @@ fn scan(
     let json = run.path().join("analysis.json");
     let config = run.path().join("policy.toml");
     fs::write(&config, &policy)?;
-    // Leave at least half the cores available on the local preview host.
-    let jobs = if options.bounded {
-        "2"
-    } else if cfg!(feature = "local-m3")
-        && std::thread::available_parallelism().is_ok_and(|n| n.get() >= 10)
-    {
-        "5"
-    } else {
-        "4"
-    };
+    // Bound concurrency, never the set of rules or files.
+    let jobs = "2";
     let mut cmd = Command::new(engine);
     cmd.env_clear()
         .args([
@@ -287,17 +281,13 @@ fn scan(
     }
     // Walk metadata while the isolated engine scans; keep file contents
     // restricted to the hash-verified inventory returned by that engine.
-    let cache_lock = if let Some(base) = options.cache {
-        incremental::configure(&mut cmd, base, &root, base != home || options.bounded)?
-    } else {
-        None
-    };
+    let cache_lock = incremental::configure(&mut cmd, options.cache, &root, true)?;
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()?;
-    let gaps = limitations(&root);
+    let gaps = limitations(&root, semantic.is_some());
     let status = child.wait()?;
     drop(cache_lock);
     ensure!(
@@ -305,8 +295,7 @@ fn scan(
         "No se pudo completar la ejecución aislada del motor ({})",
         status
     );
-    let mut report: Value =
-        serde_json::from_reader(std::io::BufReader::new(fs::File::open(&json)?))?;
+    let mut report: Value = serde_json::from_slice(&fs::read(&json)?)?;
     ensure!(
         report["tool"] == "sonda" && report["version"] == "0.4.1" && report["report_version"] == 1,
         "Versión de informe incompatible"
@@ -346,7 +335,9 @@ fn scan(
             Err(_)=>md.push_str("\nGrafo no disponible: no se pudo indexar esta instantánea. El resultado del análisis no cambia.\n"),
         }
     } else {
-        md.push_str("\nGrafo no solicitado. Usa `quality scan . --graph` para generarlo.\n");
+        md.push_str(
+            "\nÍndice SQLite no solicitado. Usa `quality scan . --graph` para generarlo.\n",
+        );
     }
     if !detail.is_empty() {
         md.push_str("\n[Informe semántico](SEMANTIC.md)\n");
@@ -378,7 +369,7 @@ fn execute() -> Result<u8> {
             packs::run(&home, action)?;
             Ok(0)
         }
-        Action::Session { root, bounded } => incremental::session(&home, &root, bounded),
+        Action::Session { root, .. } => incremental::session(&home, &root),
         Action::Relations(query) => {
             relations::run(query)?;
             Ok(0)
@@ -387,9 +378,9 @@ fn execute() -> Result<u8> {
             root,
             coverage,
             graph,
-            incremental,
+            incremental: _,
             semantic,
-            bounded,
+            bounded: _,
             profile,
             rules,
             pack,
@@ -399,9 +390,8 @@ fn execute() -> Result<u8> {
             &coverage,
             ScanOptions {
                 graph,
-                bounded: bounded || semantic,
                 semantic,
-                cache: incremental.then_some(home.as_path()),
+                cache: &home,
             },
             profile,
             rules,
@@ -446,5 +436,28 @@ fn main() -> ExitCode {
             eprintln!("Error: {error:#}");
             ExitCode::from(2)
         }
+    }
+}
+
+#[cfg(test)]
+mod standard_scan_tests {
+    use super::*;
+
+    #[test]
+    fn csharp_without_semantic_coverage_is_not_clean() -> Result<()> {
+        let folder = tempfile::tempdir()?;
+        let root = folder.path();
+        fs::write(root.join("App.cs"), "class App {}")?;
+        assert!(!solution::has_solution(root)?);
+        assert!(
+            limitations(root, false)
+                .iter()
+                .any(|gap| gap.contains("C#"))
+        );
+        assert!(limitations(root, true).is_empty());
+        fs::write(root.join("App.slnx"), "<Solution/>")?;
+        assert!(solution::has_solution(root)?);
+        assert!(supervisor::Analysis::run(root, root).is_err());
+        Ok(())
     }
 }

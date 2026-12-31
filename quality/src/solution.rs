@@ -21,7 +21,7 @@ pub(crate) fn load(root: &Path) -> Result<(serde_json::Value, BTreeMap<String, S
     );
 
     let solution_path = &manifests[0];
-    let xml = read_xml(solution_path)?;
+    let (xml, manifest_hash) = read_xml(solution_path)?;
     let document = parse_xml(&xml)?;
     let solution = document.root_element();
     require_tag(solution, "Solution")?;
@@ -65,44 +65,42 @@ pub(crate) fn load(root: &Path) -> Result<(serde_json::Value, BTreeMap<String, S
     );
 
     let mut projects = HashMap::new();
-    let mut source_hashes = BTreeMap::new();
+    let mut source_hashes = BTreeMap::from([(file_name(solution_path)?, manifest_hash)]);
     for name in &names {
         let folder = root.join(name);
-        let project = read_project(&folder, &names)?;
-        source_hashes.extend(
-            project
-                .source_hashes
-                .iter()
-                .map(|(path, hash)| (path.clone(), hash.clone())),
-        );
+        let mut project = read_project(&folder, &names)?;
+        source_hashes.append(&mut project.source_hashes);
         projects.insert(name.clone(), project);
     }
 
     let order = topological_order(&names, &projects)?;
     let ordered = order
         .into_iter()
-        .map(|name| {
-            projects
-                .get(&name)
-                .expect("ordered project exists")
-                .json
-                .clone()
-        })
+        .map(|name| projects.remove(&name).expect("ordered project exists").json)
         .collect::<Vec<_>>();
-    Ok((
-        serde_json::Value::Array(ordered),
-        inventory_at(&root, true, &source_hashes)?,
-    ))
+    Ok((serde_json::Value::Array(ordered), source_hashes))
+}
+
+pub(crate) fn has_solution(root: &Path) -> Result<bool> {
+    for entry in fs::read_dir(root)? {
+        if entry?
+            .path()
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("slnx"))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Recompute the exact inventory used by the semantic experiment.
 pub(crate) fn inventory(root: &Path) -> Result<BTreeMap<String, String>> {
     let root = trusted_root(root)?;
-    let has_solution = !matching_files(&root, "slnx", false)?.is_empty();
-    if has_solution {
+    if has_solution(&root)? {
         return load(&root).map(|(_, snapshot)| snapshot);
     }
-    inventory_at(&root, false, &BTreeMap::new())
+    flat_inventory(&root)
 }
 
 struct Project {
@@ -168,7 +166,7 @@ fn read_project(folder: &Path, names: &[String]) -> Result<Project> {
         "El proyecto no contiene archivos C#"
     );
 
-    let xml = read_xml(&expected_manifest)?;
+    let (xml, manifest_hash) = read_xml(&expected_manifest)?;
     let document = parse_xml(&xml)?;
     let project = document.root_element();
     require_tag(project, "Project")?;
@@ -208,7 +206,7 @@ fn read_project(folder: &Path, names: &[String]) -> Result<Project> {
         .iter()
         .map(|(_, hash)| hash.clone())
         .collect::<Vec<_>>();
-    let source_hashes = file_hashes
+    let mut source_hashes = file_hashes
         .iter()
         .map(|(path, hash)| {
             let relative = Path::new(path)
@@ -218,6 +216,10 @@ fn read_project(folder: &Path, names: &[String]) -> Result<Project> {
         })
         .collect::<BTreeMap<_, _>>();
 
+    source_hashes.insert(
+        format!("{expected_name}/{expected_name}.csproj"),
+        manifest_hash,
+    );
     let json = serde_json::json!({
         "Name": expected_name,
         "Files": files,
@@ -328,8 +330,9 @@ fn topological_order(names: &[String], projects: &HashMap<String, Project>) -> R
     Ok(result)
 }
 
-fn read_xml(path: &Path) -> Result<String> {
+fn read_xml(path: &Path) -> Result<(String, String)> {
     let bytes = fs::read(path).context("No se pudo leer un manifiesto XML")?;
+    let digest = crate::graph::hex_digest(&bytes);
     let mut text = String::from_utf8(bytes).context("El manifiesto no está codificado en UTF-8")?;
     if let Some(without_bom) = text.strip_prefix('\u{feff}') {
         text = without_bom.to_owned();
@@ -338,7 +341,7 @@ fn read_xml(path: &Path) -> Result<String> {
         !text.contains("<!"),
         "El manifiesto XML contiene construcciones no permitidas"
     );
-    Ok(text)
+    Ok((text, digest))
 }
 
 fn parse_xml(text: &str) -> Result<Document<'_>> {
@@ -447,17 +450,8 @@ fn direct_directories(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(directories)
 }
 
-fn inventory_at(
-    root: &Path,
-    has_solution: bool,
-    cached_hashes: &BTreeMap<String, String>,
-) -> Result<BTreeMap<String, String>> {
-    let mut files = if has_solution {
-        matching_files(root, "cs", true)?
-    } else {
-        matching_files(root, "cs", false)?
-    };
-    files.extend(matching_files(root, "slnx", false)?);
+fn flat_inventory(root: &Path) -> Result<BTreeMap<String, String>> {
+    let mut files = matching_files(root, "cs", false)?;
     files.extend(matching_files(root, "csproj", true)?);
     files.sort();
     files.dedup();
@@ -473,12 +467,7 @@ fn inventory_at(
             .strip_prefix(root)
             .context("El archivo del inventario está fuera del proyecto")?;
         let key = relative_to_slash(relative);
-        let hash = if let Some(cached) = cached_hashes.get(&key) {
-            cached.clone()
-        } else {
-            let bytes = fs::read(&path).context("No se pudo leer un archivo del inventario")?;
-            crate::graph::hex_digest(&bytes)
-        };
+        let hash = crate::graph::hex_digest(&fs::read(&path)?);
         ensure!(
             inventory.insert(key, hash).is_none(),
             "Archivo duplicado en el inventario"

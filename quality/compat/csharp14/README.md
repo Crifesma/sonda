@@ -336,7 +336,7 @@ matching net10.0 reference directories. With dotnet, jq and shasum on PATH:
 
 ```sh
 bash roslyn/install-local.sh
-"$QUALITY_BIN" scan "$ROOT" --semantic
+"$QUALITY_BIN" scan "$ROOT"
 "$QUALITY_BIN" relations impact PriceCatalog --root "$ROOT" --snapshot "$RUN/semantic-graph.json"
 ```
 

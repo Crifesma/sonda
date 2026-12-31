@@ -142,22 +142,28 @@ This preview pins the [local catalog](catalog/local-v1.json) to revision 1. The 
 - Reproduce the two-project offline smoke test with absolute QUALITY_BIN and SONDA_BIN paths and `bash compat/packs/check.sh "$(mktemp -d)"` from this directory. It uses a disposable home and no download tools.
 
 
-## Opt-in native incremental analysis
+## Standard optimized analysis (M3d.7)
 
-Run `quality scan ROOT --incremental` for a trusted project. First use writes
+Use `quality scan ROOT` for a trusted project. Two isolated native workers,
+packed cache and automatic Rust supervision of Roslyn for root .slnx solutions
+are standard. No performance flags needed. No download, reduced rule set or
+sampling. See [worker setup and limits](compat/csharp14/README.md#m3d7a--rust-supervisor).
+Invalid solutions, a missing worker or protocol errors stop the scan (2).
+C# without a supported solution is diagnosed natively but marked incomplete
+(3, or 1 for confirmed vulnerabilities). A compiler error cannot yield a pass.
+Supply coverage separately; no data is not a pass. The separate semantic graph
+does not require --graph (that flag enables the additional SQLite index).
+
+First use writes
 file facts, diagnostics and token data below the private QualityScanner data
 directory in incremental-v1, **not** in ROOT. Treat this as sensitive local
 data. Use a private QUALITY_HOME for temporary analyses. A writer lock prevents
-concurrent pruning; contention uses a full scan. Omit the flag to bypass reuse.
+concurrent pruning; contention uses a full scan. Use a fresh private home with verified packs to benchmark a cold cache.
 The cache is isolated by canonical project and signed catalog fingerprint;
 the engine also checks path, language, content, template and configuration.
 The latest scan prunes obsolete file entries in its namespace, not old project
 namespaces. Cross-file passes, hotspot review, optional graph and gates are
 recomputed. No trusted cache sharing between users or workspaces.
-
-For the optional .NET session use `quality-semantic session ROOT --incremental`
-with the updated QUALITY_BIN. Type scan and Enter per request. EOF closes
-Roslyn; the native file cache persists. Without the flag only Roslyn reuses work.
 
 ## Bounded native sessions (M3d.6a)
 
@@ -173,15 +179,9 @@ A private session stores one generation of file facts under QUALITY_HOME,
 using a snapshot of at most 16 MiB (32,768-entry read limit). Missing entries
 are reanalyzed. EOF deletes that session directory, not reports or existing
 persistent caches. Forced process termination may leave temporary data.
-Use a trusted, private home. Existing scan and scan --incremental retain their
-respective uncached and persistent behavior. No automatic network access.
-
-### M3d.6b — memory-sensitive runs
-
-Add `--bounded` to native `scan` or `session` to limit the sandbox to two
-workers. With `scan --bounded --incremental` the packed cache persists in a
-separate catalog namespace. Without --incremental, scan retains no cache.
-The two-worker setting is not an OS memory limit. Use a short-lived session
-for ephemeral reuse; no cleanup of previous user data is performed.
-
-For a trusted .NET preview use [the bounded one-shot adapter](compat/csharp14/README.md#m3d6b--bounded-one-shot).
+Use a trusted, private home. Both commands accept the old --bounded flag;
+scan also accepts --incremental. These compatibility flags do not select
+a different analysis. Each compatible solution request starts a fresh .NET
+worker and rechecks the inputs at publication. This does not enforce an OS
+memory cap. The older Python experiments remain comparison tools, not a
+runtime dependency of the standard CLI.

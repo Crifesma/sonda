@@ -94,7 +94,7 @@ pub fn render(report: &Value) -> Result<String> {
     let confirmed = confirmed_count(root.get("confirmed_vulnerabilities"))?;
     write_gate(
         &mut output,
-        gate_passed,
+        gate_passed && report["quality"]["status"] != "failed",
         !warnings.is_empty() || has_missing_data,
         confirmed,
         &parsed_conditions,
@@ -541,6 +541,9 @@ mod tests {
         report["gate"]["conditions"][0]["status"] = json!("ok");
         report["gate"]["conditions"][0]["actual"] = json!(0);
         assert!(render(&report).unwrap().contains("RESULTADO: APROBADO"));
+        report["quality"] = json!({"status":"failed"});
+        assert!(render(&report).unwrap().contains("RESULTADO: NO APROBADO"));
+        report["quality"] = Value::Null;
         report["confirmed_vulnerabilities"] = json!(1);
         let rendered = render(&report).unwrap();
         assert!(rendered.contains("RESULTADO: NO APROBADO"));
