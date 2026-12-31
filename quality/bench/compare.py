@@ -31,8 +31,8 @@ def snapshot():
         for issue in data["issues"]:
             if issue["project"] != PROJECT:
                 raise ValueError("Unexpected project")
-            rows.append(dict(path=issue["component"].removeprefix(PROJECT + ":"),
-                             rule=issue["rule"], line=issue.get("line")))
+            rows.append({"path": issue["component"].removeprefix(PROJECT + ":"),
+                             "rule": issue["rule"], "line": issue.get("line")})
         page += 1
     client.close()
     return rows

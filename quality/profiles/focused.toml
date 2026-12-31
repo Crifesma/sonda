@@ -1,0 +1,2 @@
+[rules]
+enabled = ["js/negated-condition-with-else","js/number-literal-format"]

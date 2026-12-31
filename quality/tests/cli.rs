@@ -48,3 +48,14 @@ fn invalid_pack_never_installs() {
     assert_eq!(out.status.code(), Some(2));
     assert!(!home.path().join("packs").exists());
 }
+
+#[test]
+fn unknown_profile_fails_before_scan() {
+    let home = tempdir().unwrap();
+    let out = cli(home.path())
+        .args(["scan", "--profile", "arbitrary"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(home.path().read_dir().unwrap().count(), 0);
+}

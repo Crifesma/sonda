@@ -18,6 +18,23 @@ struct Cli {
     command: Action,
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Profile {
+    Default,
+    Focused,
+    Extended,
+}
+
+impl Profile {
+    fn settings(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Default => ("default", include_str!("../profiles/default.toml")),
+            Self::Focused => ("focused", include_str!("../profiles/focused.toml")),
+            Self::Extended => ("extended", include_str!("../profiles/extended.toml")),
+        }
+    }
+}
+
 #[derive(Subcommand)]
 enum Action {
     /// Consulta o instala el motor compartido
@@ -29,6 +46,9 @@ enum Action {
     Scan {
         #[arg(default_value = ".")]
         root: PathBuf,
+        /// Perfil local; extended incluye comprobaciones experimentales
+        #[arg(long, value_enum, default_value = "default")]
+        profile: Profile,
         #[arg(long)]
         coverage: Vec<PathBuf>,
         /// Crea un índice SQLite aparte para esta revisión
@@ -121,7 +141,13 @@ fn limitations(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn scan(home: &Path, root: &Path, coverage: &[PathBuf], with_graph: bool) -> Result<u8> {
+fn scan(
+    home: &Path,
+    root: &Path,
+    coverage: &[PathBuf],
+    with_graph: bool,
+    profile: Profile,
+) -> Result<u8> {
     let requested = std::path::absolute(root)?;
     let root = root.canonicalize()?;
     ensure!(
@@ -145,7 +171,8 @@ fn scan(home: &Path, root: &Path, coverage: &[PathBuf], with_graph: bool) -> Res
         .tempdir_in(home.join("reports"))?;
     let json = run.path().join("analysis.json");
     let config = run.path().join("policy.toml");
-    fs::write(&config, "# Use engine defaults, not project overrides.\n")?;
+    let (label, policy) = profile.settings();
+    fs::write(&config, policy)?;
     let mut cmd = Command::new(engine);
     cmd.env_clear()
         .args([
@@ -179,6 +206,7 @@ fn scan(home: &Path, root: &Path, coverage: &[PathBuf], with_graph: bool) -> Res
         report["tool"] == "sonda" && report["version"] == "0.4.1" && report["report_version"] == 1,
         "Versión de informe incompatible"
     );
+    report["quality_profile"] = Value::String(label.to_owned());
     let empty = report["files"]
         .as_array()
         .context("Falta inventario")?
@@ -203,7 +231,7 @@ fn scan(home: &Path, root: &Path, coverage: &[PathBuf], with_graph: bool) -> Res
         .unwrap()
         .to_string_lossy()
         .into_owned();
-    md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Motor: Sonda 0.4.1. Alcance: proyecto completo, sin línea base ni publicación.\n"));
+    md.push_str(&format!("\n## Registro local\n\n- ID: `{id}`\n- Perfil local: `{label}`\n- Motor: Sonda 0.4.1. Alcance: proyecto completo, sin línea base ni publicación.\n"));
     if with_graph {
         let db = run.path().join("graph.sqlite");
         match graph::build(&root,&report,&db) {
@@ -240,7 +268,8 @@ fn execute() -> Result<u8> {
             root,
             coverage,
             graph,
-        } => scan(&home, &root, &coverage, graph),
+            profile,
+        } => scan(&home, &root, &coverage, graph, profile),
         Action::Graph {
             analysis,
             symbol,
