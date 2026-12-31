@@ -256,3 +256,12 @@ and omitted locally bound state in explicit effect/memo dependencies.
 It is not a type checker, an exhaustive dependency analyzer or proof
 that an inline handler causes a performance problem. Aliases, wrappers,
 shadowing and unusual JSX returns can produce misses or false positives.
+
+### Vue observations (M3e.3)
+
+Run `quality scan PATH --pack vue`. In literal .vue blocks, check duplicate
+setup macros, direct object-valued Options API data, v-for without an
+explicit key, v-html review sites and legacy scoped deep selectors.
+Template and style checks are lexical; script checks use TypeScript
+syntax. A review site is not proof of unsafe content. No full Vue compiler,
+external scripts, CSS cascade or alias resolution.

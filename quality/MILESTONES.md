@@ -562,3 +562,8 @@ controls and isolation checks. Limited lexical coverage, not full parsers.
 
 [React checks](README.md#react-observations-m3e2) with paired TSX controls.
 Explicit pack only. Local syntax evidence, not framework runtime analysis.
+
+### HU-SONDA-004 / M3e.3 — Vue
+
+[Vue controls](README.md#vue-observations-m3e3) exercise setup macros,
+Options API, templates and scoped styles. Synthetic SFC coverage only.

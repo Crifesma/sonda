@@ -62,3 +62,22 @@ def react(root):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as work:
         react(Path(work))
+
+
+def vue(root):
+    component = root / "Gallery.vue"
+    component.write_text('<template><i v-for="a in list" v-html="a"/></template>\n'
+                         '<script setup>defineProps(); defineProps();</script>\n'
+                         '<style scoped>.a >>> b {color:red}</style>')
+    _, report = scan(root, "vue")
+    assert {f["rule"] for f in report["quality"]["web"]["findings"]} == {
+        "vue/template-v-for-key", "vue/template-v-html", "vue/composition-duplicate-macro",
+        "vue/style-legacy-deep-selector"}
+    component.write_text('<template><i v-for="a in list" :key="a.id">{{a}}</i></template>\n'
+                         '<script>export default {data(){return {list:[]}}}</script>')
+    assert not scan(root, "vue")[1]["quality"]["web"]["findings"]
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as work:
+        vue(Path(work))

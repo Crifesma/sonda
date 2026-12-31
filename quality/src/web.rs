@@ -1,6 +1,7 @@
 //! Supplemental checks. Never change native counts or infer a passing gate.
 mod markup;
 mod react;
+mod vue;
 use crate::{graph, markdown};
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
@@ -153,6 +154,9 @@ pub(super) fn publish(
             &["js", "jsx", "tsx", "ts", "mjs", "cjs", "mts", "cts"],
             react::scan,
         )?;
+    }
+    if packs.iter().any(|p| p == "vue") {
+        review.native(root, report, &["vue"], vue::scan)?;
     }
     review.files.sort();
     review.findings.sort();
