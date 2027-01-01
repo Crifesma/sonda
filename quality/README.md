@@ -406,3 +406,26 @@ latency separately to include startup and final writes.
 New SQLite reports expose semantic_edges as a read-only view over interned
 names and numeric links. Consumers should select columns, not depend on
 rowid, object type, internal symbol IDs, or physical ordering.
+
+### Offline evidence gate
+
+Run `python3 -B bench/test_regression_gate.py` for boundary controls and
+`python3 -B bench/regression_gate.py /private/evidence.json` after measurements.
+Keep paths and reports out of Git. Use a trusted local JSON manifest with:
+
+- baseline: a reference report directory with result.json and both snapshot
+  NDJSON streams. Use the same generator naming convention.
+- trials: three consecutive objects with report (absolute run directory),
+  ms (wall time), peak_mib (sampled process tree). Use three freshly provisioned
+  homes. The gate checks cold rebuild metadata and distinct resolved homes;
+  it cannot independently attest the sampling clock or run order.
+- web_parity, base_edges, call_controls: boolean results from pinned comparisons
+  and positive/negative fixtures, not substitute issue counts.
+- contexts: pinia, zustand, react and vue objects with bytes, tokens and
+  json_tokens. Measure Markdown and full JSON using the same tokenizer.
+
+Exit zero requires exact native fields and ordered streams, every cold trial
+below 35000 ms and at most 256 MiB, all web checks true and each context within
+4096 UTF-8 bytes and smaller than JSON in tokens. Malformed evidence fails.
+The gate evaluates recorded measurements; it does not launch scanners, upload
+reports, or replace SonarQube and Sonda checks on the scanner source itself.

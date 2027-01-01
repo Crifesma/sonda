@@ -1307,3 +1307,19 @@ Resolve bounded unique relative chains including aliases using the existing pars
 ### M3p.5 — Unify historical Roslyn and web references for external assistants
 
 Use callers, references and context against SQLite with C# or web evidence. Accept previous semantic tables and the compact view. Keep homonyms and coordinates distinct, omit declaration containment, and share one bounded result limit. No source or network reads.
+
+### M3p.6 — Enforce offline regression evidence and restore conservative batch bounds
+
+[Offline gate](README.md#offline-evidence-gate) checks fresh homes,
+native/ordered-stream parity, timing, sampled memory, web controls
+and context size. [Web results](compat/web/semantic-graph.md): 2921
+named calls, all prior edges retained. Keep Oxc optional.
+
+Performance acceptance: OPEN. The M3p.3 intermediate series passed, but
+installed 208-tree runs hit the preventive 254 MiB stop twice; another
+complete series took 35.579/33.671/33.455 s. Smaller heap and alternative
+partitions did not reliably help. Restore 152-tree ranges above 200
+sources, keep the snapshot-only JIT setting and full diagnostics.
+Final standard cold 35.354/35.308/34.875 s, warm 488/476/481 ms;
+peak 251.30 MiB. All six comparisons matched. The evidence gate
+correctly failed on cold latency alone. No release promotion.

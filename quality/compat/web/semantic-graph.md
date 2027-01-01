@@ -138,3 +138,22 @@ exports, up to 32 visited file/name pairs. Keep the original import edge;
 the call points to the final function. Cycles, multiple candidates, type-only
 links and unresolved targets produce no inferred call. Star, package,
 namespace and default export inference are not enabled. No extra parser.
+
+### M3p.6 installed checks
+
+M3o.6 to M3p: all previous web edges retained; lab calls by export
+51→55, 26→26, 2405→2406 and 434→434, respectively. The extra five are
+not a recall estimate. Web issue labels remain 957/340/574. Direct-call
+controls: 4 positives and 8 negatives. Mixed CLI calls for Total correctly
+returned the controller; changing a TS call to a reference removed its edge.
+
+Local o200k_base measurements (Markdown / full JSON) on one selected
+changed-path query per project: Pinia 1162/30785, Zustand 503/48533,
+React 1051/232611 and Vue 848/454164. The token gate checks the budget
+and relative size, not equivalent information content.
+
+On the intermediate installed build (before restoring the .NET-only batch
+width), three alternating Element Plus pairs gave M3o/M3p medians in ms:
+standard cold 4102/4095.5, warm 271.5/271.1, edit 717.3/724.2;
+lab cold 4203.7/4193.4, warm 298.8/296, edit 840.4/826.
+The standard edit median rose 0.96%; no blanket non-regression claim.
