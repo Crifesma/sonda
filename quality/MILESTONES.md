@@ -1343,3 +1343,7 @@ The graph phase measured 5.833 s vs 6.052 s in M3q.1, not an end-to-end speedup 
 ### M3q.5 — Record three independent installed cold runs without rounding
 
 Standard macOS ARM64 release build, three new homes, one unchanged replay each. Cold ms / peak process-tree MiB: 35671 / 251.34, 35281 / 251.97, 35004 / 251.62. Warm ms: 510, 466, 468. All six native comparisons and twelve normalized streams matched. All cold diagnostics and graphs were byte-identical to M3q.1. The offline gate failed on cold latency alone; even the best run missed by 4 ms. No reroll or threshold change. Background storage activity observed, no correction applied. Test corpus gate remains red, independently of fork quality.
+
+### M3q.6 — Keep the installed candidate out of release
+
+M3q.5 failed the strict cold gate (0/3). A separate replay of the prior M3p.6 installation took 35054/35431/34894 ms (1/3); median 35054 vs 35281 ms for M3q (+227 ms, 0.65%). Warm median 521 vs 468 ms. Sequential samples under variable host load cannot establish a consistent speed gain or non-regression. All nine cross-version cold pairs matched both ordered semantic streams byte for byte. No replacement of the previous installation. Four pinned web corpora in both modes retained baseline edges and findings. All twelve call controls passed. Next decision: isolate native and Roslyn time with interleaved controls before attempting bounded same-request metadata emission. Cold acceptance stays OPEN.

@@ -429,3 +429,11 @@ below 35000 ms and at most 256 MiB, all web checks true and each context within
 4096 UTF-8 bytes and smaller than JSON in tokens. Malformed evidence fails.
 The gate evaluates recorded measurements; it does not launch scanners, upload
 reports, or replace SonarQube and Sonda checks on the scanner source itself.
+
+#### M3q qualification
+
+Keep the prior installation as the comparison control. The M3q worker
+is a development candidate, not a qualified performance upgrade. Do not
+substitute warmed scans, omit graph extraction, pool arbitrary project
+state, enlarge ranges, or round milliseconds to pass the cold gate.
+See [the milestone record](MILESTONES.md#m3q6--keep-the-installed-candidate-out-of-release).
