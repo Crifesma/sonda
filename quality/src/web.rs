@@ -1,11 +1,12 @@
 //! Supplemental checks. Never change native counts or infer a passing gate.
 mod assertions;
 mod bindings;
-mod cache;
+pub(crate) mod cache;
 mod config;
 mod flow;
 mod markup;
 mod members;
+mod overwrites;
 mod react;
 mod returns;
 mod symbols;
@@ -272,6 +273,7 @@ pub(super) fn publish(
         let _ = cache.finish();
     }
     review.resolve_types(root, report)?;
+    overwrites::reconcile(report, &mut review.findings);
     review.files.sort();
     review.findings.sort();
     writeln!(

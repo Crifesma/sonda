@@ -14,6 +14,7 @@ pub(super) fn check(
         source.contains("undefined") && nodes.iter().any(|n| binds_undefined(*n, source));
     for &node in nodes {
         match node.kind() {
+            "if_statement" => super::overwrites::check(path, source, node, out),
             "intersection_type" => check_intersection(path, source, node, out),
             "variable_declarator" => check_declaration(path, source, node, out),
             "as_expression" | "non_null_expression" => {

@@ -77,7 +77,17 @@ struct GraphBuild {
 
 /// Build an atomic, private SQLite graph using only report-listed files whose content
 /// still matches the report. Returns the number of resolved, direct edges.
-pub fn build(root: &Path, report: &serde_json::Value, db: &Path) -> Result<usize> {
+#[cfg(test)]
+fn build(root: &Path, report: &serde_json::Value, db: &Path) -> Result<usize> {
+    build_cached(root, report, db, None)
+}
+
+pub fn build_cached(
+    root: &Path,
+    report: &serde_json::Value,
+    db: &Path,
+    home: Option<&Path>,
+) -> Result<usize> {
     let root = root.canonicalize().context("canonicalize project root")?;
     let entries = report
         .get("files")
@@ -99,7 +109,7 @@ pub fn build(root: &Path, report: &serde_json::Value, db: &Path) -> Result<usize
     resolve_base_edges(&mut data);
     api::connect(&sources, &mut data)?;
     links::connect(&mut data);
-    publish_graph(db, &sources, &data)
+    publish_graph(db, &sources, &data, home.map(|h| (h, root.as_path())))
 }
 
 // Do not parallelize the C# pipeline or large individual parse trees.
@@ -349,7 +359,12 @@ fn resolve_base_edge(
     })
 }
 
-fn publish_graph(db: &Path, sources: &[Source], data: &GraphBuild) -> Result<usize> {
+fn publish_graph(
+    db: &Path,
+    sources: &[Source],
+    data: &GraphBuild,
+    _store: Option<(&Path, &Path)>,
+) -> Result<usize> {
     let temporary = NamedTempFile::new_in(
         db.parent()
             .filter(|p| !p.as_os_str().is_empty())
@@ -385,7 +400,7 @@ fn publish_graph(db: &Path, sources: &[Source], data: &GraphBuild) -> Result<usi
     });
     insert_files(&conn, sources)?;
     #[cfg(feature = "oxc-lab")]
-    semantic::publish(&conn, sources)?;
+    semantic::publish(&conn, sources, _store)?;
     insert_type_symbols(&conn, &data.types)?;
     insert_import_symbols(&conn, &data.bindings)?;
     insert_edges(&conn, &ordered_edges)?;

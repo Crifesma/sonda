@@ -1154,3 +1154,37 @@ control found two executor forms and one review location, ignoring
 specific origins, other receivers, local shadows and synchronous
 executors. Neither rule produced new rows on the four pinned exports;
 no accuracy claim or automatic promotion.
+
+### M3m.6 — Cache semantic facts and select the standard scanner
+
+Keep Oxc optional. The graph preview caches per-file evidence in a
+separate versioned SQLite store, recomputes joins and republishes the
+graph. An installed fixture verified 0/2/1 cache hits for cold, unchanged
+and one-file edits and checked caller/target joins. See the
+[query guide](compat/web/semantic-graph.md) and [installed comparison](compat/web/scorecard.md#m3m6-installed-replay).
+
+Promote only the bounded two-branch initializer check in the existing
+TypeScript traversal. Retain the previous safety controls; do not merge
+all experimental suggestions. Standard and lab builds scored 957/340/574.
+No change to native findings, gates or graph edges. No blanket suppression.
+
+| Median elapsed ms | M3l.6 | M3m.6 standard |
+|---|---:|---:|
+| Cold | 4933.45 | 4913.65 |
+| Warm | 521.75 | 514.10 |
+| Edit | 829.85 | 832.40 |
+| Full edit | 5264.30 | 5248.85 |
+| Restore | 834.60 | 826.05 |
+
+Six alternating installed trials, 593 web files, peak including harness
+151.33 MiB. Small differences; edit +2.55 ms. Four alternating Element
+Plus trials with graph: standard 3934.00/431.85 ms cold/warm, lab
+4046.15/511.40 ms; process-tree peaks 83.08/82.92 MiB respectively.
+All 903 lab entries reused when warm, yet the richer graph still costs
+about 18.4% more warm time. Do not enable a second parser by default.
+
+Offline .NET regression with the installed standard scanner: cold
+32.994/33.121/32.869 s, warm 417/334/341 ms. Sampled peak 250.98 MiB,
+not a hard cap. All six preserved the native reference and ordered
+semantic diagnostics and 16231 edges after generated filename normalization.
+The private project's own gate remains red with 3065 issues.

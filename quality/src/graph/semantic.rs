@@ -10,6 +10,7 @@ use rusqlite::{Connection, params};
 mod index;
 mod refs;
 mod review;
+mod store;
 mod unused;
 use index::Index;
 
@@ -30,16 +31,21 @@ fn analyze(path: &str, text: &str) -> Option<Index> {
     Some(Index::collect(&built.semantic))
 }
 
-pub(super) fn publish(conn: &Connection, sources: &[Source]) -> Result<()> {
-    conn.execute_batch("CREATE TABLE web_analysis(path TEXT PRIMARY KEY, parsed INTEGER NOT NULL, symbols INTEGER, refs INTEGER, scopes INTEGER);")?;
+pub(super) fn publish(
+    conn: &Connection,
+    sources: &[Source],
+    location: Option<(&std::path::Path, &std::path::Path)>,
+) -> Result<()> {
+    let cache = location.and_then(|(home, root)| store::Store::open(home, root));
+    conn.execute_batch("CREATE TABLE web_analysis(path TEXT PRIMARY KEY, parsed INTEGER NOT NULL, symbols INTEGER, refs INTEGER, scopes INTEGER,reused INTEGER);")?;
     Index::schema(conn)?;
-    let mut add = conn.prepare("INSERT INTO web_analysis VALUES(?,?,?,?,?)")?;
+    let mut add = conn.prepare("INSERT INTO web_analysis VALUES(?,?,?,?,?,?)")?;
     for source in sources {
         if matches!(
             source.language,
             SourceLanguage::JavaScript | SourceLanguage::TypeScript | SourceLanguage::Tsx
         ) {
-            let index = analyze(&source.path, &source.text);
+            let (index, reused) = store::load(cache.as_ref(), source);
             let valid = index.is_some();
             let item = index.unwrap_or_default();
             item.insert(conn, &source.path)?;
@@ -48,9 +54,13 @@ pub(super) fn publish(conn: &Connection, sources: &[Source]) -> Result<()> {
                 valid,
                 item.bindings.len() as i64,
                 item.references as i64,
-                item.parents.len() as i64
+                item.parents.len() as i64,
+                reused
             ])?;
         }
+    }
+    if let Some(store) = cache {
+        store.finish();
     }
     Ok(())
 }
@@ -75,6 +85,7 @@ fn records_partial_coverage_without_rejecting_the_base_graph() -> Result<()> {
             make("bad.ts", "const =", SourceLanguage::TypeScript),
             make("skip.cs", "class C {}", SourceLanguage::CSharp),
         ],
+        None,
     )?;
     let stats: (i64, i64, i64) = db.query_row(
         "SELECT count(*),sum(parsed),sum(symbols) FROM web_analysis",

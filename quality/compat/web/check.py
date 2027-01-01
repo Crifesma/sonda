@@ -133,6 +133,33 @@ def api_graph(root):
                            server.name, "--incoming"], check=True, capture_output=True, text=True)
     assert "calls_api" in proc.stdout
 
+def graph_bindings(root):
+    import sqlite3
+    from contextlib import closing
+
+    component = root / "View.tsx"
+    source = ("import {Card} from './card'; const price=1; "
+              "function get(){return price} const View=()=> <Card price={get()}/>;")
+    (root / "card.ts").write_text("export const Card=1;")
+    component.write_text(source)
+    for text, hits in ((source, 0), (source, 2), (source.replace("get()", "fetchValue()"), 1)):
+        component.write_text(text)
+        folder, _ = scan(root, "react", flags=("--graph",))
+        with closing(sqlite3.connect((folder / "graph.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='web_analysis'").fetchone():
+                assert not os.environ.get("EXPECT_OXC")
+                return
+            assert db.execute("SELECT SUM(reused) FROM web_analysis").fetchone() == (hits,)
+            rows = db.execute(
+                "SELECT caller.name,r.role,t.name FROM web_refs r "
+                "JOIN web_bindings t ON t.path=r.path AND t.id=r.target "
+                "JOIN web_bindings caller ON caller.path=r.path AND caller.id=r.owner"
+            ).fetchall()
+            name = "fetchValue" if hits == 1 else "get"
+            assert sorted(rows) == sorted([(name, "read", "price"), ("View", "component", "Card"),
+                                           ("View", "call", name)])
+
+
 def incremental(root):
     path = root / "Colors.scss"
     path.write_text("a{color:#12345;}")
@@ -274,6 +301,6 @@ def null_config(root):
 
 
 if __name__ == "__main__":
-    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config, semantic_cache, linked_cache, intersection_cache):
+    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config, semantic_cache, linked_cache, intersection_cache, graph_bindings):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))

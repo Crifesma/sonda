@@ -160,3 +160,25 @@ rule mapping, or broader suppression. A maintenance finding is not a
 confirmed bug. No S4325 improvement (2/449); the majority of the new
 matches are the same idiom, not 111 independent semantic capabilities.
 This is in-sample agreement, not an external estimate of accuracy.
+
+### M3m.6 installed replay
+
+Same four exports, frozen mapped path/line multisets. Both installed
+builds retain 4309 base graph edges and all native findings, gate and
+hotspot signals. Standard web analysis now checks one conservative
+assignment shape discovered in the Oxc trial: immediately after a local
+let initializer, each branch makes a single direct replacement without
+an observed read. Do not remove possible initializer side effects.
+Deduplicate against native coordinates after loading the syntax cache.
+
+| Version | Matched | Extra | Missed | Relative precision | Relative recall |
+|---|---:|---:|---:|---:|---:|
+| M3l.6 | 956 | 340 | 575 | 73.77% | 62.44% |
+| M3m.6 | 957 | 340 | 574 | 73.79% | 62.51% |
+
+One additional match: Element Plus, table-v2 use-columns.ts:103.
+No lost observations. Lab review rows are deliberately excluded; they
+are not a second list to add to raw counts. No S4325 improvement.
+The four sets contain no S1481 positives, so no recall claim for unused
+locals. The six S1128 labels on Vue components cannot be assessed by
+the JS/TS-only Oxc index. Other project shapes remain unverified.

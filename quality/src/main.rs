@@ -405,7 +405,7 @@ fn scan(
             selected.join(", ")
         ));
     }
-    append_graph(&mut md, options.graph, run.path(), &root, &report, &id);
+    append_graph(&mut md, &options, run.path(), &root, &report, &id);
     if !detail.is_empty() {
         md.push_str("\n[Informe semántico](SEMANTIC.md)\n");
     }
@@ -422,15 +422,15 @@ fn scan(
 
 fn append_graph(
     md: &mut String,
-    requested: bool,
+    options: &ScanOptions<'_>,
     dir: &Path,
     root: &Path,
     report: &Value,
     id: &str,
 ) {
-    if requested {
+    if options.graph {
         let db = dir.join("graph.sqlite");
-        match graph::build(root,report,&db) {
+        match graph::build_cached(root,report,&db,Some(options.cache)) {
             Ok(count)=>{md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n"));
                 #[cfg(feature="oxc-lab")]
                 md.push_str("Grafo web experimental: consulta web_bindings, web_scopes y web_refs en graph.sqlite para resolver usos locales por ámbito.\n");

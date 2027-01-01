@@ -39,3 +39,22 @@ lab/review-message-origin checks a literal wildcard target on direct
 window.postMessage calls. Locally shadowed globals are ignored. No
 sensitive data flow is inferred; a wildcard alone is not a vulnerability.
 These rows neither create nor mark native hotspots as reviewed.
+
+## Cache and verification
+
+The experimental build stores local facts under QUALITY_HOME in a
+separate oxc-cache.sqlite, keyed by project, versioned source, tool
+lockfile, relative path and bytes. Corrupt or missing entries fall back
+to analysis. Graph publication still rebuilds the private SQLite
+snapshot: a cache hit is not free. web_analysis.reused distinguishes
+reuse from fresh parsing. The standard build neither constructs this
+index nor executes the lab rules. Run the preview CLI integration
+checks with EXPECT_OXC=1 and QUALITY_BIN pointing at the experimental
+installation to require the extra tables and verify edits.
+
+The installed lab replay indexed 1242 JS/TS-family files including
+declarations. 126146 resolved reference occurrences: 70056 reads,
+36332 direct calls, 13963 type uses, 3924 JSX component uses, 1601
+writes and 270 updates. No missing target binding joins. The 4309
+original file relationships are a different measure. These are local
+static relationships, not a full project call graph.

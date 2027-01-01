@@ -5,14 +5,18 @@ use anyhow::{Result, ensure};
 use rusqlite::{Connection, params};
 use std::path::Path;
 
-pub(super) struct Cache {
+pub(crate) struct Cache {
     db: Connection,
     revision: String,
 }
 
 impl Cache {
     pub(super) fn open(home: &Path, root: &Path) -> Result<Self> {
-        let path = home.join("web-cache.sqlite");
+        Self::open_store(home, root, "web-cache.sqlite")
+    }
+
+    pub(crate) fn open_store(home: &Path, root: &Path, file: &str) -> Result<Self> {
+        let path = home.join(file);
         ensure!(!path.is_symlink(), "Caché web no válida");
         let db = Connection::open(path)?;
         db.busy_timeout(std::time::Duration::ZERO)?;
@@ -27,6 +31,7 @@ impl Cache {
                 include_str!("../web.rs"),
                 include_str!("markup.rs"),
                 include_str!("members.rs"),
+                include_str!("overwrites.rs"),
                 include_str!("react.rs"),
                 include_str!("vue.rs"),
                 include_str!("typescript.rs"),
@@ -46,11 +51,15 @@ impl Cache {
         })
     }
 
-    pub(super) fn key(&self, path: &str, hash: &str, react: bool) -> String {
+    pub(crate) fn key(&self, path: &str, hash: &str, react: bool) -> String {
         hex_digest(format!("{}:{react}:{hash}:{path}", self.revision).as_bytes())
     }
 
     pub(super) fn get(&self, key: &str) -> Option<(Vec<Finding>, Facts)> {
+        self.load(key)
+    }
+
+    pub(crate) fn load<T: serde::de::DeserializeOwned>(&self, key: &str) -> Option<T> {
         let (body, digest): (Vec<u8>, String) = self
             .db
             .prepare_cached(
@@ -66,7 +75,11 @@ impl Cache {
     }
 
     pub(super) fn put(&self, key: &str, findings: &[Finding], facts: &Facts) -> Result<()> {
-        let body = serde_json::to_vec(&(findings, facts))?;
+        self.save(key, &(findings, facts))
+    }
+
+    pub(crate) fn save<T: serde::Serialize>(&self, key: &str, data: &T) -> Result<()> {
+        let body = serde_json::to_vec(data)?;
         if body.len() <= 1_048_576 {
             self.db
                 .prepare_cached("INSERT OR REPLACE INTO observations VALUES (?,?,?)")?
@@ -75,7 +88,7 @@ impl Cache {
         Ok(())
     }
 
-    pub(super) fn finish(self) -> Result<()> {
+    pub(crate) fn finish(self) -> Result<()> {
         self.db.execute_batch(
             "DELETE FROM observations WHERE rowid IN
           (SELECT rowid FROM observations ORDER BY rowid DESC LIMIT -1 OFFSET 10000); COMMIT",
