@@ -1258,3 +1258,7 @@ Reuse the bounded relations reader, require matching run and C# inventory, retai
 ### M3o.4 — Connect HTTP controllers to local constructor dependencies
 
 Follow frontend imports through literal API routes and HTTP constructor parameters. Resolve only unique local simple type names. Test an end-to-end path and reject duplicate service declarations. Keep static type evidence distinct from Roslyn calls.
+
+### M3o.5 — Prioritize changed paths in bounded Markdown
+
+Add an explicit --changed path to context. Show direct impact ahead of the symbol summary under the same global byte cap. Reject paths absent from the selected report, with no filesystem fallback.

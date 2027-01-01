@@ -114,6 +114,9 @@ enum Action {
     Context {
         #[command(flatten)]
         selection: Selection,
+        /// Prioriza los consumidores y dependencias de una ruta exacta del índice
+        #[arg(long)]
+        changed: Option<String>,
         /// Tamaño máximo de la salida UTF-8 en bytes
         #[arg(long, default_value_t = 4096)]
         max_bytes: usize,
@@ -543,6 +546,7 @@ fn execute() -> Result<u8> {
         ),
         Action::Context {
             selection: q,
+            changed,
             max_bytes,
         } => {
             ensure!(
@@ -550,7 +554,10 @@ fn execute() -> Result<u8> {
                 "Tamaño permitido: 512–65536 bytes"
             );
             let db = graph_path(&home, &q.analysis, q.depth, q.limit)?;
-            print!("{}", graph::context::render(&db, &q, max_bytes)?);
+            print!(
+                "{}",
+                graph::context::render(&db, &q, max_bytes, changed.as_deref())?
+            );
             Ok(0)
         }
         Action::Impact(q) => {

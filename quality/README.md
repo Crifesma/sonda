@@ -376,3 +376,10 @@ and a controller constructor type (requires_type). The last edge requires
 one local declaration by simple name. It does not prove that a specific
 action invoked the service, that a container selected an implementation,
 or that a generated client or dynamic URL can be resolved.
+
+    quality context --analysis RUN_ID Get --changed Composition/Orders.cs --max-bytes 2048
+
+The optional exact, project-relative path puts direct consumers before
+outgoing dependencies, preferring specific relations over imports within
+each direction. A missing path is rejected. This is a user-supplied focus,
+not an implicit git diff; no local checkout or model is consulted.
