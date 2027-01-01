@@ -356,6 +356,7 @@ fn load(
     now: discovery::Files,
     mut selected: automatic::Selection,
 ) -> Result<Option<Summary>> {
+    let mut timer = crate::timing::Timer::start();
     let manifest = &mut selected.manifest;
     let before = discovery::baseline(manifest);
     if manifest.outputs.is_some()
@@ -378,7 +379,9 @@ fn load(
     let cache = home.join("snapshot-cache");
     private_dir(&cache)?;
     let mut plan = dependencies::Plan::new(manifest, &changes, &key)?;
+    timer.mark("snapshot.verify");
     plan.execute(home, &cache, manifest)?;
+    timer.mark("snapshot.execute");
     if plan.has_misses() {
         ensure!(
             manifest.verify(root, &discovery::scan(root)?)? == changes,
@@ -395,6 +398,7 @@ fn load(
     summary.inputs = selected.manifest.files;
     summary.inputs.extend(changes);
     discovery::record(home, run, root, &before, &now, false)?;
+    timer.mark("snapshot.publish");
     Ok(Some(summary))
 }
 
@@ -404,10 +408,12 @@ pub(crate) fn catalog_path(home: &Path, root: &Path) -> Result<PathBuf> {
 }
 
 pub(crate) fn run(home: &Path, root: &Path, dir: &Path) -> Result<Option<Summary>> {
+    let mut timer = crate::timing::Timer::start();
     let now = discovery::scan(root)?;
     let Some(selected) = automatic::select(home, root, &now)? else {
         return Ok(None);
     };
+    timer.mark("snapshot.select");
     load(home, root, dir, now, selected)
 }
 

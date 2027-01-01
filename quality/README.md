@@ -393,3 +393,8 @@ For reconstructed .NET scans, the materialized batch graph cache includes
 the NDJSON byte digest, expected edge count and bridge version in addition
 to the validated base file set. The separate run-bound JSON bridge remains
 outside the cache. A failed batch merge is not saved as a complete graph.
+
+Set QUALITY_TIMINGS=1 to print path-free elapsed milliseconds on stderr.
+The native phase includes concurrent inventory work. snapshot.* phases
+are nested within supplemental; do not sum them twice. Measure end-to-end
+latency separately to include startup and final writes.

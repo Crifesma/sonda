@@ -1287,3 +1287,7 @@ With --graph, one cold pair: M3n 39.029 s, M3o 38.244 s, sampled M3o peak
 Roslyn call projections. Eight additional warm samples in two series:
 M3n median 547.5 ms, M3o 510 ms, with M3o outliers up to 1209 ms.
 Do not promote optional modes or claim strict latency acceptance.
+
+### M3p.1 — Profile offline scanner stages without source data
+
+Fresh standard build with graph and unchanged inputs: 37.952 s / 601 ms total, 250.80 MiB sampled peak. Native cold 10701 ms, supplemental 25865 ms (including selection 2449 and project execution 23197), graph 1289 ms. Both native and ordered normalized streams matched. Prioritize Roslyn project execution; SQLite alone cannot close the cold gap. Timings are opt-in.

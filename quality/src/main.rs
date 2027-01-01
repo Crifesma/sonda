@@ -20,6 +20,7 @@ mod snapshot;
 mod solution;
 mod supervisor;
 mod syntax;
+mod timing;
 mod web;
 
 use anyhow::{Context, Result, ensure};
@@ -329,6 +330,7 @@ fn scan(
     rules: dispatch::Mode,
     pack: &[String],
 ) -> Result<u8> {
+    let mut clock = timing::Timer::start();
     let detector = dispatch::Engine::load(rules, home)?;
     let requested = std::path::absolute(root)?;
     let root = root.canonicalize()?;
@@ -398,6 +400,7 @@ fn scan(
     let partial_solution = semantic.is_none()
         && (needs_worker || snapshot::catalog_path(home, &root)?.try_exists()?);
     let cache_lock = incremental::configure(&mut cmd, options.cache, &root, !partial_solution)?;
+    clock.mark("prepare");
     let mut child = cmd
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -411,7 +414,9 @@ fn scan(
         "No se pudo completar la ejecución aislada del motor ({})",
         status
     );
+    clock.mark("native");
     let snapshot = supplemental_analysis(home, &root, run.path(), partial_solution, &mut gaps)?;
+    clock.mark("supplemental");
     let mut report: Value = serde_json::from_slice(&fs::read(&json)?)?;
     ensure!(
         report["tool"] == "sonda" && report["version"] == "0.4.1" && report["report_version"] == 1,
@@ -453,7 +458,9 @@ fn scan(
             selected.join(", ")
         ));
     }
+    clock.mark("reports");
     append_graph(&mut md, &options, run.path(), &root, &report, &id);
+    clock.mark("graph");
     if !detail.is_empty() {
         md.push_str("\n[Informe semántico](SEMANTIC.md)\n");
     }
