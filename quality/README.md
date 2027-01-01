@@ -454,3 +454,14 @@ counts and aggregate microseconds by phase and rule. Rule times are
 nested inside semantic, not additive; facts include hashing. This is
 not wall time for the sandboxed multiprocess CLI. Probe code is
 compiled out of normal builds. Keep inventories and output private.
+
+### M3r local preview qualification
+
+The standard macOS ARM64 M3r.6 preview passes the offline evidence
+gate on the measured corpus. Use the versioned standard launcher for
+local evaluation; it includes the bounded producer path automatically.
+No extra speed flag is needed. Oxc remains a separate experiment.
+Preserve prior installations as controls. A different host, SDK, source
+revision, reference set or pack needs new measurements. This is not a
+production release or a hard process memory limit. See the
+[milestone record](MILESTONES.md#m3r6--qualify-the-standard-local-preview).

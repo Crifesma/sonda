@@ -1367,3 +1367,7 @@ Small complete producer requests can write a separate metadata-only companion be
 ### M3r.5 — Reuse adjacent graph labels without retaining compilations
 
 Cache only the last evidence path and source display key by symbol identity; release the symbol at each tree boundary. Check registration names before formatting DI types. Graph controls and series parity passed. Development pair before the explicit end-of-tree release: 33115 / 422 ms, peak 252.08 MiB, graph 5649 ms vs 5676 ms in M3r.4. All 1147 diagnostics and 16231 edges matched in order after normalization. No isolated speedup inferred from one pair.
+
+### M3r.6 — Qualify the standard local preview
+
+PASS on this installed macOS ARM64 corpus. Three consecutive standard cold scans with timers off: 32932 / 31937 / 31886 ms; peak sampled process-tree RSS 251.47 / 250.62 / 252.08 MiB. Unchanged 328 / 327 / 416 ms. No threshold changes. Full native parity, ordered diagnostics and graph byte-identical to M3q.1. Final native-only ABBA 9058 / 8559 / 8722 / 9016 ms with equal full JSON (4.39% lower mean). Four web replays per variant, twelve call controls, mixed edits and context budgets passed. Promote as the local evaluation reference only. Keep Oxc optional. The 32 s and 230 MiB stretch targets remain open. Next: investigate peak memory in isolated large ranges before expanding reuse.
