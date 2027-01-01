@@ -17,7 +17,7 @@ internal static class Snapshot
 {
     private const string RegexGeneratorHash = "FF328569425DE9D7D2620A70B188154FACB8EA14078D55F30E2927FD4A0B934F";
     private sealed record Input(string Name, string Folder, string Language, bool Exe, bool Nullable,
-        string[] Defines, string[] NoWarn, string[] References, string[] Sources, int Start, int End, bool Metadata);
+        string[] Defines, string[] NoWarn, string[] References, string[] Sources, int Start, int End, bool Metadata, bool EmitReference);
 
     internal static void Series(string scratch)
     {
@@ -49,7 +49,7 @@ internal static class Snapshot
     {
         using var source = File.OpenRead(Path.Combine(scratch, "request"));
         using var output = File.Create(Path.Combine(scratch, "pending"));
-        if (mode == 's') Run(source, output);
+        if (mode == 's') Run(source, output, scratch);
         else if (mode == 'r') GenerateRegex(source, output);
         else throw new InvalidDataException("Unknown snapshot request.");
     }
@@ -79,7 +79,7 @@ internal static class Snapshot
         }
     }
 
-    private static void Run(Stream source, Stream output)
+    private static void Run(Stream source, Stream output, string scratch = null)
     {
         var phases = Environment.GetEnvironmentVariable("QUALITY_TIMINGS") == "1" ? new Phases() : null;
         var input = ReadInput(source);
@@ -94,11 +94,7 @@ internal static class Snapshot
 
         if (input.Metadata)
         {
-            var options = new Microsoft.CodeAnalysis.Emit.EmitOptions(metadataOnly: true, includePrivateMembers: false);
-            if (!compilation.Emit(output, options: options).Success)
-            {
-                throw new InvalidDataException("Cannot refresh the project reference.");
-            }
+            EmitReference(compilation, output);
             return;
         }
         for (int i = input.Start; i < input.End; i++)
@@ -111,6 +107,21 @@ internal static class Snapshot
             phases?.Record(4);
             WriteRow(output, i, graph, diagnostics, i + 1 == input.End ? phases : null);
             phases?.Restart();
+        }
+        // Only a complete small-project request can publish a companion.
+        if (scratch != null && input.EmitReference && input.Start == 0 && input.End == trees.Count)
+        {
+            using var reference = File.Open(Path.Combine(scratch, "reference.dll"), FileMode.CreateNew, FileAccess.Write);
+            EmitReference(compilation, reference);
+        }
+    }
+
+    private static void EmitReference(CSharpCompilation compilation, Stream output)
+    {
+        var options = new Microsoft.CodeAnalysis.Emit.EmitOptions(metadataOnly: true, includePrivateMembers: false);
+        if (!compilation.Emit(output, options: options).Success)
+        {
+            throw new InvalidDataException("Cannot refresh the project reference.");
         }
     }
 
@@ -164,7 +175,8 @@ internal static class Snapshot
             obj.GetProperty("Language").GetString(), obj.GetProperty("Exe").GetBoolean(),
             obj.GetProperty("Nullable").GetBoolean(), List("Defines"), List("NoWarn"),
             List("References"), List("Sources"), obj.GetProperty("Start").GetInt32(),
-            obj.GetProperty("End").GetInt32(), obj.GetProperty("Metadata").GetBoolean());
+            obj.GetProperty("End").GetInt32(), obj.GetProperty("Metadata").GetBoolean(),
+            obj.TryGetProperty("EmitReference", out var emit) && emit.GetBoolean());
     }
 
     private static void WriteRow(Stream output, int index, SemanticGraph graph, IEnumerable<Diagnostic> diagnostics, Phases phases)

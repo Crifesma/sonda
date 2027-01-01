@@ -49,6 +49,7 @@ impl Series {
         dir: &Path,
         p: &Project,
         mode: &str,
+        emit_reference: bool,
     ) -> Result<PathBuf> {
         if !small(p) {
             self.0 = None;
@@ -61,7 +62,7 @@ impl Series {
             self.0 = Some(Worker::start(home)?);
         }
         let worker = self.0.as_mut().context("Motor no disponible")?;
-        let recycle = worker.request(dir, mode)?;
+        let recycle = worker.request(dir, mode, emit_reference)?;
         if recycle {
             self.0 = None;
         }
@@ -85,10 +86,12 @@ impl Worker {
         })
     }
 
-    fn request(&mut self, dir: &Path, mode: &str) -> Result<bool> {
+    fn request(&mut self, dir: &Path, mode: &str, emit_reference: bool) -> Result<bool> {
         let path = self.scratch.path();
         let ready = path.join("reply");
         let output = path.join("pending");
+        let reference = path.join(super::dependencies::API);
+        ensure!(!reference.try_exists()?, "Referencia residual del motor");
         fs::copy(dir.join("request"), path.join("request"))?;
         let signal = if mode == "--regex" { b'r' } else { b's' };
         self.child
@@ -104,12 +107,21 @@ impl Worker {
             );
             ensure!(
                 start.elapsed() < Duration::from_secs(60)
+                    && !reference.metadata().is_ok_and(|m| m.len() > MAX_BYTES)
                     && !output.metadata().is_ok_and(|m| m.len() > MAX_BYTES),
                 "Lote fuera de límites"
             );
             std::thread::sleep(Duration::from_millis(2));
         }
         ensure!(ready.metadata()?.len() <= MAX_BYTES, "Salida excesiva");
+        if reference.try_exists()? {
+            let len = reference.metadata()?.len();
+            ensure!(
+                (1..=MAX_BYTES).contains(&len) && emit_reference && mode == "--snapshot",
+                "Referencia no válida"
+            );
+            fs::rename(reference, dir.join(super::dependencies::API))?;
+        }
         fs::rename(ready, dir.join("reply"))?;
         self.requests += 1;
         Ok(self.requests >= 16 || path.join("retire").try_exists()?)

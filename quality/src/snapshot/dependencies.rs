@@ -10,7 +10,23 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const API: &str = "reference.dll";
+pub(super) const API: &str = "reference.dll";
+
+fn reference_digest(
+    series: &mut super::series::Series,
+    home: &Path,
+    dir: &Path,
+    project: &super::Project,
+) -> Result<String> {
+    let reference = dir.join(API);
+    // Old workers and large projects still emit separately.
+    if !reference.try_exists()? {
+        let reply = batch(series, home, dir, project, 0, 0, false)?;
+        fs::rename(reply, &reference)?;
+        fs::remove_file(dir.join("request"))?;
+    }
+    hash(&reference)
+}
 
 struct Entry {
     folder: PathBuf,
@@ -178,13 +194,10 @@ impl Plan {
                 if project.discovered {
                     super::bootstrap::generate(&mut series, home, dir, &mut project)?;
                 }
-                let mut summary = evaluate(&mut series, home, dir, &m.root, id, &project)?;
+                let mut summary = evaluate(&mut series, home, dir, &m.root, id, &project, refresh)?;
                 summary.generated = project.sources.len() - authored;
                 if refresh {
-                    let reply = batch(&mut series, home, dir, &project, 0, 0)?;
-                    fs::rename(reply, dir.join(API))?;
-                    fs::remove_file(dir.join("request"))?;
-                    summary.metadata = Some(hash(&dir.join(API))?);
+                    summary.metadata = Some(reference_digest(&mut series, home, dir, &project)?);
                 }
                 let hashes = results(dir)?;
                 fs::write(

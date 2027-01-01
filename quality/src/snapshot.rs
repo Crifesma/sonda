@@ -252,6 +252,7 @@ fn batch(
     p: &Project,
     start: usize,
     end: usize,
+    emit_reference: bool,
 ) -> Result<PathBuf> {
     let input = dir.join("request");
 
@@ -263,6 +264,7 @@ fn batch(
         start: usize,
         end: usize,
         metadata: bool,
+        emit_reference: bool,
     }
     let mut file = BufWriter::new(File::create(&input)?);
     serde_json::to_writer(
@@ -272,6 +274,7 @@ fn batch(
             start,
             end,
             metadata: end == 0,
+            emit_reference,
         },
     )?;
     file.flush()?;
@@ -281,6 +284,7 @@ fn batch(
         dir,
         p,
         if end == 0 { "metadata" } else { "--snapshot" },
+        emit_reference,
     )
 }
 
@@ -320,6 +324,7 @@ fn evaluate(
     root: &Path,
     id: usize,
     p: &Project,
+    refresh: bool,
 ) -> Result<Summary> {
     let mut out = Streams {
         diagnostics: BufWriter::new(File::create(dir.join(DIAGNOSTICS))?),
@@ -330,7 +335,15 @@ fn evaluate(
         let width = if p.sources.len() > 200 { 152 } else { 200 };
         for (part, chunk) in p.sources.chunks(width).enumerate() {
             let start = part * width;
-            let reply = batch(series, home, dir, p, start, start + chunk.len())?;
+            let reply = batch(
+                series,
+                home,
+                dir,
+                p,
+                start,
+                start + chunk.len(),
+                refresh && chunk.len() == p.sources.len(),
+            )?;
             out.collect(&reply, root, id, chunk, start)?;
         }
         out.summary.projects += 1;

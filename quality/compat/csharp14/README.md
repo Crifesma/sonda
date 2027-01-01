@@ -817,3 +817,19 @@ M3d.3a. The legacy adapter now writes into the temporary fixture
 workspace outside the input, not over the CLI's semantic-graph.json.
 Also run check_dependencies.py and check_series.py with the same
 QUALITY_BIN and private QUALITY_HOME.
+
+### Same-request metadata for bounded producers
+
+When a changed project supplies references, Rust requests a companion
+only for a complete range. Small series requests may emit reference.dll
+in the private worker scratch directory after diagnostics and graph
+collection, from the same compilation. No input chooses the output path.
+The worker closes both artifacts before signaling completion. The parent
+checks request intent and size, moves the companion into the unpublished
+entry and hashes it as before. An emission failure aborts publication.
+No compilation survives the request. One-shot and older workers without
+a companion keep the separate metadata request. The legacy series
+receipt and the standard scanner command do not change.
+
+Use check_dependencies.py to exercise producer edits, consumer changes,
+broken emission and recovery, and check_series.py for legacy comparison.

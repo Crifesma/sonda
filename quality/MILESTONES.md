@@ -1359,3 +1359,7 @@ ABBA sequence, one cold and unchanged scan per private home, identical offline c
 ### M3r.3 — Share ordered CSharp sink candidates and index repeated word counts
 
 Cache only immutable candidate nodes per function. Keep rule-specific flow, checks, findings and source order. Defer call resolution for unrelated names; preserve controller fallbacks. Cap large-scope word maps at 4096 entries with exact legacy fallback. Two new boundary tests, 1361 core tests passed; corrected a pre-existing Clippy match guard in the C++ module without changing its predicate. Two-job native ABBA: 8978 / 8621 / 8586 / 9030 ms. All four complete raw JSON values equal. Mean native time fell 4.45% in this sample; not an end-to-end claim.
+
+### M3r.4 — Emit producer metadata within the bounded analysis request
+
+Small complete producer requests can write a separate metadata-only companion before publishing their reply. Older workers and larger projects retain the two-request path. Direct synthetic check: identical analysis replies, public member present and private member absent. Dependency refresh and recovery passed with both workers; series matched legacy. Development pair 34039 / 422 ms, 253.75 MiB, all parity checks passed. Very little memory margin; not a qualification.

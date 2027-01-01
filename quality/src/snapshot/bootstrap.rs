@@ -326,7 +326,7 @@ pub(super) fn generate(
     req["End"] = 0.into();
     req["Metadata"] = false.into();
     fs::write(dir.join("request"), serde_json::to_vec(&req)?)?;
-    let reply = series.run(home, dir, p, "--regex")?;
+    let reply = series.run(home, dir, p, "--regex", false)?;
     let generated: Vec<String> = serde_json::from_slice(&fs::read(reply)?)?;
     for (i, text) in generated.iter().enumerate() {
         let file = dir.join(format!("gen{i}.cs"));
