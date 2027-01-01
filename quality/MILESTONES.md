@@ -1008,3 +1008,28 @@ peak sampled 252.48 MiB (not a cap). All six matched the native reference
 and ordered semantic results after generated filename normalization
 (16231 edges). Target remains red, 3065 issues and five report warnings;
 the fork gates are separate.
+
+### M3l.1 — Trace S4325 to typed analysis and isolate null settings
+
+[SonarJS rule mapping](https://github.com/SonarSource/SonarJS/blob/master/packages/analysis/src/jsts/rules/README.md)
+and cached 12.3.0.39932 bridge: S4325 decorates typescript-eslint
+no-unnecessary-type-assertion. The bridge filters some generic call
+casts, any/unknown conversions and strict nullable unions. Both archived
+scanner logs found zero tsconfig files. That does not prove exact inferred
+compiler flags, plugin version for each scan or production semantics.
+
+Offline reference: 1241 TS/TSX files excluding declarations, four
+SHA-pinned exports. One TypeScript 5.9.3 Program per project, ESNext,
+Bundler, JSX preserve, types [], strictNullChecks toggled. ESLint
+9.39.2 Linter with parser and plugin 8.79.0, only the above external
+rule, inline directives disabled. No project configs, scripts or installs.
+Path/line multiplicity against 449 frozen labels (matched / extra):
+
+| Mode | Pinia | Zustand | React Hook Form | Element Plus | Total |
+|---|---:|---:|---:|---:|---:|
+| Strict | 10/4 | 5/18 | 21/25 | 175/111 | 211/158 |
+| Loose | 17/4 | 11/21 | 120/50 | 300/231 | 448/306 |
+
+The sensitivity is real; the upstream rule alone is not SonarJS. Missing
+dependencies and missing configs matter. Do not default to loose mode or
+convert all postfix assertions into issues. Keep the experiment isolated.
