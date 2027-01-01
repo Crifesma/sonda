@@ -84,3 +84,22 @@ noNonNullAssertion is a different policy and excluded from S4325.
 Of 138 Biome S6571 candidates, 111 concern neutral unknown intersections;
 use that observation to test an independent native rule, not to import
 a second runtime. No new external binary on the default path.
+
+## M3l.5 impact and admission order
+
+Rank by consequence and proof quality before label volume. These are
+M3k.6 counts, not confirmed defect or severity estimates.
+
+| Priority | Evidence | Decision |
+|---|---|---|
+| Security invariant | Four native review locations in Element Plus, zero confirmed vulnerabilities reported across the four exports | Require exact hotspot and gate parity. No security ground truth in the mapped issue set; do not trade away review coverage for matches. |
+| Reliability investigation | S6551: 18 misses, 0 matches. S1854: 15 misses, 5 extras | String conversions need object and coercion evidence. Assignment examples include compile-time type fixtures; require scope and read/write evidence before extending. |
+| Admit to trial | S6571: 115 misses, 24 matches, zero extra | 111 missing coordinates involve neutral unknown intersections. Local type identity can be verified without an external checker. |
+| Defer | S3735: 24 misses, all void calls | Native filter protects intentional promise consumption. Require a return-type proof before expansion. |
+| Defer | S4325: 447 misses | 448 loose Oxlint matches come with 296 extras and peak memory over budget. Do not weaken null checks. |
+| Precision first | S7721: 39 extras vs 14 misses; S6582: 41 vs 10; S4144: 39 vs 9 | Review additional coordinates before broadening. |
+
+The 1260 labels outside the existing mapping do not enter these scores.
+Do not change denominators to claim an improvement. Trial must preserve
+all old matches, add no unmatched locations, keep the separate graph and
+native results intact, and demonstrate acceptable installed CLI performance.

@@ -1070,3 +1070,10 @@ Oxlint typed exceeded 256 MiB on both large exports. Biome's constituent
 rule matched 138/139 with zero extras. Compare individual rule families,
 not total CLI times. Only a native, single-pass improvement proceeds
 to the integration trial.
+
+### M3l.5 — Rank mapped gaps by impact and strength of evidence
+
+[Admission criteria](compat/web/engines.md#m3l5-impact-and-admission-order).
+Preserve security review signals and require type or data-flow evidence
+for reliability rules. Trial neutral unknown intersections first, without
+remapping labels, modifying suppression policy or changing native gates.
