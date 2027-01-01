@@ -1,5 +1,10 @@
 //! One private materialization per workspace and flavor. Never hard-link reports.
-use super::*;
+#[cfg(test)]
+use super::publish_graph;
+use super::{
+    Connection, Context, Digest, GraphBuild, NamedTempFile, Path, Result, Sha256, Source, bail, fs,
+    hex_digest,
+};
 use std::io::{Read, Write};
 
 pub(super) struct Snapshot {
