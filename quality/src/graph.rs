@@ -84,7 +84,7 @@ struct GraphBuild {
 /// still matches the report. Returns the number of resolved, direct edges.
 #[cfg(test)]
 fn build(root: &Path, report: &serde_json::Value, db: &Path) -> Result<usize> {
-    build_cached(root, report, db, None)
+    Ok(build_cached(root, report, db, None)?.0)
 }
 
 pub fn build_cached(
@@ -92,7 +92,7 @@ pub fn build_cached(
     report: &serde_json::Value,
     db: &Path,
     home: Option<&Path>,
-) -> Result<usize> {
+) -> Result<(usize, bool)> {
     let root = root.canonicalize().context("canonicalize project root")?;
     let entries = report
         .get("files")
@@ -105,9 +105,20 @@ pub fn build_cached(
     let mut data = GraphBuild::default();
     let mut sources = load_sources(&root, entries, &mut data)?;
     sources.sort_by(|a, b| a.path.cmp(&b.path));
-    let snapshot = home.map(|dir| snapshot::Snapshot::new(dir, &root, &sources, &data));
+    let dir = db.parent().context("report directory")?;
+    let batch = report
+        .pointer("/quality/snapshot/counts/edges")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|_| !dir.join("semantic-graph.json").exists());
+    let snapshot = home.and_then(|home| {
+        let mut cache = snapshot::Snapshot::new(home, &root, &sources, &data);
+        if let Some(expected) = batch {
+            cache.bind_batch(dir, expected).ok()?;
+        }
+        Some(cache)
+    });
     if let Some(count) = snapshot.as_ref().and_then(|s| s.restore(db).ok()) {
-        return Ok(count);
+        return Ok((count, batch.is_some()));
     }
     let source_paths = sources
         .iter()
@@ -120,10 +131,18 @@ pub fn build_cached(
     api::connect(&sources, &mut data)?;
     links::connect(&mut data);
     let count = publish_graph(db, &sources, &data, home.map(|h| (h, root.as_path())))?;
+    let extra = if batch.is_some() {
+        let Ok(Some(added)) = crate::relations::bridge::append(dir, report) else {
+            return Ok((count, false));
+        };
+        added
+    } else {
+        0
+    };
     if let Some(cache) = snapshot {
         let _ = cache.save(db);
     }
-    Ok(count)
+    Ok((count + extra, batch.is_some()))
 }
 
 // Do not parallelize the C# pipeline or large individual parse trees.

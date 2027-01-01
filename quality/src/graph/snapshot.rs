@@ -52,6 +52,20 @@ impl Snapshot {
         }
     }
 
+    pub(super) fn bind_batch(&mut self, dir: &Path, count: u64) -> Result<()> {
+        let path = dir.join("snapshot-graph.ndjson");
+        if !path.symlink_metadata()?.is_file() || path.metadata()?.len() > 134_217_728 {
+            bail!("invalid batch artifact")
+        }
+        let mut digest = Sha256::new();
+        digest.update(self.key);
+        digest.update(include_bytes!("../relations/bridge.rs"));
+        digest.update(count.to_le_bytes());
+        std::io::copy(&mut fs::File::open(path)?, &mut digest)?;
+        self.key = digest.finalize().into();
+        Ok(())
+    }
+
     pub(super) fn save(&self, db: &Path) -> Result<()> {
         if fs::metadata(db)?.len() > 134_217_728 {
             bail!("snapshot too large")
@@ -136,5 +150,22 @@ fn snapshot_is_private_and_content_bound() -> Result<()> {
     fs::write(&cache.path, bytes)?;
     assert!(cache.restore(&next).is_err());
     assert_eq!(fs::read(next)?, b"changed");
+    Ok(())
+}
+
+#[test]
+fn batch_identity_includes_bytes_and_expected_count() -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    let make = || Snapshot::new(dir, dir, &[], &GraphBuild::default());
+    let key = |bytes: &str, count| -> Result<[u8; 32]> {
+        fs::write(dir.join("snapshot-graph.ndjson"), bytes)?;
+        let mut snapshot = make();
+        snapshot.bind_batch(dir, count)?;
+        Ok(snapshot.key)
+    };
+    assert_ne!(make().key, key("one", 1)?);
+    assert_ne!(key("one", 1)?, key("two", 1)?);
+    assert_ne!(key("one", 1)?, key("one", 2)?);
     Ok(())
 }

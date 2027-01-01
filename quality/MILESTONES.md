@@ -1268,3 +1268,22 @@ Add an explicit --changed path to context. Show direct impact ahead of the symbo
 Large-project validation identified a separate NDJSON path. Import it only
 from the current private run after the native/compiler inventory check,
 verify row counts, namespace IDs by project and omit unindexed evidence.
+
+### M3o.6 — Bind reusable batch graphs and measure installed previews
+
+[Web measurements and controls](compat/web/semantic-graph.md): preserve
+4309 prior edges, add 2916 lab calls, improve edited medians by 17.1%.
+Verify the materialized batch by report inputs and NDJSON content.
+
+Private .NET regression: 834 C# files, 3065 existing target issues, exit 3.
+Native and normalized semantic results matched. Standard no-graph paired
+cold medians M3n 36.149 s, M3o 35.485 s; warm 530 vs 494 ms (three pairs,
+before batch-only cache change). Initial M3o cold 35.720/35.455/36.367 s.
+The 35 s target was not consistently met.
+
+With --graph, one cold pair: M3n 39.029 s, M3o 38.244 s, sampled M3o peak
+252.11 MiB. Of 16231 batch records, 16034 had indexed source evidence;
+197 stayed only in NDJSON. SQLite has 2797 file edges, including 2307
+Roslyn call projections. Eight additional warm samples in two series:
+M3n median 547.5 ms, M3o 510 ms, with M3o outliers up to 1209 ms.
+Do not promote optional modes or claim strict latency acceptance.

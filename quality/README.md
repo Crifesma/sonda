@@ -388,3 +388,8 @@ Offline reconstructed .NET batches use snapshot-graph.ndjson. Only evidence
 on indexed C# inputs enters SQLite. Project-scoped identifiers keep distinct
 compilations separate. Generated and unindexed rows remain in the original
 batch report. This projection is partial even on a successful merge.
+
+For reconstructed .NET scans, the materialized batch graph cache includes
+the NDJSON byte digest, expected edge count and bridge version in addition
+to the validated base file set. The separate run-bound JSON bridge remains
+outside the cache. A failed batch merge is not saved as a complete graph.

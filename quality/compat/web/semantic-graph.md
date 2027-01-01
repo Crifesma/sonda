@@ -88,3 +88,45 @@ Oxc binding's direct call roles, not matching identifier text. Query incoming
 file edges with impact; the callers list remains file-local. A row summarizes
 a source line, not a count of calls. No package, default, namespace, re-export
 or runtime dispatch inference. The standard build does not require Oxc.
+
+## M3o.6 — installed macOS ARM verification
+
+The four pinned public exports preserved all 4309 prior edges, native inventories,
+findings, gates, hotspots and web finding multisets. Historical issue labels:
+957 matches, 340 extra, 574 missed; not a graph precision metric. Oxc added
+2916 calls_function edges (Pinia 51, Zustand 26, React 2405, Vue 434).
+Four positive direct-call fixtures and eight negative controls passed.
+These include alias, shadow, type-only, non-exported, package, reference and
+method cases. Real-world recall for cross-module calls remains unknown.
+
+A four-project .NET 10 fixture plus TSX and TS verified the chain from UI
+through a named import and literal fetch to an HTTP controller, service and
+domain interface. A repeat preserved it; editing the caller to only reference
+the imported function removed the call, not the import. Sixteen Roslyn records
+were retained. An HTTP constructor type does not prove an action called it.
+
+Three alternating pairs on a temporary Element Plus copy, --graph, fresh
+homes, then unchanged and one newline edit to the largest TS input.
+Medians in ms; sampled peak MiB across each set, not hard bounds.
+
+| Scanner | Cold | Unchanged | Edited | Peak |
+|---|---:|---:|---:|---:|
+| M3n | 4160.0 | 298.3 | 894.4 | 89.09 |
+| M3o | 4231.9 | 280.5 | 741.3 | 81.39 |
+| M3n lab | 4296.9 | 302.3 | 1017.0 | 83.83 |
+| M3o lab | 4339.4 | 315.9 | 843.0 | 83.86 |
+
+Edited medians fell 17.1% in both flavors. Cold medians rose 1.7% and
+1.0%; lab unchanged rose 4.5%. An earlier set went the other way in cold
+runs. Insufficient evidence to guarantee no regression. Keep graph opt-in.
+
+One directly called symbol per export, --changed on the calling file,
+4096-byte budget. Token counts use local o200k_base ordinary encoding;
+not an API bill or evidence that the excerpts replace full reports.
+
+| Export | Markdown tokens | JSON tokens | Median CLI ms (5) |
+|---|---:|---:|---:|
+| Pinia | 1153 | 30786 | 8.16 |
+| Zustand | 492 | 48534 | 9.16 |
+| React | 1044 | 232612 | 20.50 |
+| Vue | 845 | 454163 | 28.66 |
