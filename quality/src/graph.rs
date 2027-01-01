@@ -67,6 +67,7 @@ struct ImportBinding {
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct GraphBuild {
+    dependencies: Vec<(String, String, usize)>,
     dto_uses: Vec<(String, String, usize)>,
     types: Vec<TypeDecl>,
     pending_bases: Vec<(String, String, usize, String)>,
@@ -178,6 +179,7 @@ fn collect_batch(
 }
 fn merge(data: &mut GraphBuild, other: GraphBuild) {
     data.types.extend(other.types);
+    data.dependencies.extend(other.dependencies);
     data.dto_uses.extend(other.dto_uses);
     data.pending_bases.extend(other.pending_bases);
     data.edges.extend(other.edges);
@@ -792,6 +794,9 @@ fn append_walk_summary(out: &mut String, walk: &GraphWalk, limit: usize, coverag
 fn collect_csharp(source: &Source, root: Node<'_>, data: &mut GraphBuild) {
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
+        if node.kind() == "class_declaration" {
+            links::constructor_types(source, node, data);
+        }
         if let Some(kind) = csharp_declaration_kind(node) {
             collect_csharp_declaration(
                 source,

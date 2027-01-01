@@ -369,3 +369,10 @@ projects calls to uniquely located methods across files (roslyn_calls).
 Method definitions are searchable by name. Ambiguous, external and same-file
 calls are not projected. Use relations for full symbol-level queries. A failed
 join leaves the base graph available and is disclosed in the summary.
+
+Follow a UI path with `quality graph --analysis RUN_ID dependencies Page.tsx --depth 4`.
+A chain may include imports, a unique literal HTTP match (calls_api),
+and a controller constructor type (requires_type). The last edge requires
+one local declaration by simple name. It does not prove that a specific
+action invoked the service, that a container selected an implementation,
+or that a generated client or dynamic URL can be resolved.

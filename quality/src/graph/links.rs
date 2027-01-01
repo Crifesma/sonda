@@ -36,7 +36,18 @@ pub(super) fn connect(data: &mut GraphBuild) {
             .and_modify(|v| *v = None)
             .or_insert(Some(&decl.path));
     }
-    for (src, symbol, line) in data.dto_uses.drain(..) {
+    let dtos = data
+        .dto_uses
+        .drain(..)
+        .map(|item| (item, "uses_dto", "HTTP signature, unique local DTO name"));
+    let dependencies = data.dependencies.drain(..).map(|item| {
+        (
+            item,
+            "requires_type",
+            "HTTP class constructor, unique local type name",
+        )
+    });
+    for ((src, symbol, line), kind, evidence) in dtos.chain(dependencies) {
         match targets.get(symbol.as_str()) {
             Some(Some(dst)) if src != **dst => {
                 data.edges.insert(Edge {
@@ -44,12 +55,47 @@ pub(super) fn connect(data: &mut GraphBuild) {
                     dst: (*dst).clone(),
                     symbol,
                     line,
-                    kind: "uses_dto".into(),
-                    evidence: "HTTP signature, unique local DTO name".into(),
+                    kind: kind.into(),
+                    evidence: evidence.into(),
                 });
             }
             Some(None) => data.unresolved += 1,
             _ => (),
+        }
+    }
+}
+
+pub(super) fn constructor_types(source: &Source, class: Node<'_>, data: &mut GraphBuild) {
+    let Some(body) = class.child_by_field_name("body") else {
+        return;
+    };
+    let children = api::named_children(body);
+    if !children
+        .iter()
+        .any(|n| n.kind() == "method_declaration" && api::http_action(*n, &source.text))
+    {
+        return;
+    }
+    let constructors = children
+        .into_iter()
+        .filter(|n| n.kind() == "constructor_declaration");
+    for owner in constructors.chain(std::iter::once(class)) {
+        for params in api::named_children(owner)
+            .into_iter()
+            .filter(|n| n.kind() == "parameter_list")
+        {
+            for param in api::named_children(params) {
+                if let Some(ty) = param
+                    .child_by_field_name("type")
+                    .filter(|t| t.kind() == "identifier")
+                {
+                    data.dependencies.push((
+                        source.path.clone(),
+                        node_text(ty, &source.text),
+                        ty.start_position().row + 1,
+                    ));
+                }
+            }
         }
     }
 }
@@ -286,5 +332,54 @@ mod tests {
         let mut data = collected_data(&sources);
         connect(&mut data);
         assert!(!data.edges.iter().any(|edge| edge.kind == "uses_dto"));
+    }
+
+    #[test]
+    fn follows_ui_to_endpoint_and_unique_constructor_type() {
+        let mut files = vec![
+            source(
+                "Page.tsx",
+                SourceLanguage::Tsx,
+                "import {load} from './service'; export const Page=()=> <div>{load()}</div>;",
+            ),
+            source(
+                "service.ts",
+                SourceLanguage::TypeScript,
+                "export function load(){return fetch('/orders');}",
+            ),
+            source(
+                "Orders.cs",
+                SourceLanguage::CSharp,
+                r#"public class OrdersController { public OrdersController(OrderService svc){} [HttpGet("/orders")] public string Get() => "ok"; }"#,
+            ),
+            source(
+                "Service.cs",
+                SourceLanguage::CSharp,
+                "public class OrderService {}",
+            ),
+        ];
+        let mut data = collected_data(&files);
+        api::connect(&files, &mut data).unwrap();
+        connect(&mut data);
+        for (src, dst, kind) in [
+            ("Page.tsx", "service.ts", "imports"),
+            ("service.ts", "Orders.cs", "calls_api"),
+            ("Orders.cs", "Service.cs", "requires_type"),
+        ] {
+            assert!(
+                data.edges
+                    .iter()
+                    .any(|e| e.src == src && e.dst == dst && e.kind == kind),
+                "{kind}"
+            );
+        }
+        files.push(source(
+            "Other.cs",
+            SourceLanguage::CSharp,
+            "namespace Other {public class OrderService {}}",
+        ));
+        let mut ambiguous = collected_data(&files);
+        connect(&mut ambiguous);
+        assert!(!ambiguous.edges.iter().any(|e| e.kind == "requires_type"));
     }
 }

@@ -1254,3 +1254,7 @@ Reuse Oxc binding IDs and explicit function exports without a second parse. Use 
 ### M3o.3 — Bridge verified Roslyn calls into the web and file graph
 
 Reuse the bounded relations reader, require matching run and C# inventory, retain symbol evidence separately and project uniquely located method calls into traversal. Merge after restoring the base cache, never into the shared cache.
+
+### M3o.4 — Connect HTTP controllers to local constructor dependencies
+
+Follow frontend imports through literal API routes and HTTP constructor parameters. Resolve only unique local simple type names. Test an end-to-end path and reject duplicate service declarations. Keep static type evidence distinct from Roslyn calls.
