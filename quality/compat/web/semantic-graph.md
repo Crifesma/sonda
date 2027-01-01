@@ -58,3 +58,24 @@ declarations. 126146 resolved reference occurrences: 70056 reads,
 writes and 270 updates. No missing target binding joins. The 4309
 original file relationships are a different measure. These are local
 static relationships, not a full project call graph.
+
+## M3n.2 — partial parser substitution decision
+
+On the four M3m.6 pinned SQLite exports, select non-declaration .ts paths
+from web_analysis; exclude files containing import, fetch or axios even
+in comments. Check parsed and count outgoing edges by exact path.
+
+| Export | Plain TS | Candidates | Oxc parsed | Outgoing edges |
+|---|---:|---:|---:|---:|
+| Pinia | 18 | 3 | 3 | 0 |
+| Zustand | 19 | 6 | 6 | 0 |
+| React | 212 | 39 | 39 | 0 |
+| Vue | 781 | 28 | 28 | 0 |
+
+This only identifies an edge-neutral subset (76/1242 web inputs).
+It does not establish equivalent error recovery, dynamic-import counts,
+or origin positions. Skipping the base parser could hide parse errors.
+Do not switch: keep Oxc optional, retain Tree-sitter for base relationships
+and Vue script/template extraction. No speedup is attributed to this study.
+A future adapter must compare ordered edges, symbols and all metadata,
+including malformed syntax, before changing dispatch.

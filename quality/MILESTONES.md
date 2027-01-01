@@ -1192,3 +1192,7 @@ The private project's own gate remains red with 3065 issues.
 ### M3n.1 — Reuse verified graph snapshots
 
 Revalidate report inputs before reusing a complete graph. Keep one bounded, checksummed private copy per root and flavor. Changed sets rebuild relations with existing per-file semantic reuse; no partial cross-file invalidation. Cache failures fall back to rebuilding.
+
+### M3n.2 — Evaluate partial Oxc substitution
+
+[Decision and screen](compat/web/semantic-graph.md): 76 candidates, no outgoing edges, insufficient evidence for replacement. Preserve parser behavior.
