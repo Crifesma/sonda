@@ -1339,3 +1339,7 @@ Keep the absolute memory and request ceilings. The 18-project series and legacy 
 ### M3q.4 — Skip caller resolution for metadata-only targets
 
 The graph phase measured 5.833 s vs 6.052 s in M3q.1, not an end-to-end speedup claim. Fresh/unchanged 35.649 s/476 ms, 251.80 MiB. Both retained native and ordered semantic parity. Series, dependency refresh and isolated graph tests passed. Reject eager reference arrays, display caching and graph-first binding; keep the lazy reference path.
+
+### M3q.5 — Record three independent installed cold runs without rounding
+
+Standard macOS ARM64 release build, three new homes, one unchanged replay each. Cold ms / peak process-tree MiB: 35671 / 251.34, 35281 / 251.97, 35004 / 251.62. Warm ms: 510, 466, 468. All six native comparisons and twelve normalized streams matched. All cold diagnostics and graphs were byte-identical to M3q.1. The offline gate failed on cold latency alone; even the best run missed by 4 ms. No reroll or threshold change. Background storage activity observed, no correction applied. Test corpus gate remains red, independently of fork quality.
