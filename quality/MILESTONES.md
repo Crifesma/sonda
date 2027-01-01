@@ -1208,3 +1208,37 @@ Add bounded incoming traversal with historical attribution, exact file selection
 ### M3n.5 — Bound external assistant context by UTF-8 bytes
 
 Compose historical Markdown from local graph queries, with explicit truncation and a whole-document byte budget. No embedded model or publication.
+
+### M3n.6 — Verify installed graph previews
+
+On macOS ARM, compare M3m.6 and M3n installed binaries in alternating
+order on Element Plus with --graph and fresh pack homes (four pairs
+per flavor, median ms, sampled peak MiB across cold and warm runs).
+
+| Flavor | Cold old → new | Unchanged old → new | RSS old → new |
+|---|---:|---:|---:|
+| Standard | 4016.45 → 3980.50 | 434.05 → 243.90 | 86.02 → 88.20 |
+| Oxc lab | 4085.75 → 4120.70 | 514.85 → 260.00 | 86.75 → 88.38 |
+
+Unchanged runs improved by 43.8% and 49.5%. Oxc cold median increased
+0.86%; four pairs do not establish cold non-regression. Keep lab optional.
+Cache reuse is whole-snapshot on exact matches; edits still rebuild base
+relationships. The private cache stores up to 128 MiB of SQLite payload
+per workspace/flavor plus its envelope, not an aggregate disk quota.
+
+Both builds preserved all 4309 base edges and native inventories, gates,
+hotspots and web finding multisets across four pinned exports. The web
+comparison against historical labels remains 957 matched / 340 extra /
+574 missed (73.79% precision, 62.51% recall). These are not graph accuracy
+metrics. Oxc local binding IDs do not imply cross-module call resolution.
+
+For one indexed direct call per export, check definitions, references,
+callers, dependencies and impact, then time five separate context processes.
+Default Markdown bytes / median ms: Pinia 3575 / 6.88, Zustand 1918 / 7.76,
+React 3992 / 18.35, Vue 3973 / 25.98. A 512-byte budget produced 427–485
+bytes. No token savings measured; selected context is not a complete report.
+
+Installed .NET reference runs: cold 32.874/32.087/32.088 s, warm
+324/411/385 ms, sampled peak 252.02 MiB. Six native comparisons passed
+and normalized semantic outputs matched. This is not a hard RAM cap.
+The target retains 3065 issues and fails its own quality gate.
