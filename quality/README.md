@@ -383,3 +383,8 @@ The optional exact, project-relative path puts direct consumers before
 outgoing dependencies, preferring specific relations over imports within
 each direction. A missing path is rejected. This is a user-supplied focus,
 not an implicit git diff; no local checkout or model is consulted.
+
+Offline reconstructed .NET batches use snapshot-graph.ndjson. Only evidence
+on indexed C# inputs enters SQLite. Project-scoped identifiers keep distinct
+compilations separate. Generated and unindexed rows remain in the original
+batch report. This projection is partial even on a successful merge.

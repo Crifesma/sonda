@@ -1262,3 +1262,9 @@ Follow frontend imports through literal API routes and HTTP constructor paramete
 ### M3o.5 — Prioritize changed paths in bounded Markdown
 
 Add an explicit --changed path to context. Show direct impact ahead of the symbol summary under the same global byte cap. Reject paths absent from the selected report, with no filesystem fallback.
+
+#### M3o.3 follow-up — batch evidence
+
+Large-project validation identified a separate NDJSON path. Import it only
+from the current private run after the native/compiler inventory check,
+verify row counts, namespace IDs by project and omit unindexed evidence.
