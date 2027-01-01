@@ -32,3 +32,10 @@ can overlap. Local single declarations, immediate overwrites and both
 arms of an if/else are supported, not a full control-flow proof. Type uses
 count, and React/h are conservatively retained in JSX. No removal or
 automated fix is authorized by these rows.
+
+Two additional lab signals require human review: lab/async-promise-executor
+checks an async executor passed to the unresolved global Promise;
+lab/review-message-origin checks a literal wildcard target on direct
+window.postMessage calls. Locally shadowed globals are ignored. No
+sensitive data flow is inferred; a wildcard alone is not a vulnerability.
+These rows neither create nor mark native hotspots as reviewed.

@@ -1145,3 +1145,12 @@ assignments (two already matched, one new match and one new unpaired
 location). The extra initializer is immediately overwritten; do not
 infer a defect solely from the mismatch. JSX factory control removed
 20 ambiguous React imports. No native suppression or counter changes.
+
+### M3m.5 — Evaluate shadow-aware reliability and security review candidates
+
+Two experimental rules in the isolated graph, not the native gate:
+async Promise executors and wildcard message target origins. Synthetic
+control found two executor forms and one review location, ignoring
+specific origins, other receivers, local shadows and synchronous
+executors. Neither rule produced new rows on the four pinned exports;
+no accuracy claim or automatic promotion.

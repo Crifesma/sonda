@@ -9,6 +9,7 @@ use rusqlite::{Connection, params};
 
 mod index;
 mod refs;
+mod review;
 mod unused;
 use index::Index;
 

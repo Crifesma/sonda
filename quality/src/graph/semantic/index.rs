@@ -46,7 +46,7 @@ impl Index {
                     .map(|parent| parent.index() as u32)
             })
             .collect();
-        let candidates = scopes
+        let mut candidates = scopes
             .symbol_ids()
             .filter_map(|id| {
                 let rule = super::unused::candidate(model, id)?;
@@ -56,6 +56,7 @@ impl Index {
                 })
             })
             .collect();
+        super::review::inspect(model, &mut candidates);
         let bindings = scopes
             .symbol_ids()
             .map(|id| {
