@@ -110,6 +110,14 @@ enum Action {
     },
     /// Estima el impacto por consumidores directos e indirectos
     Impact(Selection),
+    /// Prepara contexto Markdown local para un asistente externo
+    Context {
+        #[command(flatten)]
+        selection: Selection,
+        /// Tamaño máximo de la salida UTF-8 en bytes
+        #[arg(long, default_value_t = 4096)]
+        max_bytes: usize,
+    },
     /// Consulta el índice histórico sin cargar el proyecto
     Graph {
         #[arg(long)]
@@ -528,6 +536,18 @@ fn execute() -> Result<u8> {
             rules,
             &pack,
         ),
+        Action::Context {
+            selection: q,
+            max_bytes,
+        } => {
+            ensure!(
+                (512..=65536).contains(&max_bytes),
+                "Tamaño permitido: 512–65536 bytes"
+            );
+            let db = graph_path(&home, &q.analysis, q.depth, q.limit)?;
+            print!("{}", graph::context::render(&db, &q, max_bytes)?);
+            Ok(0)
+        }
         Action::Impact(q) => {
             let db = graph_path(&home, &q.analysis, q.depth, q.limit)?;
             let impact = graph::impact(&db, &q.symbol, q.depth, q.limit)?;

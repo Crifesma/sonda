@@ -1204,3 +1204,7 @@ Add definitions, references, callers and dependencies while preserving the one-a
 ### M3n.4 — Trace possible impact across consumers
 
 Add bounded incoming traversal with historical attribution, exact file selection and a cyclic fixture. Impact includes possible consumers, never guaranteed runtime reachability.
+
+### M3n.5 — Bound external assistant context by UTF-8 bytes
+
+Compose historical Markdown from local graph queries, with explicit truncation and a whole-document byte budget. No embedded model or publication.

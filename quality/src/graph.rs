@@ -1,6 +1,7 @@
 //! Private, snapshot-bound static relationships. Source text is parsed in memory and
 //! is never copied to the graph database.
 mod api;
+pub(crate) mod context;
 mod links;
 mod lookup;
 #[cfg(feature = "oxc-lab")]

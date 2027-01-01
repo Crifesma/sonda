@@ -353,3 +353,12 @@ symbol reachability. Use --limit 1–100; traversal depth is 1–5.
 Impact follows incoming relationships breadth-first. Matching files
 are combined for ambiguous names. Use an exact indexed file path to
 narrow the roots. Results are possible consumers, not execution traces.
+
+    quality context --analysis RUN_ID View --depth 2 --max-bytes 4096
+
+Context emits local Markdown for an external assistant, never a model
+request. It prioritizes definitions, then local references when available,
+then possible consumers and dependencies. The row limit applies per section;
+the UTF-8 budget (512–65536 bytes, default 4096) covers all stdout. Long
+documents end at a line boundary with a truncation notice. Review names and
+paths before sharing. No source snippets, token estimates or uploads.
