@@ -25,6 +25,8 @@ pub(super) struct Usage {
     pub(super) read: bool,
     pub(super) write: bool,
     pub(super) type_only: bool,
+    pub(super) role: String,
+    pub(super) owner: Option<u32>,
 }
 
 impl Index {
@@ -55,13 +57,7 @@ impl Index {
                 };
                 let uses = model
                     .symbol_references(id)
-                    .map(|r| Usage {
-                        scope: r.scope_id().index() as u32,
-                        offset: model.reference_span(r).start,
-                        read: r.is_read(),
-                        write: r.is_write(),
-                        type_only: r.is_type(),
-                    })
+                    .map(|r| super::refs::usage(model, r))
                     .collect();
                 Binding {
                     name: scopes.symbol_name(id).to_owned(),
@@ -80,17 +76,22 @@ impl Index {
     }
 
     pub(super) fn schema(conn: &Connection) -> rusqlite::Result<()> {
-        conn.execute_batch("CREATE TABLE web_scopes(path TEXT,scope INTEGER,parent INTEGER,PRIMARY KEY(path,scope)) WITHOUT ROWID;
+        conn.execute_batch("CREATE TABLE web_refs(path TEXT,target INTEGER,owner INTEGER,scope INTEGER,byte INTEGER,role TEXT);
+        CREATE TABLE web_scopes(path TEXT,scope INTEGER,parent INTEGER,PRIMARY KEY(path,scope)) WITHOUT ROWID;
         CREATE TABLE web_bindings(path TEXT,id INTEGER,name TEXT,kind TEXT,scope INTEGER,byte INTEGER,uses INTEGER,PRIMARY KEY(path,id)) WITHOUT ROWID;")
     }
 
     pub(super) fn insert(&self, conn: &Connection, path: &str) -> rusqlite::Result<()> {
+        let mut refs = conn.prepare_cached("INSERT INTO web_refs VALUES(?,?,?,?,?,?)")?;
         let mut scopes = conn.prepare_cached("INSERT INTO web_scopes VALUES(?,?,?)")?;
         let mut bindings = conn.prepare_cached("INSERT INTO web_bindings VALUES(?,?,?,?,?,?,?)")?;
         for (id, parent) in self.parents.iter().enumerate() {
             scopes.execute(params![path, id as i64, parent])?;
         }
         for (id, b) in self.bindings.iter().enumerate() {
+            for r in &b.uses {
+                refs.execute(params![path, id as i64, r.owner, r.scope, r.offset, r.role])?;
+            }
             bindings.execute(params![
                 path,
                 id as i64,

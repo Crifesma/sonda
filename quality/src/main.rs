@@ -431,7 +431,10 @@ fn append_graph(
     if requested {
         let db = dir.join("graph.sqlite");
         match graph::build(root,report,&db) {
-            Ok(count)=>md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n")),
+            Ok(count)=>{md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n"));
+                #[cfg(feature="oxc-lab")]
+                md.push_str("Grafo web experimental: consulta web_bindings, web_scopes y web_refs en graph.sqlite para resolver usos locales por ámbito.\n");
+            },
             Err(_)=>md.push_str("\nGrafo no disponible: no se pudo indexar esta instantánea. El resultado del análisis no cambia.\n"),
         }
     } else {

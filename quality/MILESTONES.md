@@ -1127,3 +1127,11 @@ Experimental graph snapshots now separate same-name bindings by
 web_bindings and web_scopes, and retain typed read/write references in
 the per-file index. Unresolved references count toward totals but do not
 invent a target. A shadowed parameter fixture verifies binding identity.
+
+### M3m.3 — Link resolved calls, component uses and variable references
+
+[Query recipe and bounds](compat/web/semantic-graph.md). The lab graph
+adds web_refs and a Markdown pointer, not inline source or another
+mandatory report. Direct call, component, type, read, write and update
+roles use lexical IDs, not string matching. Owner discovery stops at
+anonymous function boundaries or 32 ancestors. Legacy edges unchanged.
