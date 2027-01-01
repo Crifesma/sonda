@@ -1363,3 +1363,7 @@ Cache only immutable candidate nodes per function. Keep rule-specific flow, chec
 ### M3r.4 — Emit producer metadata within the bounded analysis request
 
 Small complete producer requests can write a separate metadata-only companion before publishing their reply. Older workers and larger projects retain the two-request path. Direct synthetic check: identical analysis replies, public member present and private member absent. Dependency refresh and recovery passed with both workers; series matched legacy. Development pair 34039 / 422 ms, 253.75 MiB, all parity checks passed. Very little memory margin; not a qualification.
+
+### M3r.5 — Reuse adjacent graph labels without retaining compilations
+
+Cache only the last evidence path and source display key by symbol identity; release the symbol at each tree boundary. Check registration names before formatting DI types. Graph controls and series parity passed. Development pair before the explicit end-of-tree release: 33115 / 422 ms, peak 252.08 MiB, graph 5649 ms vs 5676 ms in M3r.4. All 1147 diagnostics and 16231 edges matched in order after normalization. No isolated speedup inferred from one pair.

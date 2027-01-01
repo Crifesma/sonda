@@ -14,6 +14,10 @@ internal sealed class SemanticGraph(string projectFolder)
 {
     internal sealed record Edge(string source, string target, string kind, string file, int line);
     internal List<Edge> Items { get; } = [];
+    private ISymbol previousSource;
+    private string previousKey;
+    private string previousPath;
+    private string relativePath;
 
     internal void Collect(CSharpCompilation compilation, string[] references)
     {
@@ -34,6 +38,9 @@ internal sealed class SemanticGraph(string projectFolder)
         {
             CollectNode(model, node);
         }
+        // A retained legacy graph must not keep the compilation alive.
+        previousSource = null;
+        previousKey = null;
     }
 
     private void ProjectEdges(string project, string folder, string[] references)
@@ -104,9 +111,9 @@ internal sealed class SemanticGraph(string projectFolder)
         {
             return;
         }
-        if (method.ContainingAssembly.Name == "Microsoft.Extensions.DependencyInjection.Abstractions"
+        if (method.Name is "AddScoped" or "AddTransient" or "AddSingleton"
+            && method.ContainingAssembly.Name == "Microsoft.Extensions.DependencyInjection.Abstractions"
             && method.ContainingType.ToDisplayString() == "Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions"
-            && method.Name is "AddScoped" or "AddTransient" or "AddSingleton"
             && method.TypeArguments is [var service, var implementation]
             && service.TypeKind == TypeKind.Interface
             && model.Compilation.ClassifyConversion(implementation, service).IsImplicit)
@@ -136,7 +143,16 @@ internal sealed class SemanticGraph(string projectFolder)
             return;
         }
         var span = evidence.GetLocation().GetLineSpan();
-        string file = Path.Join(Path.GetFileName(projectFolder), Relative(projectFolder, span.Path)).Replace('\\', '/');
-        Items.Add(new Edge(Key(source), Key(target), kind, file, span.StartLinePosition.Line + 1));
+        if (previousPath != span.Path)
+        {
+            previousPath = span.Path;
+            relativePath = Path.Join(Path.GetFileName(projectFolder), Relative(projectFolder, span.Path)).Replace('\\', '/');
+        }
+        if (!ReferenceEquals(previousSource, source))
+        {
+            previousSource = source;
+            previousKey = Key(source);
+        }
+        Items.Add(new Edge(previousKey, Key(target), kind, relativePath, span.StartLinePosition.Line + 1));
     }
 }
