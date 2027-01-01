@@ -1200,3 +1200,7 @@ Revalidate report inputs before reusing a complete graph. Keep one bounded, chec
 ### M3n.3 — Query historical definitions and callers
 
 Add definitions, references, callers and dependencies while preserving the one-argument graph syntax. Keep Oxc usage IDs scoped to their file; require explicit analysis selection.
+
+### M3n.4 — Trace possible impact across consumers
+
+Add bounded incoming traversal with historical attribution, exact file selection and a cyclic fixture. Impact includes possible consumers, never guaranteed runtime reachability.

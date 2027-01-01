@@ -494,6 +494,13 @@ pub fn lookup(db: &Path, op: &str, symbol: &str, limit: usize) -> Result<String>
     lookup::rows(&conn, op, symbol, limit)
 }
 
+pub fn impact(db: &Path, symbol: &str, depth: usize, limit: usize) -> Result<String> {
+    let map = query(db, symbol, true, depth, limit)?;
+    Ok(format!(
+        "# Impacto posible por archivo\n\nIncluye consumidores de archivos con símbolos homónimos. No demuestra llamadas ni ejecución. Para acotar, consulta una ruta exacta.\n\n{map}"
+    ))
+}
+
 /// Return a bounded Markdown view of direct and transitive relationships.
 /// `incoming=true` follows consumers; otherwise it follows dependencies.
 pub fn query(
@@ -567,9 +574,16 @@ impl GraphWalk {
 
 fn query_roots(conn: &Connection, symbol: &str) -> Result<BTreeSet<String>> {
     let mut roots = BTreeSet::new();
+    if conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM files WHERE path=?1)",
+        [symbol],
+        |r| r.get::<_, bool>(0),
+    )? {
+        roots.insert(symbol.to_owned());
+        return Ok(roots);
+    }
     let mut stmt = conn.prepare(
-        "SELECT path FROM files WHERE path = ?1
-         UNION SELECT path FROM symbols WHERE name = ?1 OR qualified = ?1
+        "SELECT path FROM symbols WHERE name = ?1 OR qualified = ?1
          UNION SELECT dst_path FROM edges WHERE kind = 'uses_component' AND symbol = ?1
          UNION SELECT dst_path FROM edges WHERE kind IN ('imports','calls_api') AND symbol = ?1",
     )?;
@@ -1543,6 +1557,9 @@ mod tests {
         let report = report_for(dir.path(), &["A.js", "B.js"]);
         let db = dir.path().join("graph.sqlite");
         let edges = build(dir.path(), &report, &db).unwrap();
+        let affected = impact(&db, "A.js", 2, 1).unwrap();
+        assert!(affected.contains("file:B.js"));
+        assert!(!affected.contains("Salto 2"));
         assert_eq!(edges, 3); // two imports and one statically used component
         let rendered = query(&db, "A.js", false, 99, 20).unwrap();
         assert!(rendered.contains("Salto 1"));

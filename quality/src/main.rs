@@ -108,6 +108,8 @@ enum Action {
         #[arg(long, hide = true)]
         bounded: bool,
     },
+    /// Estima el impacto por consumidores directos e indirectos
+    Impact(Selection),
     /// Consulta el índice histórico sin cargar el proyecto
     Graph {
         #[arg(long)]
@@ -124,6 +126,38 @@ enum Action {
         #[arg(long, default_value_t = 20)]
         limit: usize,
     },
+}
+
+#[derive(clap::Args)]
+struct Selection {
+    #[arg(long)]
+    analysis: String,
+    symbol: String,
+    #[arg(long, default_value_t = 2)]
+    depth: usize,
+    #[arg(long, default_value_t = 20)]
+    limit: usize,
+}
+
+fn graph_path(home: &Path, analysis: &str, depth: usize, limit: usize) -> Result<PathBuf> {
+    ensure!(
+        analysis.starts_with("run-")
+            && analysis.len() <= 64
+            && analysis
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
+        "ID de análisis inválido"
+    );
+    ensure!(
+        (1..=5).contains(&depth) && (1..=100).contains(&limit),
+        "Profundidad 1–5, límite 1–100"
+    );
+    let db = home.join("reports").join(analysis).join("graph.sqlite");
+    ensure!(
+        db.is_file() && !db.is_symlink(),
+        "No hay grafo para ese análisis"
+    );
+    Ok(db)
 }
 
 fn home() -> Result<PathBuf> {
@@ -494,6 +528,12 @@ fn execute() -> Result<u8> {
             rules,
             &pack,
         ),
+        Action::Impact(q) => {
+            let db = graph_path(&home, &q.analysis, q.depth, q.limit)?;
+            let impact = graph::impact(&db, &q.symbol, q.depth, q.limit)?;
+            println!("Instantánea histórica: `{}`.\n\n{impact}", q.analysis);
+            Ok(0)
+        }
         Action::Graph {
             analysis,
             symbol,
@@ -502,23 +542,7 @@ fn execute() -> Result<u8> {
             depth,
             limit,
         } => {
-            ensure!(
-                analysis.starts_with("run-")
-                    && analysis.len() <= 64
-                    && analysis
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'),
-                "ID de análisis inválido"
-            );
-            ensure!(
-                (1..=5).contains(&depth) && (1..=100).contains(&limit),
-                "Profundidad 1–5, límite 1–100"
-            );
-            let db = home.join("reports").join(&analysis).join("graph.sqlite");
-            ensure!(
-                db.is_file() && !db.is_symlink(),
-                "No hay grafo para ese análisis"
-            );
+            let db = graph_path(&home, &analysis, depth, limit)?;
             let result = match target {
                 None => graph::query(&db, &symbol, incoming, depth, limit)?,
                 Some(name) if symbol == "dependencies" => {

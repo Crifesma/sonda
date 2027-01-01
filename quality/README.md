@@ -347,3 +347,9 @@ when present, local Oxc bindings. References and direct calls require an
 oxc-lab snapshot. A missing owner does not prove a top-level call. Local
 bindings are not joined across files. Dependencies are file-level, not
 symbol reachability. Use --limit 1–100; traversal depth is 1–5.
+
+    quality impact --analysis RUN_ID View --depth 2 --limit 20
+
+Impact follows incoming relationships breadth-first. Matching files
+are combined for ambiguous names. Use an exact indexed file path to
+narrow the roots. Results are possible consumers, not execution traces.
