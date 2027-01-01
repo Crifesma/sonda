@@ -1135,3 +1135,13 @@ adds web_refs and a Markdown pointer, not inline source or another
 mandatory report. Direct call, component, type, read, write and update
 roles use lexical IDs, not string matching. Owner discovery stops at
 anonymous function boundaries or 32 ancestors. Legacy edges unchanged.
+
+### M3m.4 — Distinguish unused bindings from overwritten initializers
+
+The experimental web_candidates table separates S1854, S1481 and
+S1128 candidates. Across the four exports: four imports (all already
+matched), fourteen unused variables (all native, no S1481 labels), four
+assignments (two already matched, one new match and one new unpaired
+location). The extra initializer is immediately overwritten; do not
+infer a defect solely from the mismatch. JSX factory control removed
+20 ambiguous React imports. No native suppression or counter changes.

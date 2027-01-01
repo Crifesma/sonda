@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct Index {
+    pub(super) candidates: Vec<Candidate>,
     pub(super) bindings: Vec<Binding>,
     pub(super) references: usize,
     pub(super) parents: Vec<Option<u32>>,
@@ -29,6 +30,11 @@ pub(super) struct Usage {
     pub(super) owner: Option<u32>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Candidate {
+    pub(super) rule: String,
+    pub(super) offset: u32,
+}
 impl Index {
     pub(super) fn collect(model: &Semantic<'_>) -> Self {
         let scopes = model.scoping();
@@ -38,6 +44,16 @@ impl Index {
                 scopes
                     .scope_parent_id(id)
                     .map(|parent| parent.index() as u32)
+            })
+            .collect();
+        let candidates = scopes
+            .symbol_ids()
+            .filter_map(|id| {
+                let rule = super::unused::candidate(model, id)?;
+                Some(Candidate {
+                    rule: rule.into(),
+                    offset: scopes.symbol_span(id).start,
+                })
             })
             .collect();
         let bindings = scopes
@@ -69,6 +85,7 @@ impl Index {
             })
             .collect();
         Self {
+            candidates,
             bindings,
             parents,
             references: scopes.references_len(),
@@ -76,12 +93,17 @@ impl Index {
     }
 
     pub(super) fn schema(conn: &Connection) -> rusqlite::Result<()> {
-        conn.execute_batch("CREATE TABLE web_refs(path TEXT,target INTEGER,owner INTEGER,scope INTEGER,byte INTEGER,role TEXT);
+        conn.execute_batch("CREATE TABLE web_candidates(path TEXT,byte INTEGER,rule TEXT);
+        CREATE TABLE web_refs(path TEXT,target INTEGER,owner INTEGER,scope INTEGER,byte INTEGER,role TEXT);
         CREATE TABLE web_scopes(path TEXT,scope INTEGER,parent INTEGER,PRIMARY KEY(path,scope)) WITHOUT ROWID;
         CREATE TABLE web_bindings(path TEXT,id INTEGER,name TEXT,kind TEXT,scope INTEGER,byte INTEGER,uses INTEGER,PRIMARY KEY(path,id)) WITHOUT ROWID;")
     }
 
     pub(super) fn insert(&self, conn: &Connection, path: &str) -> rusqlite::Result<()> {
+        let mut candidates = conn.prepare_cached("INSERT INTO web_candidates VALUES(?,?,?)")?;
+        for c in &self.candidates {
+            candidates.execute(params![path, c.offset, c.rule])?;
+        }
         let mut refs = conn.prepare_cached("INSERT INTO web_refs VALUES(?,?,?,?,?,?)")?;
         let mut scopes = conn.prepare_cached("INSERT INTO web_scopes VALUES(?,?,?)")?;
         let mut bindings = conn.prepare_cached("INSERT INTO web_bindings VALUES(?,?,?,?,?,?,?)")?;

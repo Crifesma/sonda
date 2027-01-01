@@ -9,6 +9,7 @@ use rusqlite::{Connection, params};
 
 mod index;
 mod refs;
+mod unused;
 use index::Index;
 
 fn analyze(path: &str, text: &str) -> Option<Index> {

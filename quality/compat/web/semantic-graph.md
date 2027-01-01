@@ -25,3 +25,10 @@ uses_component file edges; these are not a proof of runtime dispatch or
 cross-module type identity. A component is a JSX opening use; a direct
 identifier call excludes arguments and method dispatch. Nested SFC
 scripts, unresolved globals and dynamic calls are not resolved here.
+
+Use `SELECT path,byte,rule FROM web_candidates ORDER BY path,byte LIMIT 50`
+for experimental review. Do not add these rows to native counts: matches
+can overlap. Local single declarations, immediate overwrites and both
+arms of an if/else are supported, not a full control-flow proof. Type uses
+count, and React/h are conservatively retained in JSX. No removal or
+automated fix is authorized by these rows.
