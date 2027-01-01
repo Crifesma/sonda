@@ -65,7 +65,7 @@ pub(super) fn publish(
             ])?;
         }
     }
-    calls.resolve(edges);
+    calls.resolve(sources, edges);
     if let Some(store) = cache {
         store.finish();
     }

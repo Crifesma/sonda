@@ -1299,3 +1299,7 @@ Preserve the semantic_edges projection while reducing repeated symbol/path text.
 ### M3p.3 — Reduce full project reparses in cold Roslyn batches
 
 Bound snapshot requests to 208 trees when fewer compilations result. Keep sequential workers and full output. Fresh standard homes: 32.196, 32.977, 33.650 s; sampled peaks 253.03, 253.58, 253.59 MiB. All six cold/warm runs preserved native and normalized ordered semantic outputs. Prior balanced and oversized attempts are documented in compat/csharp14/README.md. Small memory margin; no hard cap.
+
+### M3p.4 — Follow explicit named re-exports in the Oxc graph
+
+Resolve bounded unique relative chains including aliases using the existing parse. Six focused tests cover direct calls, shadowing, named forwarding, cycles, ambiguity and erased types. Unsupported forms remain unresolved.

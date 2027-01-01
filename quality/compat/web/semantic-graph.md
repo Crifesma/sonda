@@ -130,3 +130,11 @@ not an API bill or evidence that the excerpts replace full reports.
 | Zustand | 492 | 48534 | 9.16 |
 | React | 1044 | 232612 | 20.50 |
 | Vue | 845 | 454163 | 28.66 |
+
+## M3p.4 — named re-export chains
+
+The Oxc lab follows explicit relative named re-exports, including renamed
+exports, up to 32 visited file/name pairs. Keep the original import edge;
+the call points to the final function. Cycles, multiple candidates, type-only
+links and unresolved targets produce no inferred call. Star, package,
+namespace and default export inference are not enabled. No extra parser.
