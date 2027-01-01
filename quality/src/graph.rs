@@ -2,6 +2,8 @@
 //! is never copied to the graph database.
 mod api;
 mod links;
+#[cfg(feature = "oxc-lab")]
+mod semantic;
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
@@ -382,6 +384,8 @@ fn publish_graph(db: &Path, sources: &[Source], data: &GraphBuild) -> Result<usi
         ))
     });
     insert_files(&conn, sources)?;
+    #[cfg(feature = "oxc-lab")]
+    semantic::publish(&conn, sources)?;
     insert_type_symbols(&conn, &data.types)?;
     insert_import_symbols(&conn, &data.bindings)?;
     insert_edges(&conn, &ordered_edges)?;

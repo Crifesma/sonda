@@ -1110,3 +1110,12 @@ Offline .NET regression: cold 32.630/32.516/32.400 s; warm
 reference findings and ordered semantic diagnostics and 16231 edges
 after generated filename normalization. The private target still fails
 its own gate (3065 issues), independently of fork validation.
+
+### M3m.1 — Add opt-in Oxc analysis to the scanner graph build
+
+Build with local-m3,oxc-lab to evaluate Oxc 0.158.0 on --graph.
+Existing report-listed JS/TS/TSX inputs only; no project loading or
+source execution. web_analysis in graph.sqlite records per-file symbols,
+references and scopes or parsed=0 on failure. Not type checking or Vue
+SFC analysis. The default build has no Oxc runtime; the experiment keeps
+the original parser for parity until a replacement proves complete.
