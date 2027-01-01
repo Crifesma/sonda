@@ -331,3 +331,19 @@ The JSON agreement line compares named candidate mappings on exact path,
 line and multiplicity. Unmapped rules are separate. Undefined ratios are
 null. Results describe shipped profile behavior, including inactive rules,
 not true positives independently adjudicated by humans.
+
+### Historical CLI lookups
+
+Run `quality scan . --graph` and use the run ID printed in the report.
+No working tree, external AI or server is used for these commands.
+
+    quality graph --analysis RUN_ID definitions View
+    quality graph --analysis RUN_ID references View
+    quality graph --analysis RUN_ID callers get
+    quality graph --analysis RUN_ID dependencies View --depth 2
+
+Definitions include indexed base symbols (including import aliases) and,
+when present, local Oxc bindings. References and direct calls require an
+oxc-lab snapshot. A missing owner does not prove a top-level call. Local
+bindings are not joined across files. Dependencies are file-level, not
+symbol reachability. Use --limit 1–100; traversal depth is 1–5.

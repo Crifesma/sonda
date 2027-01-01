@@ -113,6 +113,9 @@ enum Action {
         #[arg(long)]
         analysis: String,
         symbol: String,
+        /// Tras definitions, references, callers o dependencies, indica el símbolo
+        #[arg(conflicts_with = "incoming")]
+        target: Option<String>,
         /// Consultar consumidores en vez de dependencias
         #[arg(long)]
         incoming: bool,
@@ -494,6 +497,7 @@ fn execute() -> Result<u8> {
         Action::Graph {
             analysis,
             symbol,
+            target,
             incoming,
             depth,
             limit,
@@ -515,7 +519,13 @@ fn execute() -> Result<u8> {
                 db.is_file() && !db.is_symlink(),
                 "No hay grafo para ese análisis"
             );
-            let result = graph::query(&db, &symbol, incoming, depth, limit)?;
+            let result = match target {
+                None => graph::query(&db, &symbol, incoming, depth, limit)?,
+                Some(name) if symbol == "dependencies" => {
+                    graph::query(&db, &name, false, depth, limit)?
+                }
+                Some(name) => graph::lookup(&db, &symbol, &name, limit)?,
+            };
             println!(
                 "Instantánea histórica: `{analysis}`. Puede no coincidir con el código actual.\n\n{result}"
             );

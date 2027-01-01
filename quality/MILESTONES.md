@@ -1196,3 +1196,7 @@ Revalidate report inputs before reusing a complete graph. Keep one bounded, chec
 ### M3n.2 — Evaluate partial Oxc substitution
 
 [Decision and screen](compat/web/semantic-graph.md): 76 candidates, no outgoing edges, insufficient evidence for replacement. Preserve parser behavior.
+
+### M3n.3 — Query historical definitions and callers
+
+Add definitions, references, callers and dependencies while preserving the one-argument graph syntax. Keep Oxc usage IDs scoped to their file; require explicit analysis selection.

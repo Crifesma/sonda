@@ -2,6 +2,7 @@
 //! is never copied to the graph database.
 mod api;
 mod links;
+mod lookup;
 #[cfg(feature = "oxc-lab")]
 mod semantic;
 mod snapshot;
@@ -488,6 +489,11 @@ fn insert_metadata(conn: &Connection, indexed_files: usize, data: &GraphBuild) -
     Ok(())
 }
 
+pub fn lookup(db: &Path, op: &str, symbol: &str, limit: usize) -> Result<String> {
+    let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    lookup::rows(&conn, op, symbol, limit)
+}
+
 /// Return a bounded Markdown view of direct and transitive relationships.
 /// `incoming=true` follows consumers; otherwise it follows dependencies.
 pub fn query(
@@ -570,6 +576,12 @@ fn query_roots(conn: &Connection, symbol: &str) -> Result<BTreeSet<String>> {
     let rows = stmt.query_map([symbol], |row| row.get::<_, String>(0))?;
     for path in rows {
         roots.insert(path?);
+    }
+    if lookup::available(conn)? {
+        let mut stmt = conn.prepare("SELECT DISTINCT path FROM web_bindings WHERE name=?1")?;
+        for path in stmt.query_map([symbol], |r| r.get::<_, String>(0))? {
+            roots.insert(path?);
+        }
     }
     Ok(roots)
 }
