@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 
+GRAPH_FILE = "graph.sqlite"
+
 
 def scan(root, *packs, flags=()):
     args = [os.environ["QUALITY_BIN"], "scan", root, *flags]
@@ -124,11 +126,11 @@ def api_graph(root):
                       "fetch('/api/check', {...config});\naxios.get('/api/check', {baseURL: host});")
     server.write_text('app.MapGet("/api/check", () => 1);\napp.MapPost("/api/send", () => 1);')
     folder, _ = scan(root, "react", flags=("--graph",))
-    db = sqlite3.connect((folder / "graph.sqlite").as_uri() + "?mode=ro", uri=True)
+    db = sqlite3.connect((folder / GRAPH_FILE).as_uri() + "?mode=ro", uri=True)
     rows = db.execute("SELECT src_path,dst_path,symbol FROM edges WHERE kind='calls_api' ORDER BY symbol").fetchall()
     db.close()
     assert rows == [(client.name, server.name, "api_get"), (client.name, server.name, "api_post")]
-    assert b"q=private" not in (folder / "graph.sqlite").read_bytes()
+    assert b"q=private" not in (folder / GRAPH_FILE).read_bytes()
     proc = subprocess.run([os.environ["QUALITY_BIN"], "graph", "--analysis", folder.name,
                            server.name, "--incoming"], check=True, capture_output=True, text=True)
     assert "calls_api" in proc.stdout
@@ -145,7 +147,7 @@ def graph_bindings(root):
     for text, hits in ((source, 0), (source, 2), (source.replace("get()", "fetchValue()"), 1)):
         component.write_text(text)
         folder, _ = scan(root, "react", flags=("--graph",))
-        with closing(sqlite3.connect((folder / "graph.sqlite").as_uri() + "?mode=ro", uri=True)) as db:
+        with closing(sqlite3.connect((folder / GRAPH_FILE).as_uri() + "?mode=ro", uri=True)) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE name='web_analysis'").fetchone():
                 assert not os.environ.get("EXPECT_OXC")
                 return
