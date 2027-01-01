@@ -2,6 +2,7 @@
 //! is never copied to the graph database.
 mod api;
 pub(crate) mod context;
+mod incremental;
 mod links;
 mod lookup;
 #[cfg(feature = "oxc-lab")]
@@ -38,7 +39,7 @@ enum SourceLanguage {
     Vue,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct TypeDecl {
     name: String,
     qualified: String,
@@ -47,7 +48,7 @@ struct TypeDecl {
     line: usize,
 }
 
-#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+#[derive(Clone, Debug, Eq, Hash, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Edge {
     src: String,
     dst: String,
@@ -57,14 +58,14 @@ struct Edge {
     evidence: String,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 struct ImportBinding {
     local_name: String,
     path: String,
     line: usize,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct GraphBuild {
     dto_uses: Vec<(String, String, usize)>,
     types: Vec<TypeDecl>,
@@ -112,7 +113,8 @@ pub fn build_cached(
         .map(|f| f.path.clone())
         .collect::<HashSet<_>>();
 
-    collect_batch(&sources, &source_paths, &mut data)?;
+    let shard = home.map(|h| incremental::Shard::new(h, &root, &sources));
+    collect_batch(&sources, &source_paths, &mut data, shard.as_ref())?;
     resolve_base_edges(&mut data);
     api::connect(&sources, &mut data)?;
     links::connect(&mut data);
@@ -124,31 +126,57 @@ pub fn build_cached(
 }
 
 // Do not parallelize the C# pipeline or large individual parse trees.
-fn collect_batch(sources: &[Source], paths: &HashSet<String>, data: &mut GraphBuild) -> Result<()> {
+fn collect_batch(
+    sources: &[Source],
+    paths: &HashSet<String>,
+    data: &mut GraphBuild,
+    shard: Option<&incremental::Shard<'_>>,
+) -> Result<()> {
+    let collect = |files: &[Source], data: &mut GraphBuild, right: bool| -> Result<()> {
+        if let Some(store) = shard {
+            store.collect(
+                if right {
+                    "graph-right.sqlite"
+                } else {
+                    "graph-left.sqlite"
+                },
+                files,
+                paths,
+                data,
+            )?;
+            Ok(())
+        } else {
+            collect_part(files, paths, data)
+        }
+    };
     if sources.len() < 128
         || sources
             .iter()
             .any(|s| s.language == SourceLanguage::CSharp || s.text.len() > 256 * 1024)
         || std::thread::available_parallelism().map_or(true, |n| n.get() < 2)
     {
-        return collect_part(sources, paths, data);
+        return collect(sources, data, false);
     }
     let (left, right) = sources.split_at(sources.len() / 2);
     let other = std::thread::scope(|scope| -> Result<GraphBuild> {
         let worker = std::thread::Builder::new().spawn_scoped(scope, || {
             let mut part = GraphBuild::default();
-            collect_part(right, paths, &mut part)?;
+            collect(right, &mut part, true)?;
             Ok::<_, anyhow::Error>(part)
         });
         let Ok(worker) = worker else {
-            collect_part(sources, paths, data)?;
+            collect(sources, data, false)?;
             return Ok(GraphBuild::default());
         };
-        collect_part(left, paths, data)?;
+        collect(left, data, false)?;
         worker
             .join()
             .map_err(|_| anyhow::anyhow!("Error de análisis web"))?
     })?;
+    merge(data, other);
+    Ok(())
+}
+fn merge(data: &mut GraphBuild, other: GraphBuild) {
     data.types.extend(other.types);
     data.dto_uses.extend(other.dto_uses);
     data.pending_bases.extend(other.pending_bases);
@@ -159,7 +187,6 @@ fn collect_batch(sources: &[Source], paths: &HashSet<String>, data: &mut GraphBu
     data.bindings.extend(other.bindings);
     data.stale += other.stale;
     data.skipped += other.skipped;
-    Ok(())
 }
 
 fn collect_part(sources: &[Source], paths: &HashSet<String>, data: &mut GraphBuild) -> Result<()> {
@@ -1438,7 +1465,7 @@ fn large_web_batch_preserves_serial_edges_and_errors() -> Result<()> {
     let mut expected = GraphBuild::default();
     let mut observed = GraphBuild::default();
     collect_part(&sources, &paths, &mut expected)?;
-    collect_batch(&sources, &paths, &mut observed)?;
+    collect_batch(&sources, &paths, &mut observed, None)?;
     assert_eq!(observed.edges.len(), 159);
     assert_eq!(observed.edges, expected.edges);
     assert_eq!(observed.bindings.len(), expected.bindings.len());

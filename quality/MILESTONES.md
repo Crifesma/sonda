@@ -1242,3 +1242,7 @@ Installed .NET reference runs: cold 32.874/32.087/32.088 s, warm
 324/411/385 ms, sampled peak 252.02 MiB. Six native comparisons passed
 and normalized semantic outputs matched. This is not a hard RAM cap.
 The target retains 3065 issues and fails its own quality gate.
+
+### M3o.1 — Reuse unchanged file relationships after edits
+
+Cache source-local graph facts in two best-effort private stores. Edits reuse unaffected entries; changes to the path inventory invalidate resolution. Global joins, API matching and publication still run on edits. Compare edited and deleted inputs against clean extraction.

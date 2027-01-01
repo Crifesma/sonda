@@ -28,6 +28,7 @@ impl Snapshot {
                 include_str!("snapshot.rs"),
                 include_str!("api.rs"),
                 include_str!("links.rs"),
+                include_str!("incremental.rs"),
                 include_str!("semantic.rs"),
                 include_str!("semantic/index.rs"),
                 include_str!("semantic/refs.rs"),
