@@ -1331,3 +1331,7 @@ Fourteen batches: read 279 ms, parse 1161 ms, compilation setup 178 ms, diagnost
 ### M3q.2 — Reject unbounded compilation reuse on measured memory pressure
 
 One compilation per project hit the preventive 254 MiB stop (254.11 MiB at 17.528 s); no completed result or speedup claim. Retain independent bounded compilations. See the C# compatibility experiment for reproduction.
+
+### M3q.3 — Retire small-project workers on projected RSS growth
+
+Keep the absolute memory and request ceilings. The 18-project series and legacy fixture matched byte for byte, including two errors. Full-project pair 34.228 s / 456 ms, peak 252.48 MiB; native and normalized streams matched. One pair is not proof of a speedup.

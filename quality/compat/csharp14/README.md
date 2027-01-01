@@ -790,3 +790,9 @@ latency or parity result. The large-project control was stopped at
 254.11 MiB after 17.528 s. Keep bounded batches (152 above 200, otherwise
 200); share process startup, not compilations, between small requests.
 This tests one full-project lifetime, not every possible reuse strategy.
+
+Small-project series publish the complete pending response before the
+supervisor reaps the worker. After startup, retire also when one more
+observed positive RSS delta would cross 175 MiB. A falling RSS never
+offsets the absolute trigger. The 16-request maximum still applies.
+Neither trigger bounds transient memory inside one request.

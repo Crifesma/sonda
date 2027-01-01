@@ -22,16 +22,27 @@ internal static class Snapshot
     internal static void Series(string scratch)
     {
         using var control = Console.OpenStandardInput();
+        long previous = 0;
         int mode;
         while ((mode = control.ReadByte()) >= 0)
         {
             ProcessOne(scratch, mode);
-            if (Environment.WorkingSet > 175L * 1024 * 1024)
+            long current = Environment.WorkingSet;
+            if (ShouldRetire(previous, current))
             {
                 File.Create(Path.Combine(scratch, "retire")).Dispose();
             }
+            previous = current;
             File.Move(Path.Combine(scratch, "pending"), Path.Combine(scratch, "reply"));
         }
+    }
+
+    // The first sample includes runtime startup, not repeatable request growth.
+    private static bool ShouldRetire(long previous, long current)
+    {
+        const long limit = 175L * 1024 * 1024;
+        long growth = previous == 0 ? 0 : Math.Max(0, current - previous);
+        return current > limit || growth > limit - current;
     }
 
     private static void ProcessOne(string scratch, int mode)
