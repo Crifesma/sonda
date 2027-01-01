@@ -20,6 +20,37 @@ struct Reexport {
 }
 
 impl Facts {
+    fn forward_from(&mut self, d: &oxc_ast::ast::ExportFromDeclaration<'_>) {
+        let module = d.source.value.as_str().unwrap_or_default().to_owned();
+        for spec in &d.specifiers {
+            if spec.export_kind.is_type() {
+                continue;
+            }
+            self.reexports.push(Reexport {
+                module: module.clone(),
+                imported: spec.local.name().to_string(),
+                exported: spec.exported.name().to_string(),
+            });
+        }
+    }
+
+    fn imports_from(&mut self, d: &oxc_ast::ast::ImportDeclaration<'_>) {
+        for spec in d.specifiers.iter().flatten() {
+            let ImportDeclarationSpecifier::ImportSpecifier(s) = spec else {
+                continue;
+            };
+            if !s.import_kind.is_type()
+                && let Some(id) = s.local.symbol_id.get()
+            {
+                self.imports.push((
+                    id.index(),
+                    d.source.value.as_str().unwrap_or_default().to_owned(),
+                    s.imported.name().to_string(),
+                ));
+            }
+        }
+    }
+
     /// Collect module facts from the already parsed Oxc program.
     pub(super) fn collect(program: &Program<'_>) -> Self {
         let mut facts = Self::default();
@@ -28,20 +59,7 @@ impl Facts {
                 Statement::ImportDeclaration(d)
                     if !d.import_kind.is_type() && d.source.value.starts_with('.') =>
                 {
-                    for spec in d.specifiers.iter().flatten() {
-                        let ImportDeclarationSpecifier::ImportSpecifier(s) = spec else {
-                            continue;
-                        };
-                        if !s.import_kind.is_type()
-                            && let Some(id) = s.local.symbol_id.get()
-                        {
-                            facts.imports.push((
-                                id.index(),
-                                d.source.value.as_str().unwrap_or_default().to_owned(),
-                                s.imported.name().to_string(),
-                            ));
-                        }
-                    }
+                    facts.imports_from(d);
                 }
                 Statement::ExportDeclaration(d) => {
                     if let Declaration::FunctionDeclaration(f) = &d.declaration
@@ -54,17 +72,7 @@ impl Facts {
                 Statement::ExportFromDeclaration(d)
                     if !d.export_kind.is_type() && d.source.value.starts_with('.') =>
                 {
-                    let module = d.source.value.as_str().unwrap_or_default().to_owned();
-                    for spec in &d.specifiers {
-                        if spec.export_kind.is_type() {
-                            continue;
-                        }
-                        facts.reexports.push(Reexport {
-                            module: module.clone(),
-                            imported: spec.local.name().to_string(),
-                            exported: spec.exported.name().to_string(),
-                        });
-                    }
+                    facts.forward_from(d);
                 }
                 _ => {}
             }
