@@ -1904,6 +1904,14 @@ fn sinks_in<'t>(
     out
 }
 
+// Controller and written-response fallbacks need not resolve to a platform entry.
+fn possible_method_sink(kind: SinkKind, name: &str) -> bool {
+    matches!(name, "Redirect" | "WriteAsync")
+        || METHOD_SINKS
+            .iter()
+            .any(|s| s.kind == kind && s.methods.contains(&name))
+}
+
 /// A sink from the platform tables: a method, a constructor or a property.
 fn table_sink<'t>(
     m: &Model<'t>,
@@ -1923,15 +1931,7 @@ fn table_sink<'t>(
                 _ => function,
             };
             let name = infer.text_of(bare_name(name_node));
-            // Keep the controller and written-response fallbacks even
-            // when a method has no matching platform entry.
-            if !matches!(name, "Redirect" | "WriteAsync")
-                && !METHOD_SINKS
-                    .iter()
-                    .any(|s| s.kind == kind && s.methods.contains(&name))
-            {
-                return None;
-            }
+            possible_method_sink(kind, name).then_some(())?;
             let resolved = infer.call(n).and_then(|call| {
                 METHOD_SINKS.iter().find(|s| {
                     s.kind == kind
