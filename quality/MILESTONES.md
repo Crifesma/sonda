@@ -1351,3 +1351,7 @@ M3q.5 failed the strict cold gate (0/3). A separate replay of the prior M3p.6 in
 ### M3r.1 — Interleave installed controls before native profiling
 
 ABBA sequence, one cold and unchanged scan per private home, identical offline corpus, two native jobs, timing enabled. M3p.6 / M3q / M3q / M3p.6 cold ms: 34976 / 34083 / 34237 / 33847; native 9840 / 9515 / 9554 / 9503; snapshot execution 22435 / 22363 / 22556 / 21877. Warm 508 / 500 / 481 / 553 ms. Max sampled 251.62 MiB. All eight native and sixteen ordered stream checks passed. Within-control variation exceeds the difference of means. This is not the three-run qualification.
+
+### M3r.2 — Profile native CSharp phases and individual rules in test builds
+
+834 UTF-8 files, one thread with default rules: semantic 11578 ms, queries 2878 ms, parse 707 ms, facts 435 ms. Nested costs include SQL 1138 ms, unused private members 1044 ms, path 854 ms and SSRF 815 ms. Prioritize shared immutable candidate traversal, never share flow results or suppress checks. Core suite 1359 passed, 2 ignored; explicit synthetic and release profiling passed.

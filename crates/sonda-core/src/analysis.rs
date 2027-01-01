@@ -56,6 +56,9 @@ pub(crate) enum FileError {
     Rules(String),
 }
 
+#[cfg(test)]
+mod profile;
+
 /// Analyzes one file. Parsing and query matching stop with an error once
 /// `deadline` passes, so a pathological file cannot stall the scan; the
 /// remaining passes are linear in the size of the tree.
@@ -68,6 +71,8 @@ pub(crate) fn analyze(
     cfg: &Config,
     deadline: Instant,
 ) -> Result<FileAnalysis, FileError> {
+    #[cfg(test)]
+    let mut clock = Instant::now();
     let mut parser = Parser::new();
     parser.set_language(&lang.grammar())?;
     // Syntax newer than the grammars (Python, TypeScript, Go) and Qt's
@@ -101,6 +106,8 @@ pub(crate) fn analyze(
     };
     let syn = lang.syntax();
 
+    #[cfg(test)]
+    profile::mark(&mut clock, "parse");
     let mut issues = run_queries(&ctx, lang, root, rules, deadline)?;
     if lang == Lang::Rust {
         issues.extend(macro_argument_issues(
@@ -118,6 +125,8 @@ pub(crate) fn analyze(
     {
         parse_failure(&ctx, root, rule, &mut issues);
     }
+    #[cfg(test)]
+    profile::mark(&mut clock, "queries");
     let mut taint_facts = Vec::new();
     let semantic_incomplete = run_semantic(
         &ctx,
@@ -128,8 +137,12 @@ pub(crate) fn analyze(
         &mut issues,
         &mut taint_facts,
     );
+    #[cfg(test)]
+    profile::mark(&mut clock, "semantic");
     let mut metrics = FileMetrics::default();
     measure_functions(&ctx, syn, root, rules, cfg, &mut issues, &mut metrics);
+    #[cfg(test)]
+    profile::mark(&mut clock, "metrics");
     let scan = scan_tokens(&ctx, syn, root, rules, &mut issues);
     scan_lines(&ctx, rules, scan.code_lines.len(), &mut issues);
     scan_java_files(&ctx, lang, root, rules, &mut issues);
@@ -140,6 +153,8 @@ pub(crate) fn analyze(
     metrics.ncloc = scan.code_lines.len();
     metrics.comment_lines = scan.comment_lines;
 
+    #[cfg(test)]
+    profile::mark(&mut clock, "tokens");
     // Each line's suppression is read once: a file of one very long line can
     // have thousands of issues on it.
     let mut suppressions: HashMap<usize, Suppression> = HashMap::new();
@@ -192,7 +207,9 @@ pub(crate) fn analyze(
     issues.dedup_by(|a, b| a.rule == b.rule && a.line == b.line && a.column == b.column);
     fingerprints(&ctx, &mut issues);
 
-    Ok(FileAnalysis {
+    #[cfg(test)]
+    profile::mark(&mut clock, "issues");
+    let result = FileAnalysis {
         path: path.to_string(),
         lang,
         issues,
@@ -215,7 +232,10 @@ pub(crate) fn analyze(
         .collect(),
         semantic_incomplete,
         sha256: Digest(sha2::Sha256::digest(src.as_bytes()).into()),
-    })
+    };
+    #[cfg(test)]
+    profile::mark(&mut clock, "facts");
+    Ok(result)
 }
 
 /// Where the first `ERROR` or `MISSING` node in `root` starts, if the parse
@@ -2526,6 +2546,8 @@ fn run_semantic(
         model.read_from_template(template);
     }
     for (a, find) in active {
+        #[cfg(test)]
+        let mut rule_clock = Instant::now();
         match find {
             Find::Nodes(find) => {
                 for node in find(&model, bytes) {
@@ -2548,6 +2570,8 @@ fn run_semantic(
                 }
             }
         }
+        #[cfg(test)]
+        profile::mark(&mut rule_clock, a.rule.id);
     }
     false
 }

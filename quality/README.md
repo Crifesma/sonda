@@ -437,3 +437,20 @@ is a development candidate, not a qualified performance upgrade. Do not
 substitute warmed scans, omit graph extraction, pool arbitrary project
 state, enlarge ranges, or round milliseconds to pass the cold gate.
 See [the milestone record](MILESTONES.md#m3q6--keep-the-installed-candidate-out-of-release).
+
+### Native C# profiling (maintainers)
+
+From the workspace root, set SONDA_PROFILE_ROOT to a trusted local
+source folder and SONDA_PROFILE_FILES to a private JSON array of
+relative UTF-8 .cs paths from the same revision. Run:
+
+```sh
+cargo test --offline --locked --release -p sonda-core --lib profile_csharp -- --ignored --nocapture
+```
+
+This ignored test exercises the file analyzer with default rules in
+one thread. It does not run input code. Successful output includes only
+counts and aggregate microseconds by phase and rule. Rule times are
+nested inside semantic, not additive; facts include hashing. This is
+not wall time for the sandboxed multiprocess CLI. Probe code is
+compiled out of normal builds. Keep inventories and output private.
