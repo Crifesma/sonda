@@ -1327,3 +1327,7 @@ correctly failed on cold latency alone. No release promotion.
 ### M3q.1 — Measure Roslyn phases without logging project data
 
 Fourteen batches: read 279 ms, parse 1161 ms, compilation setup 178 ms, diagnostics 11523 ms, graph 6052 ms. Fresh/unchanged 34.879 s/488 ms, peak 252.03 MiB. Native and both normalized ordered streams matched. Focus on binding, graph and repeated compilations; metadata-only requests are outside these phase counters.
+
+### M3q.2 — Reject unbounded compilation reuse on measured memory pressure
+
+One compilation per project hit the preventive 254 MiB stop (254.11 MiB at 17.528 s); no completed result or speedup claim. Retain independent bounded compilations. See the C# compatibility experiment for reproduction.
