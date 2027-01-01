@@ -94,7 +94,7 @@ internal static class Snapshot
 
         if (input.Metadata)
         {
-            EmitReference(compilation, output);
+            WriteReference(compilation, output);
             return;
         }
         for (int i = input.Start; i < input.End; i++)
@@ -112,11 +112,11 @@ internal static class Snapshot
         if (scratch != null && input.EmitReference && input.Start == 0 && input.End == trees.Count)
         {
             using var reference = File.Open(Path.Combine(scratch, "reference.dll"), FileMode.CreateNew, FileAccess.Write);
-            EmitReference(compilation, reference);
+            WriteReference(compilation, reference);
         }
     }
 
-    private static void EmitReference(CSharpCompilation compilation, Stream output)
+    private static void WriteReference(CSharpCompilation compilation, Stream output)
     {
         var options = new Microsoft.CodeAnalysis.Emit.EmitOptions(metadataOnly: true, includePrivateMembers: false);
         if (!compilation.Emit(output, options: options).Success)
