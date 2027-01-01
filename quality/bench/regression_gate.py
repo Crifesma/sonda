@@ -47,12 +47,18 @@ def cold_failures(cold):
     if len(cold) != 3 or len({row["home"] for row in cold}) != 3:
         errors.append("three independent cold homes required")
     for row in cold:
-        if not row["home"] or not positive(row["ms"]) or row["ms"] >= 35000:
-            errors.append("cold latency")
-        if not positive(row["peak_mib"]) or row["peak_mib"] > 256:
-            errors.append("peak RSS")
-        if not all(row[k] is True for k in ("native", "diagnostics", "graph")):
-            errors.append("scan parity")
+        errors.extend(trial_errors(row))
+    return errors
+
+
+def trial_errors(row):
+    errors = []
+    if not row["home"] or not positive(row["ms"]) or row["ms"] >= 35000:
+        errors.append("cold latency")
+    if not positive(row["peak_mib"]) or row["peak_mib"] > 256:
+        errors.append("peak RSS")
+    if not all(row[k] is True for k in ("native", "diagnostics", "graph")):
+        errors.append("scan parity")
     return errors
 
 

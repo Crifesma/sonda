@@ -4,12 +4,12 @@ from regression_gate import check
 
 
 def sample():
-    cold = [dict(home=str(i), ms=34999, peak_mib=256, native=True,
-                 diagnostics=True, graph=True) for i in range(3)]
-    contexts = {name: dict(bytes=4096, tokens=1200, json_tokens=9000)
+    cold = [{"home": str(i), "ms": 34999, "peak_mib": 256, "native": True,
+             "diagnostics": True, "graph": True} for i in range(3)]
+    contexts = {name: {"bytes": 4096, "tokens": 1200, "json_tokens": 9000}
                 for name in ("pinia", "zustand", "react", "vue")}
-    return dict(cold=cold, contexts=contexts, web_parity=True,
-                base_edges=True, call_controls=True)
+    return {"cold": cold, "contexts": contexts, "web_parity": True,
+            "base_edges": True, "call_controls": True}
 
 
 class GateTests(unittest.TestCase):
