@@ -1055,3 +1055,10 @@ macOS time -l max RSS runs since short processes elude sampling.
 Zero parser and builder diagnostics does not mean type correctness.
 No project resolution, type checking, S4325 rule, reporting or caching.
 Keep as a binding candidate, not a second parser in the default path.
+
+### M3l.3 — Evaluate Biome and Oxlint reuse boundaries
+
+[Isolated controls and license inventory](compat/web/engines.md).
+The typed Oxlint backend and Biome style rule disagree on a nullable
+parameter. No equivalence or distribution approval inferred. No added
+runtime dependency or code copied from those tools.
