@@ -38,6 +38,19 @@ pub(crate) fn append(dir: &Path, report: &Value) -> Result<Option<usize>> {
     merge(&mut conn, &snapshot).map(Some)
 }
 
+fn intern<'a>(
+    names: &mut std::collections::HashMap<&'a str, i64>,
+    insert: &mut rusqlite::Statement<'_>,
+    value: &'a str,
+) -> Result<i64> {
+    if let Some(id) = names.get(value) {
+        return Ok(*id);
+    }
+    let id = insert.insert([value])?;
+    names.insert(value, id);
+    Ok(id)
+}
+
 fn merge(conn: &mut Connection, snapshot: &Snapshot) -> Result<usize> {
     let tx = conn.transaction()?;
     let native = tx
@@ -51,39 +64,58 @@ fn merge(conn: &mut Connection, snapshot: &Snapshot) -> Result<usize> {
         .map(|(p, h)| (p.clone(), h.clone()))
         .collect();
     check_freshness(&expected, &native)?;
-    tx.execute_batch("CREATE TABLE semantic_edges(source_symbol TEXT,target_symbol TEXT,kind TEXT,file TEXT,line INTEGER);
-    CREATE INDEX semantic_source ON semantic_edges(source_symbol);
-    CREATE INDEX semantic_target ON semantic_edges(target_symbol);")?;
+    tx.execute_batch(
+        "CREATE TABLE semantic_names(id INTEGER PRIMARY KEY, name TEXT NOT NULL);
+        CREATE TABLE semantic_links(src INTEGER,dst INTEGER,kind TEXT,path_id INTEGER,line INTEGER);
+        CREATE VIEW semantic_edges AS
+        SELECT s.name AS source_symbol,t.name AS target_symbol,l.kind,f.name AS file,l.line
+        FROM semantic_links l JOIN semantic_names s ON s.id=l.src
+        JOIN semantic_names t ON t.id=l.dst JOIN semantic_names f ON f.id=l.path_id;",
+    )?;
     tx.execute(
         "INSERT INTO metadata VALUES ('semantic_partial',?1)",
         [snapshot.partial.to_string()],
     )?;
     {
-        let mut add = tx.prepare("INSERT INTO semantic_edges VALUES(?,?,?,?,?)")?;
+        let mut names = std::collections::HashMap::new();
+        let mut save = tx.prepare("INSERT INTO semantic_names(name) VALUES(?)")?;
+        let mut add = tx.prepare("INSERT INTO semantic_links VALUES(?,?,?,?,?)")?;
         let mut symbol =
             tx.prepare("INSERT OR IGNORE INTO symbols VALUES(?1,?2,?3,'method',?4,?5)")?;
-        for e in &snapshot.edges {
-            let line = i64::try_from(e.line)?;
-            add.execute(params![e.source, e.target, e.kind, e.file, line])?;
-            if e.kind == "contains" && native.contains_key(&e.file) {
+        for edge in &snapshot.edges {
+            let line = i64::try_from(edge.line)?;
+            let src = intern(&mut names, &mut save, &edge.source)?;
+            let dst = intern(&mut names, &mut save, &edge.target)?;
+            let path = intern(&mut names, &mut save, &edge.file)?;
+            add.execute(params![src, dst, edge.kind, path, line])?;
+            if edge.kind == "contains" && native.contains_key(&edge.file) {
                 symbol.execute(params![
-                    format!("roslyn:{}:{}", e.file, e.target),
-                    short_name(&e.target),
-                    e.target,
-                    e.file,
+                    format!("roslyn:{path}:{dst}"),
+                    short_name(&edge.target),
+                    edge.target,
+                    edge.file,
                     line
                 ])?;
             }
         }
     }
-    let count=tx.execute("WITH declarations AS (
-        SELECT target_symbol AS name,min(file) AS path FROM semantic_edges
-        WHERE kind='contains' GROUP BY target_symbol HAVING count(distinct file)=1
+    tx.execute_batch(
+        "CREATE INDEX semantic_source ON semantic_links(src);
+        CREATE INDEX semantic_target ON semantic_links(dst);",
+    )?;
+    let count = tx.execute(
+        "WITH declarations AS (
+        SELECT dst,min(path_id) AS path FROM semantic_links
+        WHERE kind='contains' GROUP BY dst HAVING count(distinct path_id)=1
     ) INSERT OR IGNORE INTO edges
-    SELECT e.file,d.path,'roslyn_calls',e.target_symbol,e.line,'Roslyn call to uniquely located method'
-    FROM semantic_edges e JOIN declarations d ON e.target_symbol=d.name
-    JOIN files src ON src.path=e.file JOIN files dst ON dst.path=d.path
-    WHERE e.kind='calls' AND e.file<>d.path",[])?;
+    SELECT a.name,b.name,'roslyn_calls',t.name,e.line,'Roslyn call to uniquely located method'
+    FROM semantic_links e JOIN declarations d ON e.dst=d.dst
+    JOIN semantic_names a ON a.id=e.path_id JOIN semantic_names b ON b.id=d.path
+    JOIN semantic_names t ON t.id=e.dst
+    JOIN files src ON src.path=a.name JOIN files dest ON dest.path=b.name
+    WHERE e.kind='calls' AND e.path_id<>d.path",
+        [],
+    )?;
     tx.commit()?;
     Ok(count)
 }
@@ -120,6 +152,22 @@ fn joins_unique_methods_only_and_rejects_drift() -> Result<()> {
         });
     }
     assert_eq!(merge(&mut conn, &snap)?, 1);
+    let rows=conn.prepare("SELECT source_symbol,target_symbol,kind,file,line FROM semantic_edges ORDER BY target_symbol,kind,file")?.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut expected = snap
+        .edges
+        .iter()
+        .map(|e| {
+            (
+                e.source.clone(),
+                e.target.clone(),
+                e.kind.clone(),
+                e.file.clone(),
+                e.line as i64,
+            )
+        })
+        .collect::<Vec<_>>();
+    expected.sort();
+    assert_eq!(rows, expected);
     Ok(())
 }
 

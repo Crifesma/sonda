@@ -1291,3 +1291,7 @@ Do not promote optional modes or claim strict latency acceptance.
 ### M3p.1 — Profile offline scanner stages without source data
 
 Fresh standard build with graph and unchanged inputs: 37.952 s / 601 ms total, 250.80 MiB sampled peak. Native cold 10701 ms, supplemental 25865 ms (including selection 2449 and project execution 23197), graph 1289 ms. Both native and ordered normalized streams matched. Prioritize Roslyn project execution; SQLite alone cannot close the cold gap. Timings are opt-in.
+
+### M3p.2 — Intern SQLite relationship names and index numeric keys
+
+Preserve the semantic_edges projection while reducing repeated symbol/path text. Same source set as M3p.1: SQLite 21692416 to 8822784 bytes (-59.3%). Exact sorted parity for 16034 semantic rows, 2797 file edges and 8145 symbol records excluding internal IDs. Graph phase 1289 to 1266 ms cold and 122 to 107 ms warm in one pair; not a latency guarantee.

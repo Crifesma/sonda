@@ -398,3 +398,7 @@ Set QUALITY_TIMINGS=1 to print path-free elapsed milliseconds on stderr.
 The native phase includes concurrent inventory work. snapshot.* phases
 are nested within supplemental; do not sum them twice. Measure end-to-end
 latency separately to include startup and final writes.
+
+New SQLite reports expose semantic_edges as a read-only view over interned
+names and numeric links. Consumers should select columns, not depend on
+rowid, object type, internal symbol IDs, or physical ordering.
