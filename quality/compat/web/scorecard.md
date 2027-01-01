@@ -141,3 +141,22 @@ a zero-argument function returns a literal does not prove that a DOM
 query, external library call or deferred assignment cannot be null.
 The new controls demonstrate behavior, not increased recall on these
 exports. These are frozen reference labels, not fresh remote analyses.
+
+### M3l.6 installed replay
+
+Same four SHA-verified exports, mapped occurrences and scoring code.
+Compare path, line and rule as multisets, not raw issue totals.
+
+| Version | Matched | Extra | Missed | Relative precision | Relative recall |
+|---|---:|---:|---:|---:|---:|
+| M3k.6 | 845 | 340 | 686 | 71.31% | 55.19% |
+| M3l.6 | 956 | 340 | 575 | 73.77% | 62.44% |
+
+S6571 moved from 24/139 to 135/139, zero extras. All 111 new
+supplemental observations were in Element Plus; the other three exports
+were unchanged. No old observations removed. Exact native fields,
+hotspots, gates and 4309 graph edges retained. No new runtime dependency,
+rule mapping, or broader suppression. A maintenance finding is not a
+confirmed bug. No S4325 improvement (2/449); the majority of the new
+matches are the same idiom, not 111 independent semantic capabilities.
+This is in-sample agreement, not an external estimate of accuracy.

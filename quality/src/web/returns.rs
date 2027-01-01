@@ -91,6 +91,9 @@ fn scope(node: Node<'_>) -> Option<Node<'_>> {
 impl<'a> Functions<'a> {
     pub(super) fn collect(nodes: &[Node<'_>], text: &'a str) -> Self {
         let mut index = Self::default();
+        if !text.contains("function") {
+            return index;
+        }
         for &decl in nodes {
             if decl.kind() != "function_declaration" {
                 continue;

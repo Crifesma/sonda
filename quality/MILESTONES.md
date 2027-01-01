@@ -1077,3 +1077,36 @@ to the integration trial.
 Preserve security review signals and require type or data-flow evidence
 for reliability rules. Trial neutral unknown intersections first, without
 remapping labels, modifying suppression policy or changing native gates.
+
+### M3l.6 — Recognize neutral unknown intersections in the web pass
+
+Independent Rust implementation using the existing TypeScript syntax
+tree and source-keyed cache, no second parser or subprocess. Report the
+line of the neutral operand in T & unknown or unknown & T. Skip unions,
+value expressions, nested type arguments and ambiguous unknown pairs.
+Avoid building a function declaration index for text without the
+function keyword. Native findings and gates remain separate. Installed
+[scorecard](compat/web/scorecard.md#m3l6-installed-replay): 111 additional
+mapped matches, zero losses or additional unmatched locations.
+
+| Installed web median ms | M3k.6 | M3l.6 |
+|---|---:|---:|
+| Cold | 4934.30 | 4930.90 |
+| Warm | 520.75 | 518.55 |
+| Edit | 824.55 | 823.90 |
+| Full edit | 5244.95 | 5245.45 |
+| Restore | 823.05 | 823.65 |
+| Element Plus cold with graph | 3933.95 | 3922.00 |
+| Element Plus warm with graph | 434.30 | 431.05 |
+
+Six alternating trials on 593 web files, 154.08 MiB combined sampled
+peak including harness. Four alternating fresh-home pairs per version on
+the full Element Plus export, 1068 warm entries reused each time; process
+tree peak rose from 83.73 to 88.88 MiB. All warm results retained the
+111 findings. Small differences do not establish a general speedup.
+
+Offline .NET regression: cold 32.630/32.516/32.400 s; warm
+409/346/326 ms. Highest sampled RSS 252.02 MiB. All six preserved
+reference findings and ordered semantic diagnostics and 16231 edges
+after generated filename normalization. The private target still fails
+its own gate (3065 issues), independently of fork validation.

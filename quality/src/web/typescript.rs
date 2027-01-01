@@ -14,6 +14,7 @@ pub(super) fn check(
         source.contains("undefined") && nodes.iter().any(|n| binds_undefined(*n, source));
     for &node in nodes {
         match node.kind() {
+            "intersection_type" => check_intersection(path, source, node, out),
             "variable_declarator" => check_declaration(path, source, node, out),
             "as_expression" | "non_null_expression" => {
                 if functions.redundant(node, source) || super::bindings::redundant(node, source) {
@@ -139,6 +140,56 @@ fn binds_undefined(node: Node<'_>, source: &str) -> bool {
         _ => false,
     }
 }
+
+// In TypeScript T & unknown is T. Look only at immediate type operands:
+// a union, a type argument or a value named "unknown" is not evidence.
+fn check_intersection(path: &str, source: &str, node: Node<'_>, out: &mut Vec<Finding>) {
+    let mut cursor = node.walk();
+    let mut types = node
+        .named_children(&mut cursor)
+        .filter(|n| n.kind() != "comment");
+    let (Some(left), Some(right)) = (types.next(), types.next()) else {
+        return;
+    };
+    let neutral = |n: Node<'_>| n.kind() == "predefined_type" && node_text(n, source) == "unknown";
+    let operand = match (neutral(left), neutral(right)) {
+        (true, false) => left,
+        (false, true) => right,
+        _ => return,
+    };
+    out.push(Finding::new(
+        path,
+        "ts/redundant-union-constituent",
+        operand.start_position().row + 1,
+        "El tipo unknown no cambia el resultado de esta intersección.",
+    ));
+}
+
+#[test]
+fn neutral_intersection_uses_type_operands_and_their_own_lines() {
+    let mut out = Vec::new();
+    super::react::types_only(
+        "probe.tsx",
+        r#"type A<T> = T & unknown;
+type B = unknown & { key:string };
+type C = InstanceType<typeof Widget> &
+  /* marker */ unknown;
+type D = string | unknown;
+type E = Box<unknown> & { flag: true };
+type F = unknown & unknown;
+type G = string & number;
+const value = x & unknown;
+type H = unknown & {x:number} & unknown;
+type I = & unknown;
+"#,
+        &mut out,
+    );
+    assert_eq!(
+        out.iter().map(|f| f.line).collect::<Vec<_>>(),
+        [1, 2, 4, 10, 10]
+    );
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

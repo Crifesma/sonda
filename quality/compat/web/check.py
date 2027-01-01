@@ -156,6 +156,23 @@ def incremental(root):
     assert review()["reused"] == 0
 
 
+def intersection_cache(root):
+    path = root / "types.ts"
+    source = "type Combined<T> = T & unknown;"
+    path.write_text(source)
+    rule = "ts/redundant-union-constituent"
+    for text, reused, expected in (
+        (source, 0, [rule]), (source, 1, [rule]),
+        ("type Combined<T> = T & { id: number };", 0, []), (source, 1, [rule])
+    ):
+        path.write_text(text)
+        folder, result = scan(root, "web")
+        web = result["quality"]["web"]
+        assert web["reused"] == reused
+        assert [item["rule"] for item in web["findings"]] == expected
+        assert (rule in (folder / "SUMMARY.md").read_text()) == bool(expected)
+
+
 def linked_cache(root):
     provider = root / "price.ts"
     bridge = root / "index.ts"
@@ -257,6 +274,6 @@ def null_config(root):
 
 
 if __name__ == "__main__":
-    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config, semantic_cache, linked_cache):
+    for test in (baseline, barrel, imported_constant, typescript, react, vue, api_graph, incremental, null_config, semantic_cache, linked_cache, intersection_cache):
         with tempfile.TemporaryDirectory() as work:
             test(Path(work))
