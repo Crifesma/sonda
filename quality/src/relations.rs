@@ -1,5 +1,6 @@
 //! Source-bound queries over the optional .NET semantic snapshot.
 
+pub(crate) mod bridge;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};

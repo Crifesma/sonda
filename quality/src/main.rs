@@ -477,6 +477,11 @@ fn append_graph(
         let db = dir.join("graph.sqlite");
         match graph::build_cached(root,report,&db,Some(options.cache)) {
             Ok(count)=>{md.push_str(&format!("\n## Grafo local (parcial)\n\nÍndice creado: {count} relaciones. Consulta esta instantánea con `quality graph --analysis {id} SIMBOLO`. No representa el comportamiento en ejecución.\n"));
+                match relations::bridge::append(dir){
+                    Ok(Some(n))=>md.push_str(&format!("Roslyn: {n} llamadas entre archivos añadidas. Consulta semantic_edges para el detalle por símbolo.\n")),
+                    Ok(None)=>{},
+                    Err(_)=>md.push_str("No se pudo unir Roslyn de forma verificable. Solo se muestra el grafo base.\n"),
+                }
                 #[cfg(feature="oxc-lab")]
                 md.push_str("Grafo web experimental: consulta web_bindings, web_scopes y web_refs en graph.sqlite para resolver usos locales por ámbito.\n");
             },

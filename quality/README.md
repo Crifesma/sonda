@@ -362,3 +362,10 @@ then possible consumers and dependencies. The row limit applies per section;
 the UTF-8 budget (512–65536 bytes, default 4096) covers all stdout. Long
 documents end at a line boundary with a truncation notice. Review names and
 paths before sharing. No source snippets, token estimates or uploads.
+
+With a Roslyn report from the same run and matching C# path/digest inventory,
+--graph also stores semantic_edges in graph.sqlite. The base file traversal
+projects calls to uniquely located methods across files (roslyn_calls).
+Method definitions are searchable by name. Ambiguous, external and same-file
+calls are not projected. Use relations for full symbol-level queries. A failed
+join leaves the base graph available and is disclosed in the summary.

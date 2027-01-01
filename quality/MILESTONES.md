@@ -1250,3 +1250,7 @@ Cache source-local graph facts in two best-effort private stores. Edits reuse un
 ### M3o.2 — Resolve direct calls across named web imports
 
 Reuse Oxc binding IDs and explicit function exports without a second parse. Use unique base import targets; preserve lexical shadowing and reject type-only imports. See compat/web/semantic-graph.md.
+
+### M3o.3 — Bridge verified Roslyn calls into the web and file graph
+
+Reuse the bounded relations reader, require matching run and C# inventory, retain symbol evidence separately and project uniquely located method calls into traversal. Merge after restoring the base cache, never into the shared cache.
