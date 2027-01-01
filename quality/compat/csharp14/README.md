@@ -767,3 +767,14 @@ solution worker. A 304-tree experiment hit the harness stop at 254.11 MiB;
 it was rejected. A balanced-range trial took 33.608/34.715/35.027 seconds
 and missed the strict target. Use three independent homes without a prior
 profile, preserve both ordered semantic streams and sample the process tree.
+
+### M3q.1 — per-batch Roslyn timings
+
+With a rebuilt local worker, QUALITY_TIMINGS=1 emits roslyn_us lines
+on stderr. Each successful analysis batch reports aggregate microseconds:
+request/source reading, parsing, compilation setup (including reference
+opening), semantic model and diagnostics, graph traversal. Lazy work is
+charged where invoked. These counters are nested in snapshot.execute;
+they exclude startup, output serialization, regex and metadata-only
+requests. They are not persisted in the diagnostic or graph streams.
+Old workers and cache hits do not provide samples.

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Diagnostics;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -44,16 +45,41 @@ internal static class Snapshot
 
     internal static void Run() => Run(Console.OpenStandardInput(), Console.OpenStandardOutput());
 
+    private sealed class Phases
+    {
+        private long previous = Stopwatch.GetTimestamp();
+        private readonly long[] ticks = new long[5];
+
+        public void Restart() => previous = Stopwatch.GetTimestamp();
+
+        public void Record(int phase)
+        {
+            long now = Stopwatch.GetTimestamp();
+            ticks[phase] += now - previous;
+            previous = now;
+        }
+
+        public void Write(Utf8JsonWriter writer)
+        {
+            writer.WriteStartArray("phase_us");
+            foreach (long value in ticks)
+                writer.WriteNumberValue((long)Stopwatch.GetElapsedTime(0, value).TotalMicroseconds);
+            writer.WriteEndArray();
+        }
+    }
+
     private static void Run(Stream source, Stream output)
     {
+        var phases = Environment.GetEnvironmentVariable("QUALITY_TIMINGS") == "1" ? new Phases() : null;
         var input = ReadInput(source);
         if (!input.Metadata && (input.Start < 0 || input.End <= input.Start || input.End > input.Sources.Length))
         {
             throw new InvalidDataException("Invalid tree range");
         }
         using var inputs = new ResidentInputs();
-        var trees = Parse(input, ParseOptions(input));
+        var trees = Parse(input, ParseOptions(input), phases);
         var compilation = Compile(input, trees, inputs);
+        phases?.Record(2);
 
         if (input.Metadata)
         {
@@ -68,9 +94,12 @@ internal static class Snapshot
         {
             var model = compilation.GetSemanticModel(trees[i]);
             var diagnostics = model.GetDiagnostics();
+            phases?.Record(3);
             var graph = new SemanticGraph(input.Folder);
             graph.CollectTree(model);
-            WriteRow(output, i, graph, diagnostics);
+            phases?.Record(4);
+            WriteRow(output, i, graph, diagnostics, i + 1 == input.End ? phases : null);
+            phases?.Restart();
         }
     }
 
@@ -127,11 +156,12 @@ internal static class Snapshot
             obj.GetProperty("End").GetInt32(), obj.GetProperty("Metadata").GetBoolean());
     }
 
-    private static void WriteRow(Stream output, int index, SemanticGraph graph, IEnumerable<Diagnostic> diagnostics)
+    private static void WriteRow(Stream output, int index, SemanticGraph graph, IEnumerable<Diagnostic> diagnostics, Phases phases)
     {
         using var writer = new Utf8JsonWriter(output);
         writer.WriteStartObject();
         writer.WriteNumber("i", index);
+        phases?.Write(writer);
         writer.WriteStartArray("edges");
         foreach (var edge in graph.Items)
         {
@@ -171,13 +201,16 @@ internal static class Snapshot
         return new CSharpParseOptions(version, DocumentationMode.None, preprocessorSymbols: input.Defines);
     }
 
-    private static List<SyntaxTree> Parse(Input input, CSharpParseOptions options)
+    private static List<SyntaxTree> Parse(Input input, CSharpParseOptions options, Phases phases = null)
     {
         var trees = new List<SyntaxTree>(input.Sources.Length);
         foreach (var path in input.Sources)
         {
             using var stream = File.OpenRead(path);
-            trees.Add(ResidentInputs.Parse(SourceText.From(stream, Encoding.UTF8), options, path));
+            var text = SourceText.From(stream, Encoding.UTF8);
+            phases?.Record(0);
+            trees.Add(ResidentInputs.Parse(text, options, path));
+            phases?.Record(1);
         }
         return trees;
     }

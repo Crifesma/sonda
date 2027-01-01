@@ -194,6 +194,12 @@ impl Streams {
             write_item(&mut self.graph, item, project, name)?;
             self.summary.edges += 1;
         }
+        if let Some(times) = row["phase_us"].as_array().filter(|a| a.len() == 5) {
+            let values: Vec<_> = times.iter().filter_map(Value::as_u64).collect();
+            if let [read, parse, compile, diagnostics, graph] = values.as_slice() {
+                eprintln!("roslyn_us {read} {parse} {compile} {diagnostics} {graph}");
+            }
+        }
         self.summary.trees += 1;
         Ok(())
     }

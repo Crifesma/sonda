@@ -103,6 +103,9 @@ pub(crate) fn snapshot_command(home: &Path, mode: &str) -> Result<Command> {
         .args(["exec", "--runtimeconfig"])
         .arg(runtime.sdk.join("Roslyn/bincore/csc.runtimeconfig.json"))
         .args(["Worker.dll", if metadata { "--snapshot" } else { mode }]);
+    if std::env::var_os("QUALITY_TIMINGS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        cmd.env("QUALITY_TIMINGS", "1");
+    }
     Ok(cmd)
 }
 
