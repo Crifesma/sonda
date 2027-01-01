@@ -1188,3 +1188,7 @@ Offline .NET regression with the installed standard scanner: cold
 not a hard cap. All six preserved the native reference and ordered
 semantic diagnostics and 16231 edges after generated filename normalization.
 The private project's own gate remains red with 3065 issues.
+
+### M3n.1 — Reuse verified graph snapshots
+
+Revalidate report inputs before reusing a complete graph. Keep one bounded, checksummed private copy per root and flavor. Changed sets rebuild relations with existing per-file semantic reuse; no partial cross-file invalidation. Cache failures fall back to rebuilding.

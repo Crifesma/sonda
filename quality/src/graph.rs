@@ -4,6 +4,7 @@ mod api;
 mod links;
 #[cfg(feature = "oxc-lab")]
 mod semantic;
+mod snapshot;
 use anyhow::{Context, Result, anyhow, bail};
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
@@ -100,6 +101,10 @@ pub fn build_cached(
     let mut data = GraphBuild::default();
     let mut sources = load_sources(&root, entries, &mut data)?;
     sources.sort_by(|a, b| a.path.cmp(&b.path));
+    let snapshot = home.map(|dir| snapshot::Snapshot::new(dir, &root, &sources, &data));
+    if let Some(count) = snapshot.as_ref().and_then(|s| s.restore(db).ok()) {
+        return Ok(count);
+    }
     let source_paths = sources
         .iter()
         .map(|f| f.path.clone())
@@ -109,7 +114,11 @@ pub fn build_cached(
     resolve_base_edges(&mut data);
     api::connect(&sources, &mut data)?;
     links::connect(&mut data);
-    publish_graph(db, &sources, &data, home.map(|h| (h, root.as_path())))
+    let count = publish_graph(db, &sources, &data, home.map(|h| (h, root.as_path())))?;
+    if let Some(cache) = snapshot {
+        let _ = cache.save(db);
+    }
+    Ok(count)
 }
 
 // Do not parallelize the C# pipeline or large individual parse trees.
