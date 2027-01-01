@@ -113,7 +113,8 @@ internal sealed class SemanticGraph(string projectFolder)
         {
             Add(implementation, service, "registers", call);
         }
-        else if (model.GetEnclosingSymbol(call.SpanStart) is IMethodSymbol { MethodKind: MethodKind.Ordinary } caller)
+        else if (InSource(method.ReducedFrom ?? method)
+            && model.GetEnclosingSymbol(call.SpanStart) is IMethodSymbol { MethodKind: MethodKind.Ordinary } caller)
         {
             Add(caller, method.ReducedFrom ?? method, "calls", call);
         }
@@ -122,13 +123,15 @@ internal sealed class SemanticGraph(string projectFolder)
     internal static string Relative(string folder, string path) =>
         Path.GetRelativePath(folder, path).Replace('\\', '/');
 
+    private static bool InSource(ISymbol symbol) => symbol?.Locations.Any(l => l.IsInSource) == true;
+
     private static string Key(ISymbol symbol) =>
         symbol.ContainingAssembly.Name + "::" +
         symbol.OriginalDefinition.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
 
     private void Add(ISymbol source, ISymbol target, string kind, SyntaxNode evidence)
     {
-        if (source?.Locations.Any(l => l.IsInSource) != true || target?.Locations.Any(l => l.IsInSource) != true)
+        if (!InSource(source) || !InSource(target))
         {
             return;
         }

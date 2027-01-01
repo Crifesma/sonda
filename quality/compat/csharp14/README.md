@@ -796,3 +796,24 @@ supervisor reaps the worker. After startup, retire also when one more
 observed positive RSS delta would cross 175 MiB. A falling RSS never
 offsets the absolute trigger. The 16-request maximum still applies.
 Neither trigger bounds transient memory inside one request.
+
+### M3q metadata controls
+
+Resolve DI registrations first. For other bound calls, check the same
+source-location predicate used for edges before asking Roslyn for a
+caller. A reduced extension method is tested against its original
+method. No filtering of compilation references, diagnostics or trees.
+Keep lazy, request-owned PE streams and preserve reference order.
+
+Rejected alternatives: materializing references plus a symbol display
+cache took 35.948 s. Without that cache, materialization still took
+36.302 s (212 ms setup vs 178 ms baseline, single samples). Neither
+justifies retained allocations. Collecting the graph first produced
+1,147 diagnostics but failed ordered comparison after path normalization.
+Never use counts alone as the acceptance signal.
+
+Run check_graph.py with the installed local-m3 CLI and worker as in
+M3d.3a. The legacy adapter now writes into the temporary fixture
+workspace outside the input, not over the CLI's semantic-graph.json.
+Also run check_dependencies.py and check_series.py with the same
+QUALITY_BIN and private QUALITY_HOME.

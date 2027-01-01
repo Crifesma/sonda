@@ -3,11 +3,13 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
 import fixture
+from evaluate import native_scan
 from relations import GRAPH, inventory, query, snapshot
 from semantic import GraphSession, parallel
 
@@ -24,7 +26,13 @@ class Evidence(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, closing(GraphSession(COMMAND)) as session:
             folder = Path(tmp) / "input"
             fixture.generate(folder)
-            with ThreadPoolExecutor(max_workers=1) as pool:
+            # The current CLI publishes its own graph. Give the legacy
+            # adapter a separate output directory, not a second writer.
+            def isolated_scan(root, incremental):
+                code, report, _ = native_scan(root, incremental)
+                return code, report, Path(tmp)
+
+            with patch("semantic.native_scan", isolated_scan), ThreadPoolExecutor(max_workers=1) as pool:
                 native, reply, summary, run = parallel(pool, session, folder)
             self.assertEqual(native[0], 3)
             self.assertIn(GRAPH, summary)

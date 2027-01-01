@@ -1335,3 +1335,7 @@ One compilation per project hit the preventive 254 MiB stop (254.11 MiB at 17.52
 ### M3q.3 — Retire small-project workers on projected RSS growth
 
 Keep the absolute memory and request ceilings. The 18-project series and legacy fixture matched byte for byte, including two errors. Full-project pair 34.228 s / 456 ms, peak 252.48 MiB; native and normalized streams matched. One pair is not proof of a speedup.
+
+### M3q.4 — Skip caller resolution for metadata-only targets
+
+The graph phase measured 5.833 s vs 6.052 s in M3q.1, not an end-to-end speedup claim. Fresh/unchanged 35.649 s/476 ms, 251.80 MiB. Both retained native and ordered semantic parity. Series, dependency refresh and isolated graph tests passed. Reject eager reference arrays, display caching and graph-first binding; keep the lazy reference path.
