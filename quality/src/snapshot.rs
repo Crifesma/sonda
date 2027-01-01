@@ -307,6 +307,21 @@ fn wait(child: &mut std::process::Child, output: PathBuf) -> Result<PathBuf> {
     }
 }
 
+// Reparse the project fewer times, keeping a fixed upper bound on a request.
+fn batch_width(files: usize) -> usize {
+    const BASE: usize = 152;
+    const MAX: usize = 208;
+    if files <= 200 {
+        return 200;
+    }
+    let parts = files.div_ceil(MAX);
+    if parts < files.div_ceil(BASE) {
+        MAX
+    } else {
+        BASE
+    }
+}
+
 fn evaluate(
     series: &mut series::Series,
     home: &Path,
@@ -321,7 +336,7 @@ fn evaluate(
         summary: Summary::default(),
     };
     {
-        let width = if p.sources.len() > 200 { 152 } else { 200 };
+        let width = batch_width(p.sources.len());
         for (part, chunk) in p.sources.chunks(width).enumerate() {
             let start = part * width;
             let reply = batch(series, home, dir, p, start, start + chunk.len())?;
@@ -542,5 +557,16 @@ mod tests {
         fs::write(dir.join(GRAPH), "")?;
         assert!(cached(dir).is_err());
         Ok(())
+    }
+}
+
+#[test]
+fn batch_width_reduces_launches_without_oversized_ranges() {
+    assert_eq!(batch_width(601), 208);
+    for count in 1usize..=10000 {
+        let width = batch_width(count);
+        assert!((1..=208).contains(&width));
+        let baseline = if count <= 200 { 200 } else { 152 };
+        assert!(count.div_ceil(width) <= count.div_ceil(baseline));
     }
 }

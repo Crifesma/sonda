@@ -94,6 +94,7 @@ pub(crate) fn snapshot_command(home: &Path, mode: &str) -> Result<Command> {
         .env("DOTNET_PROCESSOR_COUNT", "1")
         .env("DOTNET_GCConserveMemory", "9")
         .env("DOTNET_TieredPGO", "0")
+        .env("DOTNET_TieredCompilation", "0")
         .env(
             "DOTNET_GCHeapHardLimit",
             if metadata { "6800000" } else { "6000000" },

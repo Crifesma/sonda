@@ -756,3 +756,14 @@ ordered diagnostic and graph bytes. Never change the SDK reference itself.
 The 256 MiB budget applies to sampled aggregate process-tree RSS on
 the local acceptance fixture. It is not an operating-system limit or a
 guarantee for other projects. The 230 MiB stretch goal remains open.
+
+### M3p.3 — cold batch execution
+
+The snapshot-only worker disables tiered compilation. For more than 200
+sources, widen 152-tree ranges to 208 only when that saves a full project
+reparse. Keep sequential dispatch, all diagnostics, original input order,
+heap limits and end-of-scan verification. This does not alter the separate
+solution worker. A 304-tree experiment hit the harness stop at 254.11 MiB;
+it was rejected. A balanced-range trial took 33.608/34.715/35.027 seconds
+and missed the strict target. Use three independent homes without a prior
+profile, preserve both ordered semantic streams and sample the process tree.

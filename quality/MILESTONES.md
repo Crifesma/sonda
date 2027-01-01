@@ -1295,3 +1295,7 @@ Fresh standard build with graph and unchanged inputs: 37.952 s / 601 ms total, 2
 ### M3p.2 — Intern SQLite relationship names and index numeric keys
 
 Preserve the semantic_edges projection while reducing repeated symbol/path text. Same source set as M3p.1: SQLite 21692416 to 8822784 bytes (-59.3%). Exact sorted parity for 16034 semantic rows, 2797 file edges and 8145 symbol records excluding internal IDs. Graph phase 1289 to 1266 ms cold and 122 to 107 ms warm in one pair; not a latency guarantee.
+
+### M3p.3 — Reduce full project reparses in cold Roslyn batches
+
+Bound snapshot requests to 208 trees when fewer compilations result. Keep sequential workers and full output. Fresh standard homes: 32.196, 32.977, 33.650 s; sampled peaks 253.03, 253.58, 253.59 MiB. All six cold/warm runs preserved native and normalized ordered semantic outputs. Prior balanced and oversized attempts are documented in compat/csharp14/README.md. Small memory margin; no hard cap.
