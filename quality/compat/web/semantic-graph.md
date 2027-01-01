@@ -79,3 +79,12 @@ Do not switch: keep Oxc optional, retain Tree-sitter for base relationships
 and Vue script/template extraction. No speedup is attributed to this study.
 A future adapter must compare ordered edges, symbols and all metadata,
 including malformed syntax, before changing dispatch.
+
+## M3o.2 — direct named module calls
+
+The lab graph adds calls_function from a resolved relative named import
+(including aliases) to a directly exported function with a body. It uses the
+Oxc binding's direct call roles, not matching identifier text. Query incoming
+file edges with impact; the callers list remains file-local. A row summarizes
+a source line, not a count of calls. No package, default, namespace, re-export
+or runtime dispatch inference. The standard build does not require Oxc.

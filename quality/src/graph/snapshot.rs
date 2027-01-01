@@ -32,6 +32,7 @@ impl Snapshot {
                 include_str!("semantic.rs"),
                 include_str!("semantic/index.rs"),
                 include_str!("semantic/refs.rs"),
+                include_str!("semantic/modules.rs"),
                 include_str!("semantic/store.rs"),
                 include_str!("semantic/review.rs"),
                 include_str!("semantic/unused.rs"),

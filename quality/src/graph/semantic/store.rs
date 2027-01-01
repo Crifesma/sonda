@@ -15,6 +15,7 @@ impl Store {
                 include_str!("../semantic.rs"),
                 include_str!("index.rs"),
                 include_str!("refs.rs"),
+                include_str!("modules.rs"),
                 include_str!("unused.rs"),
                 include_str!("review.rs"),
                 include_str!("store.rs")

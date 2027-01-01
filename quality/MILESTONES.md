@@ -1246,3 +1246,7 @@ The target retains 3065 issues and fails its own quality gate.
 ### M3o.1 — Reuse unchanged file relationships after edits
 
 Cache source-local graph facts in two best-effort private stores. Edits reuse unaffected entries; changes to the path inventory invalidate resolution. Global joins, API matching and publication still run on edits. Compare edited and deleted inputs against clean extraction.
+
+### M3o.2 — Resolve direct calls across named web imports
+
+Reuse Oxc binding IDs and explicit function exports without a second parse. Use unique base import targets; preserve lexical shadowing and reject type-only imports. See compat/web/semantic-graph.md.

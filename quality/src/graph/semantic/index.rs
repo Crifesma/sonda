@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(super) struct Index {
+    pub(super) modules: super::modules::Facts,
     pub(super) candidates: Vec<Candidate>,
     pub(super) bindings: Vec<Binding>,
     pub(super) references: usize,
@@ -86,6 +87,7 @@ impl Index {
             })
             .collect();
         Self {
+            modules: Default::default(),
             candidates,
             bindings,
             parents,

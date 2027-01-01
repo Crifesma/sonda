@@ -426,6 +426,8 @@ fn publish_graph(
     )?;
     conn.execute_batch("BEGIN")?;
     let mut ordered_edges = data.edges.iter().cloned().collect::<Vec<_>>();
+    #[cfg(feature = "oxc-lab")]
+    semantic::publish(&conn, sources, &mut ordered_edges, _store)?;
     ordered_edges.sort_by(|a, b| {
         (&a.src, &a.dst, &a.kind, &a.symbol, a.line, &a.evidence).cmp(&(
             &b.src,
@@ -437,8 +439,7 @@ fn publish_graph(
         ))
     });
     insert_files(&conn, sources)?;
-    #[cfg(feature = "oxc-lab")]
-    semantic::publish(&conn, sources, _store)?;
+
     insert_type_symbols(&conn, &data.types)?;
     insert_import_symbols(&conn, &data.bindings)?;
     insert_edges(&conn, &ordered_edges)?;
@@ -613,7 +614,7 @@ fn query_roots(conn: &Connection, symbol: &str) -> Result<BTreeSet<String>> {
     let mut stmt = conn.prepare(
         "SELECT path FROM symbols WHERE name = ?1 OR qualified = ?1
          UNION SELECT dst_path FROM edges WHERE kind = 'uses_component' AND symbol = ?1
-         UNION SELECT dst_path FROM edges WHERE kind IN ('imports','calls_api') AND symbol = ?1",
+         UNION SELECT dst_path FROM edges WHERE kind IN ('imports','calls_api','calls_function') AND symbol = ?1",
     )?;
     let rows = stmt.query_map([symbol], |row| row.get::<_, String>(0))?;
     for path in rows {

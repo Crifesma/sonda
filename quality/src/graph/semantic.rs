@@ -8,6 +8,7 @@ use oxc_span::SourceType;
 use rusqlite::{Connection, params};
 
 mod index;
+mod modules;
 mod refs;
 mod review;
 mod store;
@@ -28,14 +29,18 @@ fn analyze(path: &str, text: &str) -> Option<Index> {
     if !built.diagnostics.is_empty() {
         return None;
     }
-    Some(Index::collect(&built.semantic))
+    let mut index = Index::collect(&built.semantic);
+    index.modules = modules::Facts::collect(&parsed.program);
+    Some(index)
 }
 
 pub(super) fn publish(
     conn: &Connection,
     sources: &[Source],
+    edges: &mut Vec<super::Edge>,
     location: Option<(&std::path::Path, &std::path::Path)>,
 ) -> Result<()> {
+    let mut calls = modules::Calls::default();
     let cache = location.and_then(|(home, root)| store::Store::open(home, root));
     conn.execute_batch("CREATE TABLE web_analysis(path TEXT PRIMARY KEY, parsed INTEGER NOT NULL, symbols INTEGER, refs INTEGER, scopes INTEGER,reused INTEGER);")?;
     Index::schema(conn)?;
@@ -48,6 +53,7 @@ pub(super) fn publish(
             let (index, reused) = store::load(cache.as_ref(), source);
             let valid = index.is_some();
             let item = index.unwrap_or_default();
+            calls.add(source, &item);
             item.insert(conn, &source.path)?;
             add.execute(params![
                 source.path,
@@ -59,6 +65,7 @@ pub(super) fn publish(
             ])?;
         }
     }
+    calls.resolve(edges);
     if let Some(store) = cache {
         store.finish();
     }
@@ -85,6 +92,7 @@ fn records_partial_coverage_without_rejecting_the_base_graph() -> Result<()> {
             make("bad.ts", "const =", SourceLanguage::TypeScript),
             make("skip.cs", "class C {}", SourceLanguage::CSharp),
         ],
+        &mut Vec::new(),
         None,
     )?;
     let stats: (i64, i64, i64) = db.query_row(
