@@ -50,3 +50,37 @@ unknown. Never map a blanket style prohibition to S4325. See
 [Oxlint typed backend](https://oxc.rs/docs/guide/usage/linter/type-aware.html),
 [Biome assertion policy](https://biomejs.dev/linter/rules/no-non-null-assertion/)
 and [constituents](https://biomejs.dev/linter/rules/no-redundant-type-constituents/).
+
+## M3l.4 measurements
+
+Three fresh processes per cell, median elapsed ms / max sampled process
+tree RSS MiB (Darwin, 2 ms interval). Node shims and child processes
+included. Brief peaks can be missed. No extrapolation to other machines.
+
+| Export | Files | Biome | Oxlint strict | Oxlint loose | M3k.6 full CLI |
+|---|---:|---:|---:|---:|---:|
+| Pinia | 18 | 62.0/78.5 | 135.7/156.3 | 134.3/156.2 | 741.5/54.9 |
+| Zustand | 31 | 61.8/83.3 | 135.9/169.6 | 138.3/168.7 | 1160.1/72.2 |
+| React Hook Form | 289 | 94.9/119.7 | 208.6/298.9 | 220.5/308.7 | 3146.4/85.5 |
+| Element Plus | 903 | 98.0/128.6 | 220.8/289.0 | 220.7/288.2 | 3209.6/83.1 |
+
+Only two rules in each external command, versus complete native CLI with
+fresh packs, scanning and reporting. The external time would represent
+additional work, not an end-to-end replacement speedup. No Vue SFCs.
+
+| Coordinate multiset | Matched | Extra | Missed |
+|---|---:|---:|---:|
+| S4325 M3k.6 | 2 | 0 | 447 |
+| S4325 Oxlint strict | 211 | 155 | 238 |
+| S4325 Oxlint loose | 448 | 296 | 1 |
+| S6571 M3k.6 | 24 | 0 | 115 |
+| S6571 Oxlint either | 139 | 399 | 0 |
+| S6571 Biome | 138 | 0 | 1 |
+
+Count using relative path and one-based diagnostic start line with
+multiplicity. Same-line matches need not refer to the same expression.
+Additional locations are not necessarily false positives. Biome's
+noNonNullAssertion is a different policy and excluded from S4325.
+Of 138 Biome S6571 candidates, 111 concern neutral unknown intersections;
+use that observation to test an independent native rule, not to import
+a second runtime. No new external binary on the default path.

@@ -1062,3 +1062,11 @@ Keep as a binding candidate, not a second parser in the default path.
 The typed Oxlint backend and Biome style rule disagree on a nullable
 parameter. No equivalence or distribution approval inferred. No added
 runtime dependency or code copied from those tools.
+
+### M3l.4 — Compare typed and syntax-only candidate engines
+
+[Three-trial benchmark and coordinate counts](compat/web/engines.md#m3l4-measurements).
+Oxlint typed exceeded 256 MiB on both large exports. Biome's constituent
+rule matched 138/139 with zero extras. Compare individual rule families,
+not total CLI times. Only a native, single-pass improvement proceeds
+to the integration trial.
