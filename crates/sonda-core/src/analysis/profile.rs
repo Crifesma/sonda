@@ -1,5 +1,5 @@
 //! Test-only, single-thread phase totals. Never record paths or source.
-use super::*;
+use super::{Config, Instant, Lang, RuleSet, analyze, tests};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Duration;
