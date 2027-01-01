@@ -343,8 +343,12 @@ No working tree, external AI or server is used for these commands.
     quality graph --analysis RUN_ID dependencies View --depth 2
 
 Definitions include indexed base symbols (including import aliases) and,
-when present, local Oxc bindings. References and direct calls require an
-oxc-lab snapshot. A missing owner does not prove a top-level call. Local
+when present, local Oxc bindings. References and direct callers use the available Roslyn and/or Oxc evidence.
+A mixed index alternates C# lines and web byte locations under one limit.
+Use an exact Roslyn target ID to disambiguate overloads, or a method name
+for indexed declarations. C# references exclude declaration containment.
+Web callers use lexical names; use impact on the exporting file for aliased
+module consumers. A missing owner does not prove a top-level call. Local
 bindings are not joined across files. Dependencies are file-level, not
 symbol reachability. Use --limit 1–100; traversal depth is 1–5.
 

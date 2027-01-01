@@ -1303,3 +1303,7 @@ Bound snapshot requests to 208 trees when fewer compilations result. Keep sequen
 ### M3p.4 — Follow explicit named re-exports in the Oxc graph
 
 Resolve bounded unique relative chains including aliases using the existing parse. Six focused tests cover direct calls, shadowing, named forwarding, cycles, ambiguity and erased types. Unsupported forms remain unresolved.
+
+### M3p.5 — Unify historical Roslyn and web references for external assistants
+
+Use callers, references and context against SQLite with C# or web evidence. Accept previous semantic tables and the compact view. Keep homonyms and coordinates distinct, omit declaration containment, and share one bounded result limit. No source or network reads.

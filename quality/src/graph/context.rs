@@ -20,10 +20,10 @@ pub(crate) fn render(
         }
     }
     md.push_str(&lookup::rows(&conn, "definitions", &q.symbol, q.limit)?);
-    if lookup::available(&conn)? {
+    if lookup::available(&conn)? || lookup::roslyn(&conn)? {
         md.push_str(&lookup::rows(&conn, "references", &q.symbol, q.limit)?);
     } else {
-        md.push_str("\nSin referencias semánticas web en esta instantánea.\n");
+        md.push_str("\nSin referencias semánticas en esta instantánea.\n");
     }
     for incoming in [true, false] {
         md.push('\n');
