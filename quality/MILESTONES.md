@@ -1033,3 +1033,25 @@ Path/line multiplicity against 449 frozen labels (matched / extra):
 The sensitivity is real; the upstream rule alone is not SonarJS. Missing
 dependencies and missing configs matter. Do not default to loose mode or
 convert all postfix assertions into issues. Keep the experiment isolated.
+
+### M3l.2 — Measure isolated Oxc scope and reference analysis
+
+Oxc 0.158.0 (allocator, ast, ast_visit, parser, semantic, span) in a
+separate Rust 1.97.1 release binary. One allocator per file. Parse using
+extension, build semantic model, count symbol and reference stats, group
+names by scope and visit as, satisfies, angle and non-null expressions.
+Shadow fixture and TSX control: 10 symbols, 6 references, one name in
+multiple scopes and four assertion-like nodes. No product dependency.
+
+| Plain export | Files | Symbols | References | Assertion-like | ms | MiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Pinia | 18 | 991 | 2750 | 89 | 4.2 | 3.44 |
+| Zustand | 31 | 2737 | 7694 | 184 | 7.0 | 4.64 |
+| React Hook Form | 289 | 17513 | 58073 | 1202 | 25.7 | 7.25 |
+| Element Plus | 903 | 25360 | 76813 | 2083 | 40.5 | 6.44 |
+
+Three fresh processes, median elapsed with 2 ms polling; separate
+macOS time -l max RSS runs since short processes elude sampling.
+Zero parser and builder diagnostics does not mean type correctness.
+No project resolution, type checking, S4325 rule, reporting or caching.
+Keep as a binding candidate, not a second parser in the default path.
