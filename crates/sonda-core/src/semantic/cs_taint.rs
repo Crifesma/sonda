@@ -606,6 +606,7 @@ struct FunctionInputs<'t> {
     local: OnceCell<Vec<LocalCall<'t>>>,
     external: OnceCell<Rc<Vec<ExternalCall<'t>>>>,
     invocations: OnceCell<Vec<Node<'t>>>,
+    sink_nodes: OnceCell<Vec<Node<'t>>>,
     returned: OnceCell<Vec<(usize, Path<'t>)>>,
     analyzable: OnceCell<bool>,
 }
@@ -623,6 +624,33 @@ impl<'t> Inputs<'t> {
             functions,
             callees: RefCell::default(),
         }
+    }
+
+    // All current sink matchers consume these three node kinds. Keep
+    // source order and prune nested functions exactly as the full walk did.
+    fn sink_candidates(&self, i: usize) -> &[Node<'t>] {
+        self.per_function[i].sink_nodes.get_or_init(|| {
+            let function = self.functions[i];
+            let mut stack: Vec<_> = function.child_by_field_name("body").into_iter().collect();
+            let mut nodes = Vec::new();
+            while let Some(n) = stack.pop() {
+                if n.id() != function.id() && self.ids.contains(&n.id()) {
+                    continue;
+                }
+                if matches!(
+                    n.kind(),
+                    "invocation_expression"
+                        | "object_creation_expression"
+                        | "assignment_expression"
+                ) {
+                    nodes.push(n);
+                }
+                let offset = stack.len();
+                stack.extend(n.named_children(&mut n.walk()));
+                stack[offset..].reverse();
+            }
+            nodes
+        })
     }
 
     // Keep the original reverse depth-first order and nested-function boundary.
@@ -771,7 +799,7 @@ impl<'a, 't> FileCx<'a, 't> {
             self.m,
             self.infer,
             self.functions[i],
-            self.functions,
+            self.inputs.sink_candidates(i),
             self.kind,
             self.src,
         ));
@@ -1856,7 +1884,7 @@ fn sinks_in<'t>(
     m: &Model<'t>,
     infer: &Infer<'_, 't>,
     function: Node<'t>,
-    functions: &[Node<'t>],
+    candidates: &[Node<'t>],
     kind: SinkKind,
     src: &[u8],
 ) -> Vec<Sink<'t>> {
@@ -1865,18 +1893,13 @@ fn sinks_in<'t>(
     let controller =
         ancestor(function, "class_declaration").is_some_and(|c| is_controller(infer, c, src));
     let mut out = Vec::new();
-    let mut stack: Vec<Node<'t>> = function.child_by_field_name("body").into_iter().collect();
-    while let Some(n) = stack.pop() {
-        if functions.iter().any(|f| f.id() == n.id()) && n.id() != function.id() {
-            continue;
-        }
+    for &n in candidates {
         let sink = match kind {
             SinkKind::Sql => sql_sink(m, infer, n),
             SinkKind::Ldap => ldap_sink(m, infer, n),
             _ => table_sink(m, infer, n, kind, controller),
         };
         out.extend(sink);
-        stack.extend(children(n).into_iter().rev());
     }
     out
 }
@@ -1900,7 +1923,15 @@ fn table_sink<'t>(
                 _ => function,
             };
             let name = infer.text_of(bare_name(name_node));
-            let all = arguments(n);
+            // Keep the controller and written-response fallbacks even
+            // when a method has no matching platform entry.
+            if !matches!(name, "Redirect" | "WriteAsync")
+                && !METHOD_SINKS
+                    .iter()
+                    .any(|s| s.kind == kind && s.methods.contains(&name))
+            {
+                return None;
+            }
             let resolved = infer.call(n).and_then(|call| {
                 METHOD_SINKS.iter().find(|s| {
                     s.kind == kind
@@ -1940,6 +1971,7 @@ fn table_sink<'t>(
                 .or_else(response)
                 .or_else(|| written_sink(infer, kind, name, function))
                 .or_else(inherited)?;
+            let all = arguments(n);
             if kind == SinkKind::Html && !sends_html(infer, n, name, &all) {
                 return None;
             }
@@ -3073,6 +3105,29 @@ mod tests {
 
     fn flags(src: &str) -> bool {
         !issues(src).is_empty()
+    }
+
+    #[test]
+    fn sink_nodes_keep_preorder_and_exclude_nested_functions() {
+        let src = b"class C { void F() { x = new T(Build()); void G() { Nested(); } Last(); } }";
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&Lang::CSharp.grammar()).unwrap();
+        let tree = parser.parse(src, None).unwrap();
+        let model =
+            crate::semantic::build(Lang::CSharp, tree.root_node(), src, far_deadline()).unwrap();
+        let inputs = super::Inputs::new(&model);
+        let outer = inputs
+            .functions
+            .iter()
+            .position(|n| n.kind() == "method_declaration")
+            .unwrap();
+        let nodes = inputs.sink_candidates(outer);
+        let actual: Vec<_> = nodes.iter().map(|n| n.utf8_text(src).unwrap()).collect();
+        assert_eq!(
+            actual,
+            ["x = new T(Build())", "new T(Build())", "Build()", "Last()"]
+        );
+        assert!(std::ptr::eq(nodes, inputs.sink_candidates(outer)));
     }
 
     #[test]

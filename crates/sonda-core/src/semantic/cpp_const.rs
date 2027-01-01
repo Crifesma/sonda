@@ -283,16 +283,15 @@ fn visit(src: &[u8], n: Node, locals: &[&str], s: &mut MemberBody) {
                 s.escapes = true;
             }
         }
-        "pointer_expression" => {
-            // `&member_`: its address may be written through.
+        // `&member_`: its address may be written through.
+        "pointer_expression"
             if n.child_by_field_name("operator")
                 .is_some_and(|o| node_text(src, o) == "&")
                 && n.child_by_field_name("argument")
                     .and_then(|a| written(src, a, locals))
-                    .is_some()
-            {
-                s.escapes = true;
-            }
+                    .is_some() =>
+        {
+            s.escapes = true;
         }
         _ => {}
     }

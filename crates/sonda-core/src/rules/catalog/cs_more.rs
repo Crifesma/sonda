@@ -1405,6 +1405,7 @@ fn unused_private_members<'t>(m: &crate::semantic::Model<'t>, src: &[u8]) -> Vec
 
 fn unused_members_of<'t>(class: Node<'t>, scope: Node<'t>, src: &[u8], found: &mut Vec<Node<'t>>) {
     let ctx = MemberScope {
+        words: OnceCell::new(),
         usage: OnceCell::new(),
         src,
         scope,
@@ -1453,6 +1454,7 @@ fn unused_members_of<'t>(class: Node<'t>, scope: Node<'t>, src: &[u8], found: &m
 /// A class whose members `unused_members_of` checks, and where they could
 /// be used.
 struct MemberScope<'t, 's> {
+    words: OnceCell<Option<HashMap<&'s [u8], usize>>>,
     usage: OnceCell<Usage<'s>>,
     src: &'s [u8],
     scope: Node<'t>,
@@ -1487,7 +1489,7 @@ fn unused_fields<'t>(
     for d in declarators(member) {
         if let Some(name) = d.child_by_field_name("name") {
             let n = text(name, src);
-            if count_word(ctx.whole, n) - ctx.other(n) == 1 {
+            if ctx.mentions(n) - ctx.other(n) == 1 {
                 found.push(name);
             }
         }
@@ -1503,7 +1505,7 @@ fn unused_property<'t>(
     src: &[u8],
 ) -> Option<Node<'t>> {
     let name = member.child_by_field_name("name")?;
-    if private && count_word(ctx.whole, text(name, src)) == 1 {
+    if private && ctx.mentions(text(name, src)) == 1 {
         return Some(name);
     }
     let setter = member
@@ -1532,7 +1534,7 @@ fn unused_nested_type<'t>(
         .iter()
         .filter(|c| c.kind() == "constructor_declaration")
         .count();
-    (count_word(ctx.whole, text(name, src)) == 1 + constructors).then_some(name)
+    (ctx.mentions(text(name, src)) == 1 + constructors).then_some(name)
 }
 
 /// Assignment, increment or a ref/out argument, including qualified targets.
@@ -1574,7 +1576,8 @@ fn method_unused(method: Node, class: Node, ctx: &MemberScope, src: &[u8]) -> bo
                     .is_some_and(|n| text(n, src) == name)
         })
         .collect();
-    let mut uses = count_word(ctx.whole, name)
+    let mut uses = ctx
+        .mentions(name)
         .saturating_sub(ctx.other(name))
         .saturating_sub(overloads.len());
     if overloads.len() > 1 {
@@ -1637,7 +1640,34 @@ struct Usage<'s> {
     writes: HashSet<&'s [u8]>,
 }
 
+// Match count_word byte boundaries, including occurrences in comments
+// and strings. Fall back for escaped/non-ASCII names and large vocabularies.
+fn word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$')
+}
+
+fn word_counts(scope: &[u8]) -> Option<HashMap<&[u8], usize>> {
+    let mut counts = HashMap::new();
+    for word in scope.split(|&b| !word_byte(b)).filter(|s| !s.is_empty()) {
+        *counts.entry(word).or_default() += 1;
+        if counts.len() > 4096 {
+            return None;
+        }
+    }
+    Some(counts)
+}
+
 impl<'s> MemberScope<'_, 's> {
+    fn mentions(&self, name: &[u8]) -> usize {
+        if self.whole.len() >= 4096
+            && name.iter().copied().all(word_byte)
+            && let Some(counts) = self.words.get_or_init(|| word_counts(self.whole))
+        {
+            return counts.get(name).copied().unwrap_or_default();
+        }
+        count_word(self.whole, name)
+    }
+
     fn usage(&self) -> &Usage<'s> {
         self.usage
             .get_or_init(|| index_usage(self.scope, self.class_name, self.src))
@@ -2210,6 +2240,24 @@ fn if_after_if_same_line<'t>(block: Node<'t>, _: &[u8]) -> Option<Node<'t>> {
 mod tests {
     use super::super::cs::tests::flagged;
     use super::template_placeholders;
+
+    #[test]
+    fn word_index_matches_the_original_byte_boundaries() {
+        let scope = "id id2 _id id$ @id /* id */ $id éid id".as_bytes();
+        let counts = super::word_counts(scope).unwrap();
+        for word in ["id", "id2", "_id", "id$", "$id", "missing", ""] {
+            let name = word.as_bytes();
+            assert_eq!(
+                counts.get(name).copied().unwrap_or_default(),
+                super::count_word(scope, name)
+            );
+        }
+        let large = (0..4097)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(super::word_counts(large.as_bytes()).is_none());
+    }
 
     fn class(body: &str) -> String {
         format!("namespace N;\nclass A {{\n{body}\n}}\n")

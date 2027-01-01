@@ -1355,3 +1355,7 @@ ABBA sequence, one cold and unchanged scan per private home, identical offline c
 ### M3r.2 — Profile native CSharp phases and individual rules in test builds
 
 834 UTF-8 files, one thread with default rules: semantic 11578 ms, queries 2878 ms, parse 707 ms, facts 435 ms. Nested costs include SQL 1138 ms, unused private members 1044 ms, path 854 ms and SSRF 815 ms. Prioritize shared immutable candidate traversal, never share flow results or suppress checks. Core suite 1359 passed, 2 ignored; explicit synthetic and release profiling passed.
+
+### M3r.3 — Share ordered CSharp sink candidates and index repeated word counts
+
+Cache only immutable candidate nodes per function. Keep rule-specific flow, checks, findings and source order. Defer call resolution for unrelated names; preserve controller fallbacks. Cap large-scope word maps at 4096 entries with exact legacy fallback. Two new boundary tests, 1361 core tests passed; corrected a pre-existing Clippy match guard in the C++ module without changing its predicate. Two-job native ABBA: 8978 / 8621 / 8586 / 9030 ms. All four complete raw JSON values equal. Mean native time fell 4.45% in this sample; not an end-to-end claim.
