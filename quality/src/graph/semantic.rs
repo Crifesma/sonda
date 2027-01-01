@@ -7,12 +7,8 @@ use oxc_semantic::SemanticBuilder;
 use oxc_span::SourceType;
 use rusqlite::{Connection, params};
 
-#[derive(Debug, Default, PartialEq)]
-struct Index {
-    symbols: usize,
-    references: usize,
-    scopes: usize,
-}
+mod index;
+use index::Index;
 
 fn analyze(path: &str, text: &str) -> Option<Index> {
     let allocator = Allocator::default();
@@ -22,21 +18,18 @@ fn analyze(path: &str, text: &str) -> Option<Index> {
         return None;
     }
     let built = SemanticBuilder::new()
+        .with_build_nodes(true)
         .with_check_syntax_error(true)
         .build(&parsed.program);
     if !built.diagnostics.is_empty() {
         return None;
     }
-    let scoping = built.semantic.scoping();
-    Some(Index {
-        symbols: scoping.symbols_len(),
-        references: scoping.references_len(),
-        scopes: scoping.scopes_len(),
-    })
+    Some(Index::collect(&built.semantic))
 }
 
 pub(super) fn publish(conn: &Connection, sources: &[Source]) -> Result<()> {
     conn.execute_batch("CREATE TABLE web_analysis(path TEXT PRIMARY KEY, parsed INTEGER NOT NULL, symbols INTEGER, refs INTEGER, scopes INTEGER);")?;
+    Index::schema(conn)?;
     let mut add = conn.prepare("INSERT INTO web_analysis VALUES(?,?,?,?,?)")?;
     for source in sources {
         if matches!(
@@ -46,12 +39,13 @@ pub(super) fn publish(conn: &Connection, sources: &[Source]) -> Result<()> {
             let index = analyze(&source.path, &source.text);
             let valid = index.is_some();
             let item = index.unwrap_or_default();
+            item.insert(conn, &source.path)?;
             add.execute(params![
                 source.path,
                 valid,
-                item.symbols as i64,
+                item.bindings.len() as i64,
                 item.references as i64,
-                item.scopes as i64
+                item.parents.len() as i64
             ])?;
         }
     }

@@ -1119,3 +1119,11 @@ source execution. web_analysis in graph.sqlite records per-file symbols,
 references and scopes or parsed=0 on failure. Not type checking or Vue
 SFC analysis. The default build has no Oxc runtime; the experiment keeps
 the original parser for parity until a replacement proves complete.
+
+### M3m.2 — Index lexical scopes, bindings and resolved uses
+
+Experimental graph snapshots now separate same-name bindings by
+(path,id), store their UTF-8 byte positions and lexical parent chain in
+web_bindings and web_scopes, and retain typed read/write references in
+the per-file index. Unresolved references count toward totals but do not
+invent a target. A shadowed parameter fixture verifies binding identity.
